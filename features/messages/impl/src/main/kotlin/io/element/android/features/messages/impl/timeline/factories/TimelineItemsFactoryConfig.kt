@@ -8,12 +8,18 @@
 
 package io.element.android.features.messages.impl.timeline.factories
 
+import io.element.android.features.messages.impl.spiral.rows.TimelineRowsKind
+
 /**
  * Some data used to configure the creation of timeline items.
  * @param computeReadReceipts when false, read receipts will be empty.
  * @param computeReactions when false, reactions will be empty.
+ * @param rowsKind which of Spiral's passes the rows go through.
+ * @param isDm whether the room is a DM when the timeline opens, so that its first build hides what a DM hides.
  */
 data class TimelineItemsFactoryConfig(
     val computeReadReceipts: Boolean,
     val computeReactions: Boolean,
+    val rowsKind: TimelineRowsKind = TimelineRowsKind.Messages, // AGENT-PLATFORM
+    val isDm: Boolean = false, // AGENT-PLATFORM
 )

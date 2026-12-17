@@ -9,4 +9,7 @@ package io.element.android.features.messages.impl.threads.list
 
 sealed interface ThreadsListEvent {
     data object Paginate : ThreadsListEvent
+
+    /** AGENT-PLATFORM: reads again after a failed read, which waits for it (decision 357). */
+    data object Retry : ThreadsListEvent
 }

@@ -1,0 +1,11 @@
+[
+ {"name":"one tall portrait","ratios":[0.5],"overflow":0,"rows":[1],"frames":[[0,0,330,330]],"size":[330,330]},
+ {"name":"one unknown","ratios":[null],"overflow":0,"rows":[1],"frames":[[0,0,330,330]],"size":[330,330]},
+ {"name":"two wide","ratios":[1.7778,1.7778],"overflow":0,"rows":[1,1],"frames":[[0,0,330,189],[0,191,330,189]],"size":[330,380]},
+ {"name":"two portraits","ratios":[0.75,0.75],"overflow":0,"rows":[2],"frames":[[0,0,164,219],[166,0,164,219]],"size":[330,219]},
+ {"name":"landscape + portrait","ratios":[1.5,0.75],"overflow":0,"rows":[2],"frames":[[0,0,219,146],[221,0,109,146]],"size":[330,146]},
+ {"name":"three landscapes","ratios":[1.5,1.5,1.5],"overflow":0,"rows":[1,2],"frames":[[0,0,330,220],[0,222,164,109],[166,222,164,109]],"size":[330,331]},
+ {"name":"two portraits + landscape","ratios":[0.75,0.75,1.5],"overflow":0,"rows":[2,1],"frames":[[0,0,164,219],[166,0,164,219],[0,221,330,220]],"size":[330,441]},
+ {"name":"four squares","ratios":[1,1,1,1],"overflow":0,"rows":[2,2],"frames":[[0,0,164,164],[166,0,164,164],[0,166,164,164],[166,166,164,164]],"size":[330,330]},
+ {"name":"seven, one unknown","ratios":[0.75,1.5,null,0.75,1.7778,1,1],"overflow":3,"rows":[2,3],"frames":[[0,0,109,146],[111,0,219,146],[0,148,93,93],[95,148,70,93],[167,148,163,93]],"size":[330,241]}
+]

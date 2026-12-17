@@ -263,6 +263,7 @@ private fun RoomListItem(
         ),
         headline = roomInfo.name ?: stringResource(id = CommonStrings.common_no_room_name),
         supportingText = roomInfo.canonicalAlias?.value,
+        supportingTextIsMatrixId = true, // AGENT-PLATFORM: an alias, left to right in RTL
         trailingContent = ListItemContent.Checkbox(checked = isSelected),
         onClick = { onToggle(roomInfo) },
     )

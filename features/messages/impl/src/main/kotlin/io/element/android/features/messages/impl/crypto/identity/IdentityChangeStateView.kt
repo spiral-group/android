@@ -28,6 +28,7 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.encryption.identity.isAViolation
 import io.element.android.libraries.matrix.ui.room.RoomMemberIdentityStateChange
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -46,7 +47,8 @@ fun IdentityChangeStateView(
             onLinkClick = onLinkClick,
             textId = R.string.crypto_identity_change_pin_violation_new,
             isCritical = false,
-            submitTextId = CommonStrings.action_dismiss,
+            // AGENT-PLATFORM: «Dismiss» reads as rejecting the person (UK «Відхилити»); the action only pins the new identity
+            submitTextId = SpiralStrings.crypto_identity_change_pin_violation_got_it_spiral,
             onSubmitClick = { state.eventSink(IdentityChangeEvent.PinIdentity(identityChangeViolation.identityRoomMember.userId)) },
             modifier = modifier,
         )

@@ -1,0 +1,11 @@
+[
+ {"used":84.9,"reached":false,"status":"normal"},
+ {"used":85,"reached":false,"cats":{"calls":22,"call_translation":38},"status":"near","left":15,"biggest":"call_translation"},
+ {"used":104,"reached":false,"cats":{},"status":"near","left":0,"biggest":null},
+ {"used":100,"reached":true,"cats":{"room_tools":30,"call_translation":70},"paused":["room_tools"],"status":"reached","pauseKind":"earlier"},
+ {"cats":{"posts":2,"call_translation":0,"calls":22,"messages":22,"room_tools":0.1},"order":["messages","calls","posts","room_tools"]},
+ {"cats":{"messages":11,"room_tools":30,"posts":0,"calls":0},"paused":["room_tools","posts"],"order":["room_tools","messages","posts"]},
+ {"now":"2026-11-16T00:00Z","distance":"today"},{"now":"2026-11-15T04:00Z","distance":"tomorrow"},
+ {"now":"2026-11-12T00:00Z","distance":"weekday"},{"now":"2026-11-10T12:00Z","distance":"weekday"},
+ {"now":"2026-11-09T12:00Z","distance":"date"},{"now":"2026-11-16T00:01Z","distance":"date"}
+]

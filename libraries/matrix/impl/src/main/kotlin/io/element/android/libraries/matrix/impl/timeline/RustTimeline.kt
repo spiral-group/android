@@ -39,11 +39,13 @@ import io.element.android.libraries.matrix.impl.poll.toInner
 import io.element.android.libraries.matrix.impl.room.RoomContentForwarder
 import io.element.android.libraries.matrix.impl.room.location.into
 import io.element.android.libraries.matrix.impl.timeline.item.event.EventTimelineItemMapper
+import io.element.android.libraries.matrix.impl.timeline.item.event.StableEventProviders
 import io.element.android.libraries.matrix.impl.timeline.item.event.TimelineEventContentMapper
+import io.element.android.libraries.matrix.impl.timeline.item.event.rustEventProviders
 import io.element.android.libraries.matrix.impl.timeline.item.virtual.VirtualTimelineItemMapper
 import io.element.android.libraries.matrix.impl.timeline.postprocessor.LastForwardIndicatorsPostProcessor
 import io.element.android.libraries.matrix.impl.timeline.postprocessor.LoadingIndicatorsPostProcessor
-import io.element.android.libraries.matrix.impl.timeline.postprocessor.RoomBeginningPostProcessor
+import io.element.android.libraries.matrix.impl.timeline.postprocessor.SpiralCustomStatePostProcessor
 import io.element.android.libraries.matrix.impl.timeline.postprocessor.TypingNotificationPostProcessor
 import io.element.android.libraries.matrix.impl.timeline.reply.InReplyToMapper
 import io.element.android.libraries.matrix.impl.util.MessageEventContent
@@ -71,6 +73,7 @@ import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.EditedContent
 import org.matrix.rustcomponents.sdk.FormattedBody
 import org.matrix.rustcomponents.sdk.GalleryUploadParameters
+import org.matrix.rustcomponents.sdk.LazyTimelineItemProvider
 import org.matrix.rustcomponents.sdk.MessageFormat
 import org.matrix.rustcomponents.sdk.PollData
 import org.matrix.rustcomponents.sdk.SendAttachmentJoinHandle
@@ -94,6 +97,8 @@ class RustTimeline(
     private val coroutineScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
     private val roomContentForwarder: RoomContentForwarder,
+    // AGENT-PLATFORM: one set of providers per event, as long as the event is here (A15 § 10.2)
+    private val eventProviders: StableEventProviders<LazyTimelineItemProvider> = rustEventProviders(),
 ) : Timeline {
     private val _timelineItems: MutableSharedFlow<List<MatrixTimelineItem>> =
         MutableSharedFlow(replay = 1, extraBufferCapacity = Int.MAX_VALUE)
@@ -108,7 +113,8 @@ class RustTimeline(
         coroutineScope = coroutineScope,
         virtualTimelineItemMapper = VirtualTimelineItemMapper(),
         eventTimelineItemMapper = EventTimelineItemMapper(
-            contentMapper = timelineEventContentMapper
+            contentMapper = timelineEventContentMapper,
+            eventProviders = eventProviders, // AGENT-PLATFORM
         ),
     )
     private val timelineDiffProcessor = MatrixTimelineDiffProcessor(
@@ -116,6 +122,7 @@ class RustTimeline(
         membershipChangeEventReceivedFlow = _membershipChangeEventReceived,
         syncedEventReceivedFlow = _onSyncedEventReceived,
         timelineItemMapper = timelineItemMapper,
+        eventProviders = eventProviders, // AGENT-PLATFORM
     )
     private val timelineItemsSubscriber = TimelineItemsSubscriber(
         timeline = inner,
@@ -124,7 +131,7 @@ class RustTimeline(
         dispatcher = dispatcher,
     )
 
-    private val roomBeginningPostProcessor = RoomBeginningPostProcessor(mode)
+    private val spiralCustomStatePostProcessor = SpiralCustomStatePostProcessor() // AGENT-PLATFORM
     private val loadingIndicatorsPostProcessor = LoadingIndicatorsPostProcessor(systemClock)
     private val lastForwardIndicatorsPostProcessor = LastForwardIndicatorsPostProcessor(mode)
     private val typingNotificationPostProcessor = TypingNotificationPostProcessor(mode)
@@ -201,14 +208,15 @@ class RustTimeline(
     }
 
     // Use NonCancellable to avoid breaking the timeline when the coroutine is cancelled.
-    override suspend fun paginate(direction: Timeline.PaginationDirection): Result<Boolean> = withContext(NonCancellable) {
+    // AGENT-PLATFORM: pageSize
+    override suspend fun paginate(direction: Timeline.PaginationDirection, pageSize: Int?): Result<Boolean> = withContext(NonCancellable) {
         withContext(dispatcher) {
             runCatchingExceptions {
                 if (!canPaginate(direction)) throw TimelineException.CannotPaginate
                 updatePaginationStatus(direction) { it.copy(isPaginating = true) }
                 when (direction) {
-                    Timeline.PaginationDirection.BACKWARDS -> inner.paginateBackwards(PAGINATION_SIZE.toUShort())
-                    Timeline.PaginationDirection.FORWARDS -> inner.paginateForwards(PAGINATION_SIZE.toUShort())
+                    Timeline.PaginationDirection.BACKWARDS -> inner.paginateBackwards((pageSize ?: PAGINATION_SIZE).toUShort()) // AGENT-PLATFORM
+                    Timeline.PaginationDirection.FORWARDS -> inner.paginateForwards((pageSize ?: PAGINATION_SIZE).toUShort()) // AGENT-PLATFORM
                 }
             }.onFailure { error ->
                 if (error is TimelineException.CannotPaginate) {
@@ -245,14 +253,8 @@ class RustTimeline(
         withContext(dispatcher) {
             val (roomCreators, isDm, joinRule, isEncrypted) = roomInfo
             timelineItems
-                .let { items ->
-                    roomBeginningPostProcessor.process(
-                        items = items,
-                        isDm = isDm,
-                        roomCreator = roomCreators.firstOrNull(),
-                        hasMoreToLoadBackwards = backwardPaginationStatus.hasMoreToLoad,
-                    )
-                }
+                // AGENT-PLATFORM: no RoomBeginningPostProcessor: the rows pass hides a DM's create event and my own joins (W3 § 2.1)
+                .let { items -> spiralCustomStatePostProcessor.process(items) } // AGENT-PLATFORM
                 .let { items ->
                     loadingIndicatorsPostProcessor.process(
                         items = items,
@@ -276,6 +278,7 @@ class RustTimeline(
 
     override fun close() {
         coroutineScope.cancel()
+        eventProviders.clear() // AGENT-PLATFORM
         inner.close()
     }
 

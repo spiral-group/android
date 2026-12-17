@@ -11,6 +11,7 @@ import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.appnav.session.MatrixSessionCache
 import io.element.android.appnav.session.SyncOrchestrator
+import io.element.android.features.agecheck.test.FakeAppClosed // AGENT-PLATFORM
 import io.element.android.features.migration.test.FakeAppMigrationRunner
 import io.element.android.features.networkmonitor.test.FakeNetworkMonitor
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -24,8 +25,10 @@ import io.element.android.libraries.matrix.test.A_SESSION_ID_2
 import io.element.android.libraries.matrix.test.A_USER_ID_3
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.auth.FakeMatrixAuthenticationService
+import io.element.android.libraries.matrix.test.room.FakeRoomLeaveWork
 import io.element.android.libraries.matrix.test.verification.FakeSessionVerificationService
 import io.element.android.services.analytics.test.FakeAnalyticsService
+import io.element.android.services.appnavstate.test.FakeActiveRoomsHolder
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -168,10 +171,13 @@ class IncomingVerificationRequestObserverTest {
                     networkMonitor = FakeNetworkMonitor(),
                     dispatchers = testCoroutineDispatchers(),
                     analyticsService = FakeAnalyticsService(),
+                    appClosed = FakeAppClosed(), // AGENT-PLATFORM
                 )
             },
             analyticsService = FakeAnalyticsService(),
             appMigrationRunner = FakeAppMigrationRunner(),
+            activeRoomsHolder = FakeActiveRoomsHolder(), // AGENT-PLATFORM: a session's held rooms end with it
+            roomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM: and its left rooms
         )
     }
 

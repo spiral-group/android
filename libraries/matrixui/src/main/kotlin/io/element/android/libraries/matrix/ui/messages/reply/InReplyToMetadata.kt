@@ -10,8 +10,11 @@ package io.element.android.libraries.matrix.ui.messages.reply
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import io.element.android.libraries.eventformatter.api.SpiralPlainText
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.event.AudioMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseMessageLikeContent
@@ -24,10 +27,13 @@ import io.element.android.libraries.matrix.api.timeline.item.event.LegacyCallInv
 import io.element.android.libraries.matrix.api.timeline.item.event.LiveLocationContent
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
+import io.element.android.libraries.matrix.api.timeline.item.event.MessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
 import io.element.android.libraries.matrix.api.timeline.item.event.RedactedContent
 import io.element.android.libraries.matrix.api.timeline.item.event.RoomMembershipContent
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerContent
 import io.element.android.libraries.matrix.api.timeline.item.event.UnableToDecryptContent
@@ -154,6 +160,8 @@ internal fun InReplyToDetails.Ready.metadata(hideImage: Boolean): InReplyToMetad
                 )
             }
         }
+        // AGENT-PLATFORM: a notice, a post, a draft in their one line (W3 § 2.1)
+        is OtherMessageType, is SpiralMessageType -> Text(spiralLine(type, senderId, spiralOwnUserId) ?: textContent ?: eventContent.body)
         else -> Text(textContent ?: eventContent.body)
     }
     is StickerContent -> Thumbnail(
@@ -182,4 +190,11 @@ internal fun InReplyToDetails.Ready.metadata(hideImage: Boolean): InReplyToMetad
     is CallNotifyContent,
     is LiveLocationContent,
     null -> null
+}
+
+// AGENT-PLATFORM
+@Composable
+private fun spiralLine(type: MessageType, senderId: UserId, ownUserId: UserId?): String? {
+    val resources = LocalContext.current.resources
+    return SpiralPlainText.of(type, senderId, ownUserId, LocalSpiralTemplateTitles.current) { id, args -> resources.getString(id, *args) }
 }

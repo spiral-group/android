@@ -28,6 +28,7 @@ class FirebasePushProvider(
     private val isPlayServiceAvailable: IsPlayServiceAvailable,
     private val rotateFirebaseSession: RotateFirebaseSession,
     private val firebaseGatewayProvider: FirebaseGatewayProvider,
+    private val spiralFirebaseRegistration: SpiralFirebaseRegistration, // AGENT-PLATFORM: auto-init is off (A13 § 5.2)
 ) : PushProvider {
     override val index = FirebaseConfig.INDEX
     override val name = FirebaseConfig.NAME
@@ -40,7 +41,8 @@ class FirebasePushProvider(
     }
 
     override suspend fun registerWith(matrixClient: MatrixClient, distributor: Distributor): Result<Unit> {
-        val pushKey = firebaseStore.getInstallationId() ?: return Result.failure<Unit>(
+        // AGENT-PLATFORM: with auto-init off the id is asked for here, at each registration (A13 § 5.2)
+        val pushKey = spiralFirebaseRegistration.installationId() ?: return Result.failure<Unit>(
             IllegalStateException(
                 "Unable to register pusher, Firebase token is not known."
             )
@@ -69,9 +71,9 @@ class FirebasePushProvider(
     }
 
     /**
-     * Nothing to clean up here.
+     * AGENT-PLATFORM: the last account gone, Google forgets this install (W1 § 9.2); launched, never awaited (A13 C9).
      */
-    override suspend fun onSessionDeleted(sessionId: SessionId) = Unit
+    override suspend fun onSessionDeleted(sessionId: SessionId) = spiralFirebaseRegistration.forgetIfLast()
 
     override suspend fun getPushConfig(sessionId: SessionId): Config? {
         return firebaseStore.getInstallationId()?.let { fcmToken ->

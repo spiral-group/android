@@ -1,0 +1,15 @@
+[
+  {"user": "@telegram_123456789:spiral.md", "out": ["https://spiral.md/@telegram_123456789", "spiral:///@telegram_123456789"]},
+  {"user": "@alice:matrix.org", "out": null},
+  {"user": "@Alice:spiral.md", "out": null},
+  {"user": "@a/b:spiral.md", "out": null},
+  {"room": "!PGBmctdJNFwoAOHtvM:spiral.md", "alias": "#general:spiral.md", "out": ["https://spiral.md/c/general", "spiral:///c/general"]},
+  {"room": "!PGBmctdJNFwoAOHtvM:spiral.md", "alias": null, "out": ["https://spiral.md/!PGBmctdJNFwoAOHtvM", "spiral:///!PGBmctdJNFwoAOHtvM"]},
+  {"room": "!PGBmctdJNFwoAOHtvM:spiral.md", "alias": "#room:matrix.org", "out": ["https://spiral.md/!PGBmctdJNFwoAOHtvM", "spiral:///!PGBmctdJNFwoAOHtvM"]},
+  {"room": "!abc:matrix.org", "alias": null, "out": null},
+  {"room": "!abc:matrix.org", "alias": "#general:spiral.md", "out": ["https://spiral.md/c/general", "spiral:///c/general"]},
+  {"room": "!AAqRfsRDGVHZXJXcRsLGXNtVGVzdDEyMzQ1Njc4OTAx", "alias": null, "out": ["https://spiral.md/!AAqRfsRDGVHZXJXcRsLGXNtVGVzdDEyMzQ1Njc4OTAx", "spiral:///!AAqRfsRDGVHZXJXcRsLGXNtVGVzdDEyMzQ1Njc4OTAx"]},
+  {"room": "!PGBmctdJNFwoAOHtvM:spiral.md", "event": "$WUzJ-abZT4jooldYohZlI8ueLnHGrng5De38aiOg31M", "out": ["https://spiral.md/!PGBmctdJNFwoAOHtvM/$WUzJ-abZT4jooldYohZlI8ueLnHGrng5De38aiOg31M", "spiral:///!PGBmctdJNFwoAOHtvM/$WUzJ-abZT4jooldYohZlI8ueLnHGrng5De38aiOg31M"]},
+  {"room": "!abc:matrix.org", "event": "$WUzJ-abZT4jooldYohZlI8ueLnHGrng5De38aiOg31M", "out": null},
+  {"room": "!PGBmctdJNFwoAOHtvM:spiral.md", "event": "$old:server", "out": null}
+]

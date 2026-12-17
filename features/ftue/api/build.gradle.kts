@@ -8,6 +8,7 @@
 
 plugins {
     id("io.element.android-library")
+    id("kotlin-parcelize") // AGENT-PLATFORM: the invite welcome's inviter is a nav target's
 }
 
 android {
@@ -16,4 +17,5 @@ android {
 
 dependencies {
     implementation(projects.libraries.architecture)
+    api(projects.libraries.matrix.api) // AGENT-PLATFORM: the invite welcome's ids
 }

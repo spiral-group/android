@@ -15,9 +15,15 @@ import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.matrix.session.SessionData
 import io.element.android.libraries.sessionstorage.api.LoggedInState
 import io.element.android.libraries.sessionstorage.api.LoginType
+import io.element.android.libraries.sessionstorage.api.SessionRemovalCleanup // AGENT-PLATFORM
+import kotlinx.coroutines.CoroutineScope // AGENT-PLATFORM
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob // AGENT-PLATFORM
+import kotlinx.coroutines.cancel // AGENT-PLATFORM
+import kotlinx.coroutines.launch // AGENT-PLATFORM
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield // AGENT-PLATFORM
 import org.junit.Before
 import org.junit.Test
 
@@ -26,6 +32,13 @@ class DatabaseSessionStoreTest {
     private lateinit var databaseSessionStore: DatabaseSessionStore
 
     private val aSessionData = aDbSessionData()
+
+    private val cleaned = mutableListOf<Pair<String, SessionData?>>() // AGENT-PLATFORM
+    private val cleanup = object : SessionRemovalCleanup { // AGENT-PLATFORM
+        override suspend fun onSessionRemoved(userId: String) {
+            cleaned += userId to database.sessionDataQueries.selectByUserId(userId).executeAsOneOrNull()
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Before
@@ -41,7 +54,8 @@ class DatabaseSessionStoreTest {
                 io = UnconfinedTestDispatcher(),
                 computation = UnconfinedTestDispatcher(),
                 main = UnconfinedTestDispatcher(),
-            )
+            ),
+            removalCleanups = setOf(cleanup), // AGENT-PLATFORM
         )
     }
 
@@ -131,6 +145,60 @@ class DatabaseSessionStoreTest {
 
         assertThat(database.sessionDataQueries.selectByUserId(aSessionData.userId).executeAsOneOrNull()).isNull()
     }
+
+    // AGENT-PLATFORM: what a session leaves besides its row goes with it, from the store itself
+    @Test
+    fun `removeSession runs the cleanups for the session, after its row is gone`() = runTest {
+        database.sessionDataQueries.insertSessionData(aSessionData)
+        databaseSessionStore.removeSession(aSessionData.userId)
+        assertThat(cleaned).containsExactly(aSessionData.userId to null)
+    }
+
+    // AGENT-PLATFORM: the signed-out page calls this from its own scope, which the removal of the row closes
+    @Test
+    fun `removeSession finishes every cleanup when its caller is cancelled as the row goes`() = runTest {
+        database.sessionDataQueries.insertSessionData(aSessionData)
+        val finished = mutableListOf<String>()
+        val page = CoroutineScope(SupervisorJob())
+        val closesThePage = object : SessionRemovalCleanup {
+            override suspend fun onSessionRemoved(userId: String) = page.cancel()
+        }
+        val slow = object : SessionRemovalCleanup {
+            override suspend fun onSessionRemoved(userId: String) {
+                // A cleanup that suspends, as deleting files on the io dispatcher does
+                yield()
+                finished += userId
+            }
+        }
+        val store = createStore(setOf(closesThePage, slow))
+        page.launch(UnconfinedTestDispatcher(testScheduler)) { store.removeSession(aSessionData.userId) }.join()
+        assertThat(database.sessionDataQueries.selectByUserId(aSessionData.userId).executeAsOneOrNull()).isNull()
+        assertThat(finished).containsExactly(aSessionData.userId)
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `a failing cleanup neither stops the removal nor the cleanups after it`() = runTest {
+        database.sessionDataQueries.insertSessionData(aSessionData)
+        val finished = mutableListOf<String>()
+        val failing = object : SessionRemovalCleanup {
+            override suspend fun onSessionRemoved(userId: String) = error("disk full")
+        }
+        val after = object : SessionRemovalCleanup {
+            override suspend fun onSessionRemoved(userId: String) {
+                finished += userId
+            }
+        }
+        createStore(linkedSetOf(failing, after)).removeSession(aSessionData.userId)
+        assertThat(database.sessionDataQueries.selectByUserId(aSessionData.userId).executeAsOneOrNull()).isNull()
+        assertThat(finished).containsExactly(aSessionData.userId)
+    }
+
+    private fun createStore(cleanups: Set<SessionRemovalCleanup>) = DatabaseSessionStore( // AGENT-PLATFORM
+        database = database,
+        dispatchers = CoroutineDispatchers(io = UnconfinedTestDispatcher(), computation = UnconfinedTestDispatcher(), main = UnconfinedTestDispatcher()),
+        removalCleanups = cleanups,
+    )
 
     @Test
     fun `updateUserProfile does nothing if the session is not found`() = runTest {

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview // AGENT-PLATFORM
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.appconfig.ProtectionConfig
@@ -35,6 +36,7 @@ import io.element.android.libraries.designsystem.theme.components.ModalBottomShe
 import io.element.android.libraries.designsystem.theme.components.OutlinedButton
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,6 +46,8 @@ fun RoomListDeclineInviteMenu(
     canReportRoom: Boolean,
     onDeclineAndBlockClick: (RoomListRoomSummary) -> Unit,
     eventSink: (RoomListEvent) -> Unit,
+    // AGENT-PLATFORM: the invite may be the person's own assistant's, whose chat is created once (W5 § 12 rule 6)
+    warnsOfAssistant: Boolean = false,
 ) {
     ModalBottomSheet(
         onDismissRequest = { eventSink(RoomListEvent.HideDeclineInviteMenu) },
@@ -55,6 +59,7 @@ fun RoomListDeclineInviteMenu(
                 ellipsize = true,
             )
                 ?: menu.roomSummary.roomId.value,
+            warnsOfAssistant = warnsOfAssistant, // AGENT-PLATFORM
             onDeclineClick = {
                 eventSink(RoomListEvent.HideDeclineInviteMenu)
                 eventSink(RoomListEvent.DeclineInvite(menu.roomSummary, false))
@@ -77,6 +82,7 @@ fun RoomListDeclineInviteMenu(
 @Composable
 private fun RoomListDeclineInviteMenuContent(
     roomName: String,
+    warnsOfAssistant: Boolean, // AGENT-PLATFORM
     onDeclineClick: () -> Unit,
     onDeclineAndBlockClick: () -> Unit,
     onCancelClick: () -> Unit,
@@ -95,7 +101,9 @@ private fun RoomListDeclineInviteMenuContent(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.screen_invites_decline_chat_message, roomName),
+            text = stringResource(R.string.screen_invites_decline_chat_message, roomName) +
+                // AGENT-PLATFORM: a blank line and what a decline may lose
+                if (warnsOfAssistant) "\n\n" + stringResource(SpiralStrings.screen_invites_assistant_decline_warning_spiral) else "",
             style = ElementTheme.typography.fontBodyMdRegular,
             color = ElementTheme.colors.textSecondary,
             textAlign = TextAlign.Center,
@@ -133,5 +141,18 @@ internal fun RoomListDeclineInviteMenuPreview(
         canReportRoom = false,
         onDeclineAndBlockClick = {},
         eventSink = {},
+    )
+}
+
+// AGENT-PLATFORM: the sheet of an invite whose assistant's owner couldn't be told
+@Preview
+@Composable
+internal fun RoomListDeclineInviteMenuAssistantWarningPreview() = ElementPreview {
+    RoomListDeclineInviteMenuContent(
+        roomName = "assistant-olena",
+        warnsOfAssistant = true,
+        onDeclineClick = {},
+        onDeclineAndBlockClick = {},
+        onCancelClick = {},
     )
 }

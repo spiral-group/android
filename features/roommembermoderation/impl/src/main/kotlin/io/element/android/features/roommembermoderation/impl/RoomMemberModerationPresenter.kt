@@ -24,6 +24,9 @@ import io.element.android.features.roommembermoderation.api.RoomMemberModeration
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationPermissions
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationState
 import io.element.android.features.roommembermoderation.api.roomMemberModerationPermissions
+import io.element.android.features.roommembermoderation.impl.spiral.RemovalRefusedException
+import io.element.android.features.roommembermoderation.impl.spiral.offerRemoval
+import io.element.android.libraries.agents.api.AssistantChatGuard
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.architecture.runUpdatingState
@@ -53,6 +56,7 @@ class RoomMemberModerationPresenter(
     private val room: JoinedRoom,
     private val dispatchers: CoroutineDispatchers,
     private val analyticsService: AnalyticsService,
+    private val assistantChatGuard: AssistantChatGuard, // AGENT-PLATFORM: W10 § 7.4, the own assistant isn't removed
 ) : Presenter<RoomMemberModerationState> {
     @Composable
     override fun present(): RoomMemberModerationState {
@@ -84,11 +88,18 @@ class RoomMemberModerationPresenter(
                     val member = room.membersStateFlow.value.roomMembers()?.firstOrNull {
                         it.userId == event.user.userId
                     }
-                    moderationActions.value = computeModerationActions(
+                    val actions = computeModerationActions( // AGENT-PLATFORM: offered below
                         member = member,
                         permissions = permissions,
                         currentUserPowerLevel = currentUserPowerLevel,
                     )
+                    // AGENT-PLATFORM: an agent's Remove and Ban wait for whose it is
+                    coroutineScope.offerRemoval(
+                        userId = event.user.userId,
+                        actions = actions,
+                        guard = assistantChatGuard,
+                        shown = { selectedUser?.userId == event.user.userId && moderationActions.value.isNotEmpty() },
+                    ) { moderationActions.value = it }
                 }
                 is RoomMemberModerationEvent.ProcessAction -> {
                     // First, hide any list of existing actions that could be displayed
@@ -191,6 +202,8 @@ class RoomMemberModerationPresenter(
         reason: String,
         kickUserAction: MutableState<AsyncAction<Unit>>,
     ) = runActionAndWaitForMembershipChange(kickUserAction) {
+        // AGENT-PLATFORM: the guard has the last word, as before a Leave
+        if (!assistantChatGuard.allowsRemove(userId)) return@runActionAndWaitForMembershipChange Result.failure(RemovalRefusedException())
         analyticsService.capture(RoomModeration(RoomModeration.Action.KickMember))
         room.kickUser(
             userId = userId,
@@ -203,6 +216,8 @@ class RoomMemberModerationPresenter(
         reason: String,
         banUserAction: MutableState<AsyncAction<Unit>>,
     ) = runActionAndWaitForMembershipChange(banUserAction) {
+        // AGENT-PLATFORM: the guard has the last word, as before a Leave
+        if (!assistantChatGuard.allowsRemove(userId)) return@runActionAndWaitForMembershipChange Result.failure(RemovalRefusedException())
         analyticsService.capture(RoomModeration(RoomModeration.Action.BanMember))
         room.banUser(
             userId = userId,

@@ -26,10 +26,12 @@ import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.room.recent.RecentDirectRoom
 import io.element.android.libraries.matrix.api.room.recent.getRecentDirectRooms
+import io.element.android.libraries.matrix.ui.spiral.isPerson // AGENT-PLATFORM
 import io.element.android.libraries.usersearch.api.UserRepository
 import io.element.android.libraries.usersearch.api.UserSearchResult
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.filter // AGENT-PLATFORM
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
@@ -60,6 +62,7 @@ class DefaultUserListPresenter(
         LaunchedEffect(Unit) {
             recentDirectRooms = matrixClient
                 .getRecentDirectRooms()
+                .filter { matrixClient.isPerson(it.matrixUser.userId) } // AGENT-PLATFORM: people only
                 .take(MAX_SUGGESTIONS_COUNT)
                 .toList()
         }

@@ -6,13 +6,14 @@
   ~ Please see LICENSE files in the repository root for full details.
   -->
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- AGENT-PLATFORM: Spiral's tile, centred on the canvas, as the app's first frame draws it (cold-start-research.md § 4) -->
     <style name="Theme.ElementX.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splashscreen_bg_light</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/transparent</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/spiral_splash_logo</item>
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="tiramisu">icon_preferred</item>
         <item name="postSplashScreenTheme">@style/Theme.ElementX</item>
-        <item name="android:windowBackground">@color/splashscreen_bg_light</item>
-        <item name="android:statusBarColor">@color/splashscreen_bg_light</item>
-        <item name="android:navigationBarColor">@color/splashscreen_bg_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
     </style>
     <style name="Theme.ElementX" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>

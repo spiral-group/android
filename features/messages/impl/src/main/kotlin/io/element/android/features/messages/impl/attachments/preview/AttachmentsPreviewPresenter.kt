@@ -9,10 +9,12 @@
 package io.element.android.features.messages.impl.attachments.preview
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
@@ -30,13 +33,14 @@ import io.element.android.features.messages.impl.attachments.preview.imageeditor
 import io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorPresenter
 import io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorState
 import io.element.android.features.messages.impl.attachments.video.VideoCompressionPresetSelector
+import io.element.android.features.messages.impl.spiral.media.OutgoingMedia
+import io.element.android.features.messages.impl.spiral.media.PreviewFiles
 import io.element.android.libraries.androidutils.file.TemporaryUriDeleter
 import io.element.android.libraries.androidutils.file.safeDelete
 import io.element.android.libraries.androidutils.hash.hash
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.coroutine.firstInstanceOf
-import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.core.mimetype.MimeTypes.isMimeTypeVideo
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.matrix.api.core.EventId
@@ -59,6 +63,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 @AssistedInject
 class AttachmentsPreviewPresenter(
@@ -89,9 +94,17 @@ class AttachmentsPreviewPresenter(
     data class AttachmentAndEdits(
         val attachment: Attachment,
         val edits: AttachmentImageEdits,
+        // AGENT-PLATFORM: its place in what was picked, and what was picked, so that the preview can drop what went (W3 § 8.2)
+        val index: Int = 0,
+        val original: Attachment = attachment,
     )
 
     private val mediaSender = mediaSenderFactory.create(timelineMode)
+
+    private val outgoing = OutgoingMedia(mediaSender) // AGENT-PLATFORM: what was picked together, on its way out (W3 § 8.2)
+
+    private val previewFiles = PreviewFiles() // AGENT-PLATFORM: the files this preview made, and only those, are its to delete
+    private val arePickedCopiesDeleted = AtomicBoolean(false) // AGENT-PLATFORM: once, whichever of the ends comes first
 
     @Composable
     override fun present(): AttachmentsPreviewState {
@@ -117,8 +130,8 @@ class AttachmentsPreviewPresenter(
 
         var attachmentsAndEdits by remember {
             mutableStateOf(
-                attachments.map {
-                    AttachmentAndEdits(it, AttachmentImageEdits())
+                attachments.mapIndexed { index, attachment ->
+                    AttachmentAndEdits(attachment, AttachmentImageEdits(), index = index) // AGENT-PLATFORM
                 }
             )
         }
@@ -142,9 +155,10 @@ class AttachmentsPreviewPresenter(
                     )
                 }
         }
+        // AGENT-PLATFORM: those of what is still to send, each keyed by its place, so that its state stays its own when one before it goes
         val mediaOptimizationSelectorStates by rememberUpdatedState(
-            mediaOptimizationSelectorPresenters.map {
-                it.present()
+            attachmentsAndEdits.map { item ->
+                key(item.index) { mediaOptimizationSelectorPresenters[item.index].present() }
             }.toImmutableList()
         )
 
@@ -152,12 +166,20 @@ class AttachmentsPreviewPresenter(
 
         var displayFileTooLargeError by remember { mutableStateOf(false) }
 
+        // AGENT-PLATFORM: the preview gone some other way (navigation, the room closed) releases its files too, after any send under way
+        DisposableEffect(Unit) {
+            onDispose { releaseFiles() }
+        }
+
         LaunchedEffect(
             mediaOptimizationSelectorStates,
             imageEditorState,
             isApplyingImageEdits,
             editedAttachments,
         ) {
+            // AGENT-PLATFORM: what is on its way is not prepared again under it, nor what failed while its failure is shown; what is left is
+            // prepared again after a change. The send's end and this effect's start can come in either order, so the state is read too.
+            if (outgoing.isSending || sendActionState.value.let { it is SendActionState.Failure || it == SendActionState.Done }) return@LaunchedEffect
             if (mediaOptimizationSelectorStates.any { it.displayMediaSelectorViews == true } ||
                 imageEditorState != null ||
                 isApplyingImageEdits
@@ -185,8 +207,9 @@ class AttachmentsPreviewPresenter(
             }
         }
 
-        LaunchedEffect(currentIndex) {
-            val currentMedia = (attachments.getOrNull(currentIndex) as? Attachment.Media)?.localMedia
+        // AGENT-PLATFORM: keyed on the picked item shown, which changes at the same place when one before it goes
+        LaunchedEffect(attachmentsAndEdits.getOrNull(currentIndex)?.index) {
+            val currentMedia = (attachmentsAndEdits.getOrNull(currentIndex)?.original as? Attachment.Media)?.localMedia // AGENT-PLATFORM
             if (currentMedia != null) {
                 canEditImage = currentMedia.info.canEditImage() || attachmentImageEditor.canEdit(currentMedia)
             }
@@ -198,7 +221,8 @@ class AttachmentsPreviewPresenter(
         LaunchedEffect(maxUploadSize) {
             if (maxUploadSize != null) {
                 // If file size is not known, we're permissive and allow sending. The SDK will cancel the upload if needed.
-                displayFileTooLargeError = attachments.any { attachment ->
+                // AGENT-PLATFORM: what is left
+                displayFileTooLargeError = attachmentsAndEdits.map { it.original }.any { attachment ->
                     when (attachment) {
                         is Attachment.Media -> {
                             val isImageFile = attachment.localMedia.info.isImageAttachment()
@@ -228,6 +252,12 @@ class AttachmentsPreviewPresenter(
         fun handleEvent(event: AttachmentsPreviewEvent) {
             when (event) {
                 is AttachmentsPreviewEvent.SendAttachment -> {
+                    // AGENT-PLATFORM: a second tap while one is on its way sends nothing, so nothing goes twice
+                    if (ongoingSendAttachmentJob.value?.isActive == true || outgoing.isSending || sendActionState.value == SendActionState.Done) return
+                    // AGENT-PLATFORM: a retry after a partial send sends only what didn't go, as it was prepared
+                    (sendActionState.value as? SendActionState.Failure)?.mediaInfos?.takeIf { it.isNotEmpty() }?.let {
+                        sendActionState.value = SendActionState.Sending.ReadyToUpload(it)
+                    }
                     ongoingSendAttachmentJob.value = coroutineScope.launch {
                         if (preprocessMediaJob?.isActive != true && sendActionState.value !is SendActionState.Sending.ReadyToUpload) {
                             val configs = mediaOptimizationSelectorStates.map {
@@ -262,19 +292,56 @@ class AttachmentsPreviewPresenter(
 
                         val editedTempFilesToDelete = editedTempFiles
                         editedTempFiles = emptyMap()
+                        previewFiles.startSending(allMediaUploadInfos) // AGENT-PLATFORM
+                        // AGENT-PLATFORM: which picked item each prepared one is, so that each leaves the preview as it goes
+                        val placeOf = allMediaUploadInfos.zip(attachmentsAndEdits.map { it.index })
+                            .takeIf { allMediaUploadInfos.size == attachmentsAndEdits.size }
+                            ?.toMap()
+                            .orEmpty()
+                        suspend fun onSent(info: MediaUploadInfo) {
+                            val place = placeOf[info] ?: return
+                            // On the main thread, where the screen's own changes (a swipe of the carousel) happen: no write of the
+                            // send's thread can conflict with one of theirs, and the screen never sees the shorter list with the old
+                            // position
+                            withContext(dispatchers.main) {
+                                // The last one isn't taken out: everything went, and the preview closes
+                                if (attachmentsAndEdits.size > 1) {
+                                    // Both in one snapshot, so that no recomposition sees one without the other
+                                    Snapshot.withMutableSnapshot {
+                                        val position = attachmentsAndEdits.indexOfFirst { it.index == place }
+                                        attachmentsAndEdits = attachmentsAndEdits.filterNot { it.index == place }
+                                        // The item shown stays shown when one before it goes
+                                        currentIndex = (if (position in 0 until currentIndex) currentIndex - 1 else currentIndex)
+                                            .coerceAtMost(attachmentsAndEdits.lastIndex)
+                                    }
+                                }
+                            }
+                        }
 
                         // Send the media using the session coroutine scope so it doesn't matter if this screen or the chat one are closed
-                        sessionCoroutineScope.launch(dispatchers.io) {
+                        // AGENT-PLATFORM: the job is kept, so that a second tap waits for it
+                        outgoing.job = sessionCoroutineScope.launch(dispatchers.io) {
+                            // AGENT-PLATFORM: on its way from here, whatever the number of items
+                            sendActionState.value = SendActionState.Sending.Uploading(allMediaUploadInfos)
                             sendMedia(
                                 mediaUploadInfos = allMediaUploadInfos,
                                 caption = caption,
                                 sendActionState = sendActionState,
                                 inReplyToEventId = inReplyToEventId,
+                                onSent = ::onSent, // AGENT-PLATFORM
                             )
 
-                            // Clean up the pre-processed media after it's been sent
-                            mediaSender.cleanUp()
-                            editedTempFilesToDelete.values.forEach { it.safeDelete() }
+                            // AGENT-PLATFORM: what didn't go keeps its prepared and edited files for the retry; they go once everything went,
+                            // or with the preview. Only this preview's own files: other previews may be preparing theirs in the same folders
+                            previewFiles.stopSending()
+                            if (sendActionState.value == SendActionState.Done) {
+                                previewFiles.deleteAll()
+                                // The picked media's temporary copies (a camera's photo) are the preview's to delete once all went: the
+                                // pre-processor no longer deletes its callers' sources
+                                deletePickedCopies()
+                            } else {
+                                editedTempFiles = editedTempFilesToDelete + editedTempFiles
+                            }
                         }
                     }
                 }
@@ -286,15 +353,13 @@ class AttachmentsPreviewPresenter(
                     // Cancel media preprocessing and sending
                     preprocessMediaJob?.cancel()
                     preprocessMediaJob = null
-                    // If we couldn't send the pre-processed media, remove it
-                    mediaSender.cleanUp()
+                    // AGENT-PLATFORM: what was prepared and edited goes, but only once a send under way has ended (it outlives the preview)
+                    releaseFiles()
                     ongoingSendAttachmentJob.value?.cancel()
 
                     // Dismiss the screen
                     dismiss(
-                        attachments = editedAttachments,
-                        sendActionState = sendActionState,
-                        editedTempFiles = editedTempFiles,
+                        sendActionState = sendActionState, // AGENT-PLATFORM: the picked copies went with releaseFiles
                     )
                 }
                 AttachmentsPreviewEvent.CancelAndClearSendState -> {
@@ -312,7 +377,8 @@ class AttachmentsPreviewPresenter(
                     }
                 }
                 AttachmentsPreviewEvent.OpenImageEditor -> {
-                    val currentLocalMedia = (attachments.getOrNull(currentIndex) as? Attachment.Media)?.localMedia ?: return
+                    // AGENT-PLATFORM: the picked item shown now, among what is left
+                    val currentLocalMedia = (attachmentsAndEdits.getOrNull(currentIndex)?.original as? Attachment.Media)?.localMedia ?: return
                     val resolvedCanEditImage = canEditImage || currentLocalMedia.info.canEditImage()
                     if (resolvedCanEditImage) {
                         preprocessMediaJob?.cancel()
@@ -360,14 +426,12 @@ class AttachmentsPreviewPresenter(
                 AttachmentsPreviewEvent.ApplyImageEdits -> {
                     val pendingState = imageEditorState ?: return
                     if (!pendingState.edits.hasChanges) {
-                        editedTempFiles[currentIndex]?.safeDelete()
-                        editedTempFiles = editedTempFiles - currentIndex
-                        val currentAttachment = attachmentsAndEdits[currentIndex].attachment
+                        // AGENT-PLATFORM: edited files by the picked item's place, which stays when another goes
+                        val place = attachmentsAndEdits[currentIndex].index
+                        editedTempFiles[place]?.safeDelete()
+                        editedTempFiles = editedTempFiles - place
                         attachmentsAndEdits = attachmentsAndEdits.toMutableList().also {
-                            it[currentIndex] = AttachmentAndEdits(
-                                currentAttachment,
-                                pendingState.edits,
-                            )
+                            it[currentIndex] = it[currentIndex].copy(edits = pendingState.edits) // AGENT-PLATFORM
                         }.toImmutableList()
                         imageEditorState = null
                         resetPreparedMedia(sendActionState)
@@ -384,14 +448,14 @@ class AttachmentsPreviewPresenter(
                         }
                         result.fold(
                             onSuccess = { editedMedia ->
-                                editedTempFiles[currentIndex]?.safeDelete()
-                                editedTempFiles = editedTempFiles + (currentIndex to editedMedia.file)
+                                // AGENT-PLATFORM: by the picked item's place
+                                val place = attachmentsAndEdits[currentIndex].index
+                                editedTempFiles[place]?.safeDelete()
+                                editedTempFiles = editedTempFiles + (place to editedMedia.file)
+                                previewFiles.addEdited(editedMedia.file) // AGENT-PLATFORM
                                 val currentAttachment = Attachment.Media(editedMedia.localMedia)
                                 attachmentsAndEdits = attachmentsAndEdits.toMutableList().also {
-                                    it[currentIndex] = AttachmentAndEdits(
-                                        currentAttachment,
-                                        pendingState.edits,
-                                    )
+                                    it[currentIndex] = it[currentIndex].copy(attachment = currentAttachment, edits = pendingState.edits) // AGENT-PLATFORM
                                 }.toImmutableList()
                                 imageEditorState = null
                                 resetPreparedMedia(sendActionState)
@@ -471,6 +535,7 @@ class AttachmentsPreviewPresenter(
                         mediaOptimizationConfig = mediaOptimizationConfigs[index],
                     ).fold(
                         onSuccess = { mediaUploadInfo ->
+                            previewFiles.addPrepared(mediaUploadInfo) // AGENT-PLATFORM
                             Timber.d("Media ${mediaUploadInfo.file.path.orEmpty().hash()} finished processing")
                             mediaUploadInfos.add(mediaUploadInfo)
                         },
@@ -491,22 +556,36 @@ class AttachmentsPreviewPresenter(
     }
 
     private fun dismiss(
-        attachments: List<Attachment>,
         sendActionState: MutableState<SendActionState>,
-        editedTempFiles: Map<Int, File> = emptyMap(),
     ) {
-        for (attachment in attachments) {
-            when (attachment) {
-                is Attachment.Media -> {
-                    temporaryUriDeleter.delete(attachment.localMedia.uri)
-                }
-            }
-        }
-        val uploadInfos = (sendActionState.value as? SendActionState.Sending.ReadyToUpload)?.mediaInfos
-        uploadInfos?.forEach { cleanUp(it) }
-        editedTempFiles.values.forEach { it.safeDelete() }
+        // AGENT-PLATFORM: the picked copies, the prepared and the edited files go through releaseFiles, after any send under way
         sendActionState.value = SendActionState.Done
         onDoneListener()
+    }
+
+    /**
+     * AGENT-PLATFORM: the preview is going. Everything it prepared or edited, and only that, is deleted, with the temporary copies of what
+     * was picked: now when nothing is being sent, else once the send has ended, as it goes on without the preview and needs its files
+     * until then.
+     */
+    private fun releaseFiles() {
+        fun release() {
+            previewFiles.deleteAll()
+            deletePickedCopies()
+        }
+        val job = outgoing.job
+        if (job?.isActive == true) {
+            job.invokeOnCompletion { release() }
+        } else {
+            release()
+        }
+    }
+
+    // AGENT-PLATFORM: the picked media's temporary copies (a camera's photo.jpg, a recorded video.mp4); others' files are left alone by
+    // the deleter
+    private fun deletePickedCopies() {
+        if (!arePickedCopiesDeleted.compareAndSet(false, true)) return
+        attachments.forEach { (it as? Attachment.Media)?.let { media -> temporaryUriDeleter.delete(media.localMedia.uri) } }
     }
 
     private fun cleanUp(
@@ -519,7 +598,7 @@ class AttachmentsPreviewPresenter(
 
     private fun resetPreparedMedia(sendActionState: MutableState<SendActionState>) {
         sendActionState.value.mediaUploadInfoList()?.forEach(::cleanUp)
-        mediaSender.cleanUp()
+        previewFiles.deletePrepared() // AGENT-PLATFORM: this preview's own, not the shared folder other previews prepare in
         sendActionState.value = SendActionState.Idle
     }
 
@@ -528,36 +607,19 @@ class AttachmentsPreviewPresenter(
         caption: String?,
         sendActionState: MutableState<SendActionState>,
         inReplyToEventId: EventId?,
-    ) = runCatchingExceptions {
-        if (mediaUploadInfos.size == 1) {
-            sendActionState.value = SendActionState.Sending.Uploading(mediaUploadInfos)
-            mediaSender.sendPreProcessedMedia(
-                mediaUploadInfo = mediaUploadInfos.first(),
-                caption = caption,
-                formattedCaption = null,
-                inReplyToEventId = inReplyToEventId,
-            ).getOrThrow()
-        } else {
-            mediaSender.sendGallery(
-                mediaUploadInfos = mediaUploadInfos,
-                caption = caption,
-                formattedCaption = null,
-                inReplyToEventId = inReplyToEventId,
-            ).getOrThrow()
+        onSent: suspend (MediaUploadInfo) -> Unit,
+    ) {
+        // AGENT-PLATFORM: one album, or one by one with the caption and the reply on the first; a failed item stops nothing, and the
+        // preview keeps only what didn't go (W3 § 8.2, A15 § 9.2)
+        val failure = outgoing.send(mediaUploadInfos, caption, inReplyToEventId) { sent ->
+            previewFiles.deleteSent(sent)
+            onSent(sent)
         }
-    }.fold(
-        onSuccess = {
-            mediaUploadInfos.forEach { cleanUp(it) }
+        if (failure == null) {
             sendActionState.value = SendActionState.Done
             onDoneListener()
-        },
-        onFailure = { error ->
-            Timber.e(error, "Failed to send attachment")
-            if (error is CancellationException) {
-                throw error
-            } else {
-                sendActionState.value = SendActionState.Failure(error, mediaUploadInfos)
-            }
+        } else {
+            sendActionState.value = SendActionState.Failure(failure.error, failure.unsent)
         }
-    )
+    }
 }

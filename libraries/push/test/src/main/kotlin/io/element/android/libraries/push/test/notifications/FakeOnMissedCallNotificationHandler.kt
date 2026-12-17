@@ -16,11 +16,16 @@ import io.element.android.libraries.push.api.notifications.OnMissedCallNotificat
 class FakeOnMissedCallNotificationHandler(
     var addMissedCallNotificationLambda: (SessionId, RoomId, EventId) -> Unit = { _, _, _ -> }
 ) : OnMissedCallNotificationHandler {
+    /** AGENT-PLATFORM: the missed calls posted while another call was live (W7 § 8.3). */
+    val duringCall = mutableListOf<EventId>()
+
     override suspend fun addMissedCallNotification(
         sessionId: SessionId,
         roomId: RoomId,
         eventId: EventId,
+        duringCall: Boolean, // AGENT-PLATFORM
     ) {
+        if (duringCall) this.duringCall += eventId // AGENT-PLATFORM
         addMissedCallNotificationLambda(sessionId, roomId, eventId)
     }
 }

@@ -62,6 +62,7 @@ import io.element.android.libraries.designsystem.components.dialogs.Confirmation
 import io.element.android.libraries.designsystem.components.dialogs.RetryDialog
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.Button
 import io.element.android.libraries.designsystem.theme.components.ButtonSize
 import io.element.android.libraries.designsystem.theme.components.CircularProgressIndicator
@@ -120,6 +121,7 @@ fun JoinRoomView(
             footer = {
                 JoinRoomFooter(
                     joinAuthorisationStatus = state.joinAuthorisationStatus,
+                    offersDecline = state.assistantInvite.allowsDecline, // AGENT-PLATFORM
                     onAcceptInvite = { inviteData ->
                         state.eventSink(JoinRoomEvent.AcceptInvite(inviteData))
                     },
@@ -204,6 +206,7 @@ fun JoinRoomView(
 @Composable
 private fun JoinRoomFooter(
     joinAuthorisationStatus: JoinAuthorisationStatus,
+    offersDecline: Boolean, // AGENT-PLATFORM: never for the person's own assistant's invite, nor one that may be
     onAcceptInvite: (InviteData) -> Unit,
     onDeclineInvite: (InviteData, Boolean) -> Unit,
     onJoinRoom: () -> Unit,
@@ -222,13 +225,15 @@ private fun JoinRoomFooter(
             is JoinAuthorisationStatus.IsInvited -> {
                 Column {
                     ButtonRowMolecule(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        OutlinedButton(
-                            text = stringResource(CommonStrings.action_decline),
-                            onClick = { onDeclineInvite(joinAuthorisationStatus.inviteData, false) },
-                            modifier = Modifier.weight(1f),
-                            size = ButtonSize.LargeLowPadding,
-                            leadingIcon = IconSource.Vector(CompoundIcons.Close())
-                        )
+                        if (offersDecline) { // AGENT-PLATFORM
+                            OutlinedButton(
+                                text = stringResource(CommonStrings.action_decline),
+                                onClick = { onDeclineInvite(joinAuthorisationStatus.inviteData, false) },
+                                modifier = Modifier.weight(1f),
+                                size = ButtonSize.LargeLowPadding,
+                                leadingIcon = IconSource.Vector(CompoundIcons.Close())
+                            )
+                        }
                         Button(
                             text = stringResource(CommonStrings.action_accept),
                             onClick = { onAcceptInvite(joinAuthorisationStatus.inviteData) },
@@ -237,13 +242,15 @@ private fun JoinRoomFooter(
                             leadingIcon = IconSource.Vector(CompoundIcons.Check())
                         )
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
-                    TextButton(
-                        text = stringResource(R.string.screen_join_room_decline_and_block_button_title),
-                        onClick = { onDeclineInvite(joinAuthorisationStatus.inviteData, true) },
-                        modifier = Modifier.fillMaxWidth(),
-                        destructive = true
-                    )
+                    if (offersDecline) { // AGENT-PLATFORM
+                        Spacer(modifier = Modifier.height(24.dp))
+                        TextButton(
+                            text = stringResource(R.string.screen_join_room_decline_and_block_button_title),
+                            onClick = { onDeclineInvite(joinAuthorisationStatus.inviteData, true) },
+                            modifier = Modifier.fillMaxWidth(),
+                            destructive = true
+                        )
+                    }
                 }
             }
             JoinAuthorisationStatus.CanJoin -> {
@@ -462,7 +469,7 @@ private fun InvitedByView(
         Spacer(Modifier.height(4.dp))
         Text(
             text = sender.userId.value,
-            style = ElementTheme.typography.fontBodySmRegular,
+            style = ElementTheme.typography.fontBodySmRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
             color = ElementTheme.colors.textSecondary
         )
     }
@@ -549,9 +556,9 @@ private fun DefaultLoadedContent(
         modifier = modifier,
         avatar = {
             Avatar(
-                contentState.avatarData(AvatarSize.RoomPreviewHeader),
+                contentState.spiralAvatarData(AvatarSize.RoomPreviewHeader), // AGENT-PLATFORM
                 hideImage = hideAvatarImage,
-                avatarType = if (contentState.isSpace) AvatarType.Space() else AvatarType.Room(),
+                avatarType = contentState.spiralAvatarType(), // AGENT-PLATFORM
             )
         },
         title = {

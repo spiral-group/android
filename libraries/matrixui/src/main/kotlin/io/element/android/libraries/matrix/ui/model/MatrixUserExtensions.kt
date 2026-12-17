@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
+import io.element.android.libraries.designsystem.text.isolatedLtr
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.ui.strings.CommonStrings
 
@@ -31,9 +32,9 @@ fun MatrixUser.getBestName(): String {
 fun MatrixUser.getFullName(): String {
     return displayName.let { name ->
         if (name.isNullOrBlank()) {
-            userId.value
+            userId.value.isolatedLtr() // AGENT-PLATFORM: the ID reads left to right in RTL
         } else {
-            stringResource(CommonStrings.common_name_and_id, name, userId.value)
+            stringResource(CommonStrings.common_name_and_id, name, userId.value.isolatedLtr()) // AGENT-PLATFORM: the ID reads left to right in RTL
         }
     }
 }

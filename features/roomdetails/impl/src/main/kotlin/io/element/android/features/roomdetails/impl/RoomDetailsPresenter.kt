@@ -9,6 +9,7 @@
 package io.element.android.features.roomdetails.impl
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -31,6 +32,9 @@ import io.element.android.features.roomdetailsedit.api.RoomDetailsEditPermission
 import io.element.android.features.roomdetailsedit.api.roomDetailsEditPermissions
 import io.element.android.features.securityandprivacy.api.SecurityAndPrivacyPermissions
 import io.element.android.features.securityandprivacy.api.securityAndPrivacyPermissions
+import io.element.android.libraries.agents.api.AgentsResource
+import io.element.android.libraries.agents.api.AgentsStore
+import io.element.android.libraries.agents.api.rules.AssistantChat
 import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
 import io.element.android.libraries.androidutils.toast.ToastHelper
 import io.element.android.libraries.architecture.Presenter
@@ -44,9 +48,11 @@ import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.notificationsettings.NotificationSettingsService
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomMember
+import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.join.JoinRule
 import io.element.android.libraries.matrix.api.room.powerlevels.canEditRolesAndPermissions
-import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
+import io.element.android.libraries.matrix.api.room.powerlevels.permissionsFlow // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.room.roomMembers
 import io.element.android.libraries.matrix.api.room.roomNotificationSettings
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.ui.room.getDirectRoomMember
@@ -57,8 +63,11 @@ import io.element.android.libraries.push.api.notifications.NotificationCleaner
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analyticsproviders.api.trackers.captureInteraction
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -79,6 +88,7 @@ class RoomDetailsPresenter(
     private val appPreferencesStore: AppPreferencesStore,
     private val sessionPreferencesStore: SessionPreferencesStore,
     private val notificationCleaner: NotificationCleaner,
+    private val agentsStore: AgentsStore, // AGENT-PLATFORM
 ) : Presenter<RoomDetailsState> {
     @AssistedFactory
     interface Factory {
@@ -116,20 +126,26 @@ class RoomDetailsPresenter(
 
         val isDm = roomInfo.isDm
         val membersState by room.membersStateFlow.collectAsState()
-        val permissions by getPermissions()
+        // AGENT-PLATFORM: `null` until the first read answers, so that the page knows which rows a right decides (W10 § 1 rule 3)
+        val permissionsState = getPermissions()
+        val permissions by remember { derivedStateOf { permissionsState.value ?: Permissions() } }
         val canonicalAlias by remember { derivedStateOf { roomInfo.canonicalAlias } }
         val isEncrypted by remember { derivedStateOf { roomInfo.isEncrypted == true } }
         val dmMember by room.getDirectRoomMember(membersState)
         val roomMemberDetailsPresenter = roomMemberDetailsPresenter(dmMember?.userId)
         val roomType = getRoomType(dmMember)
+        // AGENT-PLATFORM: read and nobody else there (the partner left) is known, as is a failed read: nothing is held disabled for ever
+        val isDmMemberLoading = isDm && dmMember == null && (membersState is RoomMembersState.Unknown || membersState is RoomMembersState.Pending)
         val roomCallState = roomCallStatePresenter.present()
         val joinedMemberCount by remember { derivedStateOf { roomInfo.joinedMembersCount } }
 
-        val topicState = remember(permissions.editDetailsPermissions.canEditTopic, roomTopic, roomType) {
+        // AGENT-PLATFORM: keyed on isDmMemberLoading too
+        val topicState = remember(permissions.editDetailsPermissions.canEditTopic, roomTopic, roomType, isDmMemberLoading) {
             val topic = roomTopic
             when {
                 !topic.isNullOrBlank() -> RoomTopicState.ExistingTopic(topic)
-                permissions.editDetailsPermissions.canEditTopic && roomType is RoomDetailsType.Room -> RoomTopicState.CanAddTopic
+                // AGENT-PLATFORM: not offered while a one-to-one chat's member is read, as it wouldn't be once it is
+                permissions.editDetailsPermissions.canEditTopic && roomType is RoomDetailsType.Room && !isDmMemberLoading -> RoomTopicState.CanAddTopic
                 else -> RoomTopicState.Hidden
             }
         }
@@ -201,12 +217,22 @@ class RoomDetailsPresenter(
             roomTopic = topicState,
             memberCount = joinedMemberCount,
             isEncrypted = isEncrypted,
-            canInvite = permissions.canInvite,
-            canEdit = roomType == RoomDetailsType.Room && permissions.editDetailsPermissions.hasAny,
+            // AGENT-PLATFORM: no Invite in a direct chat, as on iOS (AD64): it makes a new room with the chat's members
+            canInvite = permissions.canInvite && !isDm,
+            arePermissionsKnown = permissionsState.value != null, // AGENT-PLATFORM
+            canEdit = roomType == RoomDetailsType.Room && !isDmMemberLoading && permissions.editDetailsPermissions.hasAny, // AGENT-PLATFORM
             roomCallState = roomCallState,
             roomType = roomType,
+            isDm = isDm, // AGENT-PLATFORM
+            isDmMemberLoading = isDmMemberLoading, // AGENT-PLATFORM
             dmOtherMemberDetailsState = dmOtherMemberDetailsState,
             leaveRoomState = leaveRoomState,
+            offersLeave = offersLeave( // AGENT-PLATFORM
+                isDm = isDm,
+                dmMember = dmMember?.userId,
+                heroes = roomInfo.heroes.map { it.userId }.toImmutableList(),
+                members = othersWithoutHeroes(roomInfo.activeMembersCount, membersState),
+            ),
             roomNotificationSettings = roomNotificationSettingsState.roomNotificationSettings(),
             isFavorite = isFavorite,
             displayRolesAndPermissionsSettings = !isDm && permissions.canEditRolesAndPermissions,
@@ -227,6 +253,42 @@ class RoomDetailsPresenter(
             eventSink = ::handleEvent,
         )
     }
+
+    /**
+     * AGENT-PLATFORM: a chat whose one other side is an assistant offers Leave only when its owner is read to be not the person (W10 § 7.4).
+     * The spaces are read while the page shows; a direct chat whose other side isn't known yet offers nothing.
+     */
+    @Composable
+    private fun offersLeave(isDm: Boolean, dmMember: UserId?, heroes: ImmutableList<UserId>, members: ImmutableList<UserId>?): Boolean {
+        val others = when {
+            isDm -> listOfNotNull(dmMember)
+            heroes.size == 1 -> heroes
+            // A chat with a name of its own has no heroes: its members tell
+            heroes.isEmpty() -> members.orEmpty()
+            else -> emptyList()
+        }
+        val assistant = AssistantChat.soleAssistant(others)
+        DisposableEffect(assistant) {
+            val shown = assistant?.let { agentsStore.show(AgentsResource.Spaces) }
+            onDispose { shown?.close() }
+        }
+        val ownership by remember(assistant) { assistant?.let(agentsStore::ownership) ?: flowOf(null) }.collectAsState(null)
+        return when {
+            assistant != null -> AssistantChat.offersLeave(ownership)
+            isDm -> dmMember != null
+            else -> heroes.isNotEmpty() || members != null
+        }
+    }
+
+    /** AGENT-PLATFORM: who else is in a chat without heroes, by its count, and by its members only when it has two or less. */
+    @Composable
+    private fun othersWithoutHeroes(activeMembersCount: Long, membersState: RoomMembersState): ImmutableList<UserId>? =
+        produceState<ImmutableList<UserId>?>(initialValue = null, activeMembersCount, membersState) {
+            value = AssistantChat.othersByCount(activeMembersCount) { membersState.roomMembers() }
+                ?.map { it.userId }
+                ?.filter { it != room.sessionId }
+                ?.toImmutableList()
+        }.value
 
     @Composable
     private fun roomMemberDetailsPresenter(userId: UserId?) = remember(userId) {
@@ -252,17 +314,20 @@ class RoomDetailsPresenter(
         val canEditRolesAndPermissions: Boolean = false,
     )
 
+    // AGENT-PLATFORM: `null` before the first answer; a failed read answers with no rights
     @Composable
-    private fun getPermissions(): State<Permissions> {
-        return room.permissionsAsState(Permissions()) { perms ->
-            Permissions(
-                canInvite = perms.canOwnUserInvite(),
-                editDetailsPermissions = perms.roomDetailsEditPermissions(),
-                knockRequestsPermissions = perms.knockRequestPermissions(),
-                canEditRolesAndPermissions = perms.canEditRolesAndPermissions(),
-                securityAndPrivacyPermissions = perms.securityAndPrivacyPermissions(),
-            )
-        }
+    private fun getPermissions(): State<Permissions?> {
+        return remember(room) {
+            room.permissionsFlow(Permissions()) { perms ->
+                Permissions(
+                    canInvite = perms.canOwnUserInvite(),
+                    editDetailsPermissions = perms.roomDetailsEditPermissions(),
+                    knockRequestsPermissions = perms.knockRequestPermissions(),
+                    canEditRolesAndPermissions = perms.canEditRolesAndPermissions(),
+                    securityAndPrivacyPermissions = perms.securityAndPrivacyPermissions(),
+                )
+            }
+        }.collectAsState(null)
     }
 
     private fun CoroutineScope.observeNotificationSettings() {

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Approve and Reject on an approval's notification (W5 § 11.1): only this app's PendingIntents reach it. -->
+        <receiver
+            android:name="io.element.android.libraries.spiralpush.impl.approval.ApprovalActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+        <!-- Only the app's own explicit, immutable PendingIntent reaches it: a feed notification swiped away (A13 § 7.3) -->
+        <receiver
+            android:name=".notifications.SpiralNotificationDismissReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

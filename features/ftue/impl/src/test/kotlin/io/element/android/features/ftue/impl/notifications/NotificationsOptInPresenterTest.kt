@@ -60,6 +60,41 @@ class NotificationsOptInPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: A13 § 5.5
+    private var pushChecks = 0
+
+    @Test
+    fun `a grant brings the pushes in line at once`() = runTest {
+        // AGENT-PLATFORM: A13 § 5.5
+        val permissionPresenter = FakePermissionsPresenter()
+        val presenter = createPresenter(permissionPresenter)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            awaitItem()
+            assertThat(pushChecks).isEqualTo(0)
+            permissionPresenter.setPermissionGranted()
+            skipItems(1)
+            assertThat(pushChecks).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `a refusal doesn't check the pushes`() = runTest {
+        // AGENT-PLATFORM: A13 § 5.5
+        val permissionPresenter = FakePermissionsPresenter()
+        val presenter = createPresenter(permissionPresenter)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            awaitItem()
+            permissionPresenter.setPermissionDenied()
+            skipItems(1)
+            assertThat(isFinished).isTrue()
+            assertThat(pushChecks).isEqualTo(0)
+        }
+    }
+
     @Test
     fun `finish flow on continue clicked with permission already granted`() = runTest {
         val permissionPresenter = FakePermissionsPresenter().apply {
@@ -131,5 +166,6 @@ class NotificationsOptInPresenterTest {
         appCoroutineScope = this,
         permissionStateProvider = permissionStateProvider,
         buildVersionSdkIntProvider = FakeBuildVersionSdkIntProvider(sdkIntVersion),
+        spiralPushStateCheck = { pushChecks++ }, // AGENT-PLATFORM
     )
 }

@@ -13,6 +13,7 @@ package io.element.android.features.messages.impl
 import androidx.lifecycle.Lifecycle
 import com.google.common.truth.Truth.assertThat
 import im.vector.app.features.analytics.plan.PinUnpinAction
+import io.element.android.appconfig.SpiralEnvironment
 import io.element.android.features.location.test.FakeActiveLiveLocationShareManager
 import io.element.android.features.messages.impl.actionlist.ActionListEvent
 import io.element.android.features.messages.impl.actionlist.ActionListState
@@ -26,9 +27,11 @@ import io.element.android.features.messages.impl.messagecomposer.MessageComposer
 import io.element.android.features.messages.impl.messagecomposer.aMessageComposerState
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerState
 import io.element.android.features.messages.impl.pinned.banner.aLoadedPinnedMessagesBannerState
+import io.element.android.features.messages.impl.spiral.FakePeoplePresence // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.anOnlinePresence // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.drafts.SpiralPostMenu
+import io.element.android.features.messages.impl.spiral.ui.SpiralReadProgress
 import io.element.android.features.messages.impl.threads.list.aThreadListItem
-import io.element.android.features.messages.impl.timeline.FakeMarkAsFullyRead
-import io.element.android.features.messages.impl.timeline.MarkAsFullyRead
 import io.element.android.features.messages.impl.timeline.SelectionAction
 import io.element.android.features.messages.impl.timeline.SelectionState
 import io.element.android.features.messages.impl.timeline.TimelineController
@@ -36,7 +39,12 @@ import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineState
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
 import io.element.android.features.messages.impl.timeline.aTimelineState
+import io.element.android.features.messages.impl.timeline.components.receipt.aReadReceiptData
+import io.element.android.features.messages.impl.timeline.components.receipt.bottomsheet.ReadReceiptBottomSheetEvent
+import io.element.android.features.messages.impl.timeline.model.TimelineItemReadReceipts
 import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
+import io.element.android.features.messages.impl.timeline.model.event.SpiralCallSummaryContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemFileContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemImageContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextContent
@@ -47,8 +55,15 @@ import io.element.android.features.messages.impl.timeline.model.event.aTimelineI
 import io.element.android.features.messages.impl.timeline.protection.aTimelineProtectionState
 import io.element.android.features.messages.test.timeline.FakeHtmlConverterProvider
 import io.element.android.features.messages.test.timeline.voicemessages.composer.FakeDefaultVoiceMessageComposerPresenterFactory
+import io.element.android.features.networkmonitor.api.NetworkStatus // AGENT-PLATFORM
+import io.element.android.features.networkmonitor.test.FakeNetworkMonitor // AGENT-PLATFORM
 import io.element.android.features.roomcall.api.aStandByCallState
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationState
+import io.element.android.features.spiralpost.api.SpiralDraft
+import io.element.android.libraries.agents.api.AgentsResource // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.model.AgentOwnership // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAgentsStore // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.anAgentCard // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.clipboard.FakeClipboardHelper
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
@@ -74,10 +89,13 @@ import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.room.StateEventType
 import io.element.android.libraries.matrix.api.room.history.RoomHistoryVisibility
+import io.element.android.libraries.matrix.api.room.threads.ThreadListItem
 import io.element.android.libraries.matrix.api.room.tombstone.SuccessorRoom
+import io.element.android.libraries.matrix.api.sync.SyncState // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
+import io.element.android.libraries.matrix.api.timeline.item.event.InReplyTo
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.toEventOrTransactionId
 import io.element.android.libraries.matrix.test.AN_AVATAR_URL
@@ -102,12 +120,22 @@ import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
 import io.element.android.libraries.matrix.test.room.threads.FakeThreadsListService
+import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService // AGENT-PLATFORM
+import io.element.android.libraries.matrix.test.sync.FakeSyncService // AGENT-PLATFORM
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
+import io.element.android.libraries.matrix.test.timeline.aMessageContent
+import io.element.android.libraries.matrix.test.timeline.aProfileDetails
 import io.element.android.libraries.matrix.test.timeline.aTimelineItemDebugInfo
 import io.element.android.libraries.matrix.ui.messages.reply.InReplyToDetails
+import io.element.android.libraries.matrix.ui.spiral.PeoplePresence // AGENT-PLATFORM
+import io.element.android.libraries.spiral.timeline.CallSummary
+import io.element.android.libraries.spiral.timeline.ReadProgressState
+import io.element.android.libraries.spiral.timeline.Reader
+import io.element.android.libraries.spiralconnection.SyncConnection // AGENT-PLATFORM
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.textcomposer.model.TextEditorState
 import io.element.android.libraries.textcomposer.model.aTextEditorStateMarkdown
+import io.element.android.libraries.ui.strings.CommonStrings // AGENT-PLATFORM
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.FakeLifecycleOwner
@@ -124,8 +152,10 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -330,6 +360,29 @@ class MessagesPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: Seen by from the message's menu, its readers from the room's read progress (W3 § 4)
+    @Test
+    fun `present - handle action seen by opens the readers of the message`() = runTest {
+        val selected = mutableListOf<ReadReceiptBottomSheetEvent>()
+        val readers = persistentListOf(aReadReceiptData(0))
+        val presenter = createMessagesPresenter(
+            timelineState = aTimelineState(
+                readProgress = SpiralReadProgress(
+                    state = ReadProgressState(readersByEvent = mapOf(AN_EVENT_ID.value to listOf(Reader("@bob:server.org", 0))), readOwnMessages = emptySet()),
+                    isShown = true,
+                    seenBy = { readers },
+                ),
+            ),
+            readReceiptEventSink = { selected.add(it) },
+        )
+        val event = aMessageEvent(isMine = true)
+        presenter.testWithLifecycleOwner {
+            awaitItem().eventSink(MessagesEvent.HandleAction(TimelineItemAction.SeenBy, event))
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(selected).containsExactly(ReadReceiptBottomSheetEvent.EventSelected(event.copy(readReceiptState = TimelineItemReadReceipts(readers))))
+    }
+
     @Test
     fun `present - handle action copy`() = runTest {
         val clipboardHelper = FakeClipboardHelper()
@@ -340,6 +393,22 @@ class MessagesPresenterTest {
             initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.CopyText, event))
             skipItems(2)
             assertThat(clipboardHelper.clipboardContents).isEqualTo((event.content as TimelineItemTextContent).body)
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `present - handle action copy on a call summary copies its body`() = runTest {
+        val clipboardHelper = FakeClipboardHelper()
+        val summary =
+            CallSummary("We agreed.", title = null, decisionsTitle = null, decisions = emptyList(), actionItemsTitle = null, actionItems = emptyList())
+        val event = aMessageEvent(content = SpiralCallSummaryContent(summary, plainBody = "The body as sent"))
+        val presenter = createMessagesPresenter(clipboardHelper = clipboardHelper)
+        presenter.testWithLifecycleOwner {
+            val initialState = awaitItem()
+            initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.CopyText, event))
+            skipItems(2)
+            assertThat(clipboardHelper.clipboardContents).isEqualTo("The body as sent")
         }
     }
 
@@ -366,6 +435,30 @@ class MessagesPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: a message of another server, or an old event id, has no Spiral link (W2, § 8)
+    @Test
+    fun `present - handle action copy link, when there is no link`() = runTest {
+        val clipboardHelper = FakeClipboardHelper()
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(
+                roomPermissions = roomPermissions(),
+                eventPermalinkResult = { Result.failure(IllegalStateException("No Spiral link")) },
+            ),
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(
+            clipboardHelper = clipboardHelper,
+            joinedRoom = room,
+        )
+        presenter.testWithLifecycleOwner {
+            val initialState = awaitItem()
+            initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.CopyLink, aMessageEvent()))
+            val message = awaitItem().snackbarMessage ?: awaitItem().snackbarMessage
+            assertThat(message?.messageResId).isEqualTo(CommonStrings.error_failed_creating_the_permalink)
+            assertThat(clipboardHelper.clipboardContents).isNull()
+        }
+    }
+
     @Test
     fun `present - handle action reply`() = runTest {
         val composerRecorder = EventsRecorder<MessageComposerEvent>()
@@ -384,6 +477,74 @@ class MessagesPresenterTest {
                     )
                 )
             )
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `present - a reply's details carry the reader, so that a quoted notice can be worded (AD66)`() = runTest {
+        var mode: MessageComposerMode? = null
+        val timeline = FakeTimeline().apply {
+            loadReplyDetailsLambda = { InReplyTo.Ready(it, aMessageContent("quoted"), A_USER_ID_2, aProfileDetails()) }
+        }
+        val presenter = createMessagesPresenter(
+            timeline = timeline,
+            messageComposerPresenter = { aMessageComposerState(eventSink = { event -> mode = (event as? MessageComposerEvent.SetMode)?.composerMode }) },
+        )
+        presenter.testWithLifecycleOwner {
+            val initialState = awaitItem()
+            initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.Reply, aMessageEvent()))
+            awaitItem()
+            val details = (mode as MessageComposerMode.Reply).replyToDetails as InReplyToDetails.Ready
+            assertThat(details.spiralOwnUserId).isEqualTo(A_SESSION_ID)
+        }
+    }
+
+    // AGENT-PLATFORM: Reply from the media viewer, by id (W10 § 6.1, A16 plan § 3.1)
+    @Test
+    fun `present - a reply asked for in the media viewer quotes an event that isn't among the loaded rows`() = runTest {
+        var mode: MessageComposerMode? = null
+        val loaded = mutableListOf<EventId>()
+        val timeline = FakeTimeline().apply {
+            loadReplyDetailsLambda = {
+                loaded += it
+                InReplyTo.Ready(it, aMessageContent("picture"), A_USER_ID_2, aProfileDetails())
+            }
+        }
+        val presenter = createMessagesPresenter(
+            timeline = timeline,
+            messageComposerPresenter = { aMessageComposerState(eventSink = { event -> mode = (event as? MessageComposerEvent.SetMode)?.composerMode }) },
+        )
+        presenter.testWithLifecycleOwner {
+            val initialState = awaitItem()
+            initialState.eventSink(MessagesEvent.ReplyTo(AN_EVENT_ID_2))
+            awaitItem()
+            assertThat(loaded).containsExactly(AN_EVENT_ID_2)
+            val reply = mode as MessageComposerMode.Reply
+            assertThat((reply.replyToDetails as InReplyToDetails.Ready).eventId).isEqualTo(AN_EVENT_ID_2)
+            assertThat(reply.hideImage).isFalse()
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `present - a reply asked for in the media viewer does nothing where the person may not send`() = runTest {
+        var mode: MessageComposerMode? = null
+        val presenter = createMessagesPresenter(
+            joinedRoom = FakeJoinedRoom(
+                baseRoom = FakeBaseRoom(roomPermissions = FakeRoomPermissions(canSendMessage = { false })).apply {
+                    givenRoomInfo(aRoomInfo(id = A_ROOM_ID, name = ""))
+                },
+                liveTimeline = FakeTimeline(),
+                typingNoticeResult = { Result.success(Unit) },
+            ),
+            messageComposerPresenter = { aMessageComposerState(eventSink = { event -> mode = (event as? MessageComposerEvent.SetMode)?.composerMode }) },
+        )
+        presenter.testWithLifecycleOwner {
+            val initialState = awaitItem()
+            initialState.eventSink(MessagesEvent.ReplyTo(AN_EVENT_ID_2))
+            cancelAndIgnoreRemainingEvents()
+            assertThat(mode).isNull()
         }
     }
 
@@ -724,6 +885,225 @@ class MessagesPresenterTest {
             skipItems(1)
             val dismissedState = awaitItem()
             assertThat(dismissedState.showReinvitePrompt).isFalse()
+        }
+    }
+
+    // AGENT-PLATFORM: the header counts people, as «People» does: the members the room's hint names are left out (operator, 2026-12-04;
+    // docs/DESIGNS/assistants-functional-members.md), an agent it doesn't name is counted, as the room's name counts it
+    @Test
+    fun `present - a group's header counts its people, the hinted members left out`() = runTest {
+        val server = SpiralEnvironment.SERVER_NAME
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(roomPermissions = roomPermissions()).apply {
+                givenRoomInfo(aRoomInfo(isDirect = false, joinedMembersCount = 4, activeMembersCount = 4))
+            },
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        createMessagesPresenter(joinedRoom = room).testWithLifecycleOwner {
+            // Not read: nothing, never the server's 4, which counts the agent
+            assertThat(awaitItem().peopleCount).isNull()
+            room.givenRoomMembersState(
+                RoomMembersState.Ready(
+                    persistentListOf(
+                        aRoomMember(A_SESSION_ID),
+                        aRoomMember(UserId("@peer:$server")),
+                        aRoomMember(UserId("@assistant-me:$server"), isServiceMember = true),
+                        aRoomMember(UserId("@assistant-old:$server")),
+                    )
+                )
+            )
+            assertThat(expectMostRecentItem().peopleCount).isEqualTo(3)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: the header says «Connecting…» only for a real connection problem, from its first frame (operator, 2026-12-12)
+    @Test
+    fun `present - the header isn't connecting by default, and is from the first state when opened offline`() = runTest {
+        createMessagesPresenter().testWithLifecycleOwner {
+            assertThat(awaitItem().isConnecting).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+        val network = FakeNetworkMonitor(NetworkStatus.Disconnected)
+        val offline = SyncConnection(FakeSyncService(SyncState.Running), FakeRoomListService(), network)
+        createMessagesPresenter(syncConnection = offline).testWithLifecycleOwner {
+            assertThat(awaitItem().isConnecting).isTrue()
+            network.connectivity.value = NetworkStatus.Connected
+            runCurrent()
+            assertThat(expectMostRecentItem().isConnecting).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: a direct chat's header says its other person's presence, asked as the screen's person (W3 § 14, W10 § 7.5)
+    @Test
+    fun `present - a direct chat's header has its other person's presence`() = runTest {
+        val presence = FakePeoplePresence().apply { known.value = mapOf(A_USER_ID_2 to anOnlinePresence()) }
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(
+                sessionId = A_SESSION_ID,
+                roomPermissions = roomPermissions(),
+                initialRoomInfo = aRoomInfo(isDm = true, isDirect = true, joinedMembersCount = 2, activeMembersCount = 2),
+            ).apply {
+                givenRoomMembersState(RoomMembersState.Ready(persistentListOf(aRoomMember(userId = A_SESSION_ID), aRoomMember(userId = A_USER_ID_2))))
+            },
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        createMessagesPresenter(joinedRoom = room, peoplePresence = presence).testWithLifecycleOwner(FakeLifecycleOwner(Lifecycle.State.RESUMED)) {
+            runCurrent()
+            assertThat(expectMostRecentItem().dmPresence?.isOnline).isTrue()
+            assertThat(presence.people.toSet()).containsExactly(A_USER_ID_2)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: the header's person is asked only while the chat is on the screen; what was known stays meanwhile (W10 § 7.5)
+    @Test
+    fun `present - a direct chat's other person is asked only while the chat is on the screen`() = runTest {
+        val presence = FakePeoplePresence().apply { known.value = mapOf(A_USER_ID_2 to anOnlinePresence()) }
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(
+                sessionId = A_SESSION_ID,
+                roomPermissions = roomPermissions(),
+                initialRoomInfo = aRoomInfo(isDm = true, isDirect = true, joinedMembersCount = 2, activeMembersCount = 2),
+            ).apply {
+                givenRoomMembersState(RoomMembersState.Ready(persistentListOf(aRoomMember(userId = A_SESSION_ID), aRoomMember(userId = A_USER_ID_2))))
+            },
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val lifecycle = FakeLifecycleOwner(Lifecycle.State.RESUMED)
+        createMessagesPresenter(joinedRoom = room, peoplePresence = presence).testWithLifecycleOwner(lifecycle) {
+            runCurrent()
+            assertThat(expectMostRecentItem().dmPresence?.isOnline).isTrue()
+            assertThat(presence.peopleAskedNow).containsExactly(A_USER_ID_2)
+
+            // A member's profile over the chat, or the app in the background
+            lifecycle.givenState(Lifecycle.State.CREATED)
+            runCurrent()
+            assertThat(presence.peopleAskedNow).isEmpty()
+            // What was known stays: the header doesn't change
+            expectNoEvents()
+
+            lifecycle.givenState(Lifecycle.State.RESUMED)
+            runCurrent()
+            assertThat(presence.peopleAskedNow).containsExactly(A_USER_ID_2)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: a direct chat with the person's own agent says its presence, and «Paused» while the owner paused it (iOS PresenceObservation)
+    @Test
+    fun `present - a direct chat with an own paused agent has its presence marked paused`() = runTest {
+        val assistant = UserId("@assistant-me:server.org")
+        val store = FakeAgentsStore()
+        val presence = FakePeoplePresence().apply { known.value = mapOf(assistant to anOnlinePresence(isAgent = true)) }
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(
+                sessionId = A_SESSION_ID,
+                roomPermissions = roomPermissions(),
+                initialRoomInfo = aRoomInfo(isDm = true, isDirect = true, joinedMembersCount = 2, activeMembersCount = 2),
+            ).apply {
+                givenRoomMembersState(RoomMembersState.Ready(persistentListOf(aRoomMember(userId = A_SESSION_ID), aRoomMember(userId = assistant))))
+            },
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val lifecycle = FakeLifecycleOwner(Lifecycle.State.RESUMED)
+        createMessagesPresenter(joinedRoom = room, peoplePresence = presence, agentsStore = store).testWithLifecycleOwner(lifecycle) {
+            runCurrent()
+            // Whether it is paused isn't known yet: not «online» for a moment before «Paused»
+            assertThat(expectMostRecentItem().dmPresence).isNull()
+            assertThat(presence.people.toSet()).containsExactly(assistant)
+            assertThat(store.shown).containsExactly(AgentsResource.Spaces)
+
+            store.givenOwnership(assistant, AgentOwnership.Own(anAgentCard(userId = assistant, isPaused = false)))
+            runCurrent()
+            val online = expectMostRecentItem().dmPresence
+            assertThat(online?.isAgent).isTrue()
+            assertThat(online?.isOnline).isTrue()
+
+            store.givenOwnership(assistant, AgentOwnership.Own(anAgentCard(userId = assistant, isPaused = true)))
+            runCurrent()
+            val paused = expectMostRecentItem().dmPresence
+            assertThat(paused?.isAgentPaused).isTrue()
+            assertThat(paused?.isOnline).isFalse()
+
+            // Away and back: the spaces are read again, so a pause made meanwhile elsewhere is seen
+            lifecycle.givenState(Lifecycle.State.CREATED)
+            runCurrent()
+            assertThat(store.shown).isEmpty()
+            lifecycle.givenState(Lifecycle.State.RESUMED)
+            runCurrent()
+            assertThat(store.shown).containsExactly(AgentsResource.Spaces)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: someone else's agent, or one whose spaces' read failed, isn't held back: its presence shows as the server says
+    @Test
+    fun `present - a direct chat with someone else's agent has its presence at once`() = runTest {
+        val agent = UserId("@agent-shop:server.org")
+        val store = FakeAgentsStore().apply { givenOwnership(agent, AgentOwnership.SomeoneElses) }
+        val presence = FakePeoplePresence().apply { known.value = mapOf(agent to anOnlinePresence(isAgent = true)) }
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(
+                sessionId = A_SESSION_ID,
+                roomPermissions = roomPermissions(),
+                initialRoomInfo = aRoomInfo(isDm = true, isDirect = true, joinedMembersCount = 2, activeMembersCount = 2),
+            ).apply {
+                givenRoomMembersState(RoomMembersState.Ready(persistentListOf(aRoomMember(userId = A_SESSION_ID), aRoomMember(userId = agent))))
+            },
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        createMessagesPresenter(joinedRoom = room, peoplePresence = presence, agentsStore = store)
+            .testWithLifecycleOwner(FakeLifecycleOwner(Lifecycle.State.RESUMED)) {
+                runCurrent()
+                assertThat(expectMostRecentItem().dmPresence?.isOnline).isTrue()
+                store.givenOwnership(agent, AgentOwnership.Unknown(isReading = false))
+                runCurrent()
+                assertThat(expectMostRecentItem().dmPresence?.isOnline).isTrue()
+                cancelAndIgnoreRemainingEvents()
+            }
+    }
+
+    // AGENT-PLATFORM: a group's header is its count: nobody's presence is asked for
+    @Test
+    fun `present - a group's header asks for nobody's presence`() = runTest {
+        val presence = FakePeoplePresence().apply { known.value = mapOf(A_USER_ID_2 to anOnlinePresence()) }
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(roomPermissions = roomPermissions()).apply {
+                givenRoomInfo(aRoomInfo(isDirect = false, joinedMembersCount = 3, activeMembersCount = 3))
+                givenRoomMembersState(RoomMembersState.Ready(persistentListOf(aRoomMember(userId = A_SESSION_ID), aRoomMember(userId = A_USER_ID_2))))
+            },
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        createMessagesPresenter(joinedRoom = room, peoplePresence = presence).testWithLifecycleOwner(FakeLifecycleOwner(Lifecycle.State.RESUMED)) {
+            runCurrent()
+            assertThat(expectMostRecentItem().dmPresence).isNull()
+            assertThat(presence.people).isEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: a failed read is not an answer: the count would stay blank until the chat is opened again
+    @Test
+    fun `present - a first members read that failed with none cached is read again`() = runTest {
+        var reads = 0
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(roomPermissions = roomPermissions(), updateMembersResult = { reads++ }).apply {
+                givenRoomInfo(aRoomInfo(isDirect = false, joinedMembersCount = 3, activeMembersCount = 3))
+            },
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        createMessagesPresenter(joinedRoom = room).testWithLifecycleOwner {
+            room.givenRoomMembersState(RoomMembersState.Error(IllegalStateException("offline"), prevRoomMembers = null))
+            advanceTimeBy(4_999)
+            runCurrent()
+            assertThat(reads).isEqualTo(0)
+            advanceTimeBy(2)
+            runCurrent()
+            assertThat(reads).isEqualTo(1)
+            assertThat(expectMostRecentItem().peopleCount).isNull()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -1386,54 +1766,6 @@ class MessagesPresenterTest {
     }
 
     @Test
-    fun `present - handle MarkAsFullyReadAndExit marks the room as fully read and navigates up`() = runTest {
-        val markAsFullyReadRecorder = lambdaRecorder<RoomId, EventId, Unit> { _, _ -> }
-        val markAsFullyReadUseCase = FakeMarkAsFullyRead(markAsFullyReadRecorder)
-        val closeLambda = lambdaRecorder<Unit> {}
-        val navigator = FakeMessagesNavigator(closeLambda = closeLambda)
-
-        val presenter = createMessagesPresenter(
-            timeline = FakeTimeline(getLatestEventIdResult = { Result.success(AN_EVENT_ID) }),
-            markAsFullyRead = markAsFullyReadUseCase,
-            navigator = navigator,
-        )
-        presenter.testWithLifecycleOwner {
-            val initialState = awaitItem()
-            initialState.eventSink(MessagesEvent.MarkAsFullyReadAndExit)
-
-            runCurrent()
-
-            markAsFullyReadRecorder.assertions().isCalledOnce()
-            closeLambda.assertions().isCalledOnce()
-
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - handle MarkAsFullyReadAndExit still navigates up if marking as read fails`() = runTest {
-        val markAsFullyReadUseCase = FakeMarkAsFullyRead { _, _ -> error("boom") }
-        val closeLambda = lambdaRecorder<Unit> {}
-        val navigator = FakeMessagesNavigator(closeLambda = closeLambda)
-
-        val presenter = createMessagesPresenter(
-            timeline = FakeTimeline(getLatestEventIdResult = { Result.success(AN_EVENT_ID) }),
-            markAsFullyRead = markAsFullyReadUseCase,
-            navigator = navigator,
-        )
-        presenter.testWithLifecycleOwner {
-            val initialState = awaitItem()
-            initialState.eventSink(MessagesEvent.MarkAsFullyReadAndExit)
-
-            runCurrent()
-
-            closeLambda.assertions().isCalledOnce()
-
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
     fun `present - shows a history icon if the room is encrypted and history is shared`() = runTest {
         val presenter = createMessagesPresenter(
             joinedRoom = FakeJoinedRoom(
@@ -1469,32 +1801,22 @@ class MessagesPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: the threads list opens from room details' Threads row, never from the room's header (decision 344)
     @Test
-    fun `present - only has threads enabled if the feature flag is on`() = runTest {
-        val itemsFlow = MutableStateFlow(listOf(aThreadListItem()))
+    fun `present - opening a room reads no thread list`() = runTest {
+        val paginate = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        val subscribe = lambdaRecorder<Flow<List<ThreadListItem>>> { flowOf(listOf(aThreadListItem())) }
         val room = FakeJoinedRoom(
-            threadsListService = FakeThreadsListService(items = itemsFlow)
-        )
-        val featureFlagService = FakeFeatureFlagService(
-            initialState = mapOf(FeatureFlags.Threads.key to false)
+            threadsListService = FakeThreadsListService(subscribeToItemUpdates = subscribe, paginate = paginate)
         )
         val presenter = createMessagesPresenter(
             joinedRoom = room,
-            featureFlagService = featureFlagService
+            featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.Threads.key to true)),
         )
         presenter.testWithLifecycleOwner {
-            val initialState = awaitItem()
-            // The feature flag is disabled, so even if the thread list has items, it will return it doesn't have any
-            assertThat(initialState.threads.hasThreads).isFalse()
-
-            // Enable the feature flag, now it should reflect the thread list state
-            featureFlagService.setFeatureEnabled(FeatureFlags.Threads, true)
-            skipItems(1)
-            assertThat(awaitItem().threads.hasThreads).isTrue()
-
-            // And if we remove the items, it should update accordingly
-            itemsFlow.value = emptyList()
-            assertThat(awaitItem().threads.hasThreads).isFalse()
+            consumeItemsUntilTimeout() // AGENT-PLATFORM
+            subscribe.assertions().isNeverCalled()
+            paginate.assertions().isNeverCalled()
         }
     }
 
@@ -1587,6 +1909,7 @@ class MessagesPresenterTest {
             typingNoticeResult = { Result.success(Unit) },
         ),
         navigator: FakeMessagesNavigator = FakeMessagesNavigator(),
+        spiralPostMenu: SpiralPostMenu = RecordingSpiralPostMenu(), // AGENT-PLATFORM
         clipboardHelper: FakeClipboardHelper = FakeClipboardHelper(),
         analyticsService: FakeAnalyticsService = FakeAnalyticsService(),
         timelineEventSink: (TimelineEvent) -> Unit = {},
@@ -1605,8 +1928,12 @@ class MessagesPresenterTest {
         featureFlagService: FakeFeatureFlagService = FakeFeatureFlagService(),
         actionListEventSink: (ActionListEvent) -> Unit = {},
         addRecentEmoji: AddRecentEmoji = AddRecentEmoji { _ -> lambdaError() },
-        markAsFullyRead: MarkAsFullyRead = FakeMarkAsFullyRead(),
         liveLocationShareManager: FakeActiveLiveLocationShareManager = FakeActiveLiveLocationShareManager(),
+        readReceiptEventSink: (ReadReceiptBottomSheetEvent) -> Unit = {}, // AGENT-PLATFORM
+        peoplePresence: PeoplePresence = FakePeoplePresence(), // AGENT-PLATFORM
+        agentsStore: FakeAgentsStore = FakeAgentsStore(), // AGENT-PLATFORM
+        // AGENT-PLATFORM: sync live, on a network
+        syncConnection: SyncConnection = SyncConnection(FakeSyncService(SyncState.Running), FakeRoomListService(), FakeNetworkMonitor()),
     ): MessagesPresenter {
         return MessagesPresenter(
             navigator = navigator,
@@ -1620,7 +1947,7 @@ class MessagesPresenterTest {
             actionListPresenter = { anActionListState(eventSink = actionListEventSink) },
             customReactionPresenter = { aCustomReactionState() },
             reactionSummaryPresenter = { aReactionSummaryState() },
-            readReceiptBottomSheetPresenter = { aReadReceiptBottomSheetState() },
+            readReceiptBottomSheetPresenter = { aReadReceiptBottomSheetState(eventSink = readReceiptEventSink) }, // AGENT-PLATFORM
             pinnedMessagesBannerPresenter = { aLoadedPinnedMessagesBannerState() },
             roomCallStatePresenter = { aStandByCallState() },
             roomMemberModerationPresenter = roomMemberModerationPresenter,
@@ -1640,9 +1967,25 @@ class MessagesPresenterTest {
             encryptionService = encryptionService,
             featureFlagService = featureFlagService,
             addRecentEmoji = addRecentEmoji,
-            markAsFullyRead = markAsFullyRead,
             liveLocationShareManager = liveLocationShareManager,
-            sessionCoroutineScope = backgroundScope,
+            spiralPostMenu = spiralPostMenu, // AGENT-PLATFORM
+            peoplePresence = peoplePresence, // AGENT-PLATFORM
+            agentsStore = agentsStore, // AGENT-PLATFORM
+            syncConnection = syncConnection, // AGENT-PLATFORM
         )
+    }
+}
+
+/** The interactive-post actions the menu asked for (I6). */
+class RecordingSpiralPostMenu : SpiralPostMenu {
+    val codes = mutableListOf<SpiralDraft>()
+    val changes = mutableListOf<SpiralPostContent>()
+
+    override fun showCode(draft: SpiralDraft) {
+        codes += draft
+    }
+
+    override fun change(post: SpiralPostContent) {
+        changes += post
     }
 }

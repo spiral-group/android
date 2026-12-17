@@ -22,6 +22,8 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import io.element.android.libraries.androidutils.R
+import io.element.android.libraries.androidutils.browser.contentLink // AGENT-PLATFORM
+import io.element.android.libraries.androidutils.browser.openOwnLink // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.compat.getApplicationInfoCompat
 import io.element.android.libraries.core.mimetype.MimeTypes
 
@@ -149,7 +151,12 @@ fun Context.openUrlInExternalApp(
     errorMessage: String = getString(R.string.error_no_compatible_app_found),
     throwInCaseOfError: Boolean = false,
 ) {
-    val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+    // AGENT-PLATFORM: a link from someone else's text never reaches the app's own entry points (W3 § 13a), and an own link opens the
+    // app's screen or a browser named by its package, never a plain view intent that the filters of a verified App Link would bring
+    // straight back (W2, § 5.5)
+    val link = contentLink(this, url) ?: return
+    if (openOwnLink(this, link)) return
+    val intent = Intent(Intent.ACTION_VIEW, link.toUri()) // AGENT-PLATFORM: the URL judged
     if (this !is Activity) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

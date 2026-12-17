@@ -11,8 +11,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
@@ -38,8 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -51,7 +54,6 @@ import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
-import io.element.android.libraries.designsystem.theme.components.IconButton
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
@@ -173,17 +175,9 @@ private fun CurrentStatusRow(
     ListItem(
         content = { Text(text = text) },
         leadingContent = ListItemContent.Custom { EmojiText(emoji) },
+        // AGENT-PLATFORM: Clear in words, as iOS 1.0.4 draws it; a cross beside a row reads as closing it
         trailingContent = ListItemContent.Custom({
-            IconButton(
-                onClick = onClear,
-                // Remove the extra padding caused by IconButton
-                modifier = Modifier.offset(x = 12.dp)
-            ) {
-                Icon(
-                    imageVector = CompoundIcons.Close(),
-                    contentDescription = stringResource(CommonStrings.action_clear),
-                )
-            }
+            TextButton(text = stringResource(CommonStrings.action_clear), onClick = onClear)
         }),
         onClick = onClick,
         modifier = modifier,
@@ -192,13 +186,12 @@ private fun CurrentStatusRow(
 
 @Composable
 private fun EmojiText(emoji: String) {
-    // Ensure the emoji doesn't scale with fontSize to match icons size
-    val fontSize = with(LocalDensity.current) { 16.dp.toSp() }
+    // AGENT-PLATFORM: the emoji is text and grows with the font, as the status's words beside it do
     Text(
         modifier = Modifier.sizeIn(minWidth = 24.dp, minHeight = 24.dp),
         text = emoji,
         textAlign = TextAlign.Center,
-        style = ElementTheme.typography.fontBodyLgRegular.copy(fontSize = fontSize),
+        style = ElementTheme.typography.fontBodyLgRegular, // AGENT-PLATFORM: as above
     )
 }
 
@@ -222,35 +215,58 @@ private fun UserStatusPickerBottomSheet(
         scrollable = true,
         modifier = modifier,
     ) {
+        // AGENT-PLATFORM: the sheet's content is its own, so it has previews
+        UserStatusPickerContent(
+            currentRawStatus = currentRawStatus,
+            onSelectPredefinedStatus = { status -> sheetState.hide(coroutineScope) { onSelectPredefinedStatus(status) } },
+            onSelectCustomStatus = { sheetState.hide(coroutineScope) { onSelectCustomStatus() } },
+        )
+    }
+}
+
+/**
+ * AGENT-PLATFORM: the picker under its title, «What's your status?» as on iOS 1.0.4, with the rows Settings draws behind it, in both
+ * themes. A preset applies at once, as Android's sheets do.
+ */
+@Composable
+private fun UserStatusPickerContent(
+    currentRawStatus: UserStatus?,
+    onSelectPredefinedStatus: (UserStatus) -> Unit,
+    onSelectCustomStatus: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(R.string.screen_settings_user_status_placeholder),
+            style = ElementTheme.typography.fontHeadingSmMedium,
+            color = ElementTheme.colors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                .semantics { heading() },
+        )
         PredefinedUserStatus.entries.forEach { predefined ->
             val label = stringResource(predefined.labelRes)
             val predefinedUserStatus = UserStatus(emoji = predefined.emoji, text = label)
             val isSelected = currentRawStatus == predefinedUserStatus
             ListItem(
-                content = { Text(text = label) },
+                content = { Text(text = label) }, // AGENT-PLATFORM: in the picker's own content
                 leadingContent = ListItemContent.Custom { EmojiText(predefined.emoji) },
                 trailingContent = if (isSelected) {
                     ListItemContent.Icon(IconSource.Vector(CompoundIcons.Check()), tintColor = ElementTheme.colors.iconAccentPrimary)
                 } else {
                     null
                 },
-                onClick = {
-                    sheetState.hide(coroutineScope) {
-                        onSelectPredefinedStatus(predefinedUserStatus)
-                    }
-                },
+                onClick = { onSelectPredefinedStatus(predefinedUserStatus) }, // AGENT-PLATFORM: the sheet hides itself around it
             )
         }
-        ListItem(
+        ListItem( // AGENT-PLATFORM: as above
             content = {
                 Text(text = stringResource(R.string.screen_settings_user_status_custom))
             },
             leadingContent = ListItemContent.Custom { EmojiText("✏️") },
-            onClick = {
-                sheetState.hide(coroutineScope) {
-                    onSelectCustomStatus()
-                }
-            },
+            onClick = onSelectCustomStatus,
         )
     }
 }
@@ -380,5 +396,17 @@ internal fun UserStatusViewPreview(@PreviewParameter(UserStatusStatePreviewParam
     UserStatusView(
         state = state,
         emojiPickerRenderer = NoOpEmojiPickerRenderer,
+    )
+}
+
+// AGENT-PLATFORM: the picker's content, which a sheet doesn't draw in a preview
+@PreviewsDayNight
+@Composable
+internal fun UserStatusPickerContentPreview() = ElementPreview {
+    UserStatusPickerContent(
+        currentRawStatus = UserStatus(emoji = "💡", text = stringResource(R.string.screen_settings_user_status_focus_time)),
+        onSelectPredefinedStatus = {},
+        onSelectCustomStatus = {},
+        modifier = Modifier.padding(vertical = 16.dp),
     )
 }

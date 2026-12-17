@@ -20,12 +20,16 @@ import kotlin.system.measureTimeMillis
  * @param diffCache the cache to update
  * @param detectMoves true if DiffUtil should try to detect moved items, false otherwise
  * @param cacheInvalidator the invalidator to use to update the cache
+ * @param areContentsTheSame whether an item's cached value still stands for the new item; by default, whether they are equal
  * @param areItemsTheSame the function to use to compare items
  */
 class DiffCacheUpdater<ListItem, CachedItem>(
     private val diffCache: MutableDiffCache<CachedItem>,
     private val detectMoves: Boolean = false,
     private val cacheInvalidator: DiffCacheInvalidator<CachedItem> = DefaultDiffCacheInvalidator(),
+    // AGENT-PLATFORM: so that a change the cached value doesn't show, e.g. receipts no row draws, keeps it (A15 § 10.2); before
+    // areItemsTheSame, which callers pass as a trailing lambda
+    private val areContentsTheSame: (oldItem: ListItem?, newItem: ListItem?) -> Boolean = { oldItem, newItem -> oldItem == newItem },
     private val areItemsTheSame: (oldItem: ListItem?, newItem: ListItem?) -> Boolean,
 ) {
     private val lock = Any()
@@ -51,7 +55,7 @@ class DiffCacheUpdater<ListItem, CachedItem>(
 
     fun updateWith(newOriginalList: List<ListItem>) = synchronized(lock) {
         val timeToDiff = measureTimeMillis {
-            val diffCallback = DefaultDiffCallback(prevOriginalList, newOriginalList, areItemsTheSame)
+            val diffCallback = DefaultDiffCallback(prevOriginalList, newOriginalList, areItemsTheSame, areContentsTheSame) // AGENT-PLATFORM
             val diffResult = DiffUtil.calculateDiff(diffCallback, detectMoves)
             prevOriginalList = newOriginalList
             diffResult.dispatchUpdatesTo(listUpdateCallback)

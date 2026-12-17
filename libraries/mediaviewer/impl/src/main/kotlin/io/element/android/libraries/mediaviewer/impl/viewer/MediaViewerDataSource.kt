@@ -46,6 +46,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine // AGENT-PLATFORM
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
@@ -84,6 +85,11 @@ class MediaViewerDataSource(
         galleryDataSource.start(coroutineScope)
     }
 
+    // AGENT-PLATFORM: reads the media again after a failure (A16 plan § 3.7 commit 3)
+    fun restart(coroutineScope: CoroutineScope) {
+        galleryDataSource.restart(coroutineScope)
+    }
+
     fun dispose() {
         Timber.d("Disposing MediaViewerDataSource, closing ${mediaFiles.size} media files")
         mediaFiles.values.forEach { it.close() }
@@ -117,7 +123,9 @@ class MediaViewerDataSource(
 
     @VisibleForTesting
     internal val dataFlow: StateFlow<ImmutableList<MediaViewerPageData>> = galleryDataSource.groupedMediaItemsFlow()
-        .map { groupedItems ->
+        // AGENT-PLATFORM: with the timeline's read failure, so that the ends of what is known say so (A16 plan § 3.7)
+        .combine(galleryDataSource.readFailure) { groupedItems, readFailure -> groupedItems to readFailure }
+        .map { (groupedItems, readFailure) ->
             when (groupedItems) {
                 AsyncData.Uninitialized,
                 is AsyncData.Loading -> {
@@ -138,6 +146,15 @@ class MediaViewerDataSource(
                     withContext(dispatcher) {
                         val mediaItems = groupedItems.data.getItems(galleryMode)
                         buildMediaViewerPageList(mediaItems)
+                            // AGENT-PLATFORM: a page that can't load any more says why, with Retry, instead of loading for ever
+                            .map { page ->
+                                if (readFailure != null && page is MediaViewerPageData.Loading) {
+                                    MediaViewerPageData.Failure(readFailure, pagerKey = page.pagerKey)
+                                } else {
+                                    page
+                                }
+                            }
+                            .toImmutableList()
                     }
                 }
             }

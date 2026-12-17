@@ -24,6 +24,7 @@ dependencies {
     implementation(projects.libraries.di)
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.matrix.api)
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
     api(projects.libraries.usersearch.api)
     implementation(libs.kotlinx.collections.immutable)
 

@@ -11,6 +11,7 @@ package io.element.android.libraries.matrix.impl.timeline.item.event
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.TransactionId
+import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.EventReaction
@@ -28,6 +29,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import org.matrix.rustcomponents.sdk.EventOrTransactionId
+import org.matrix.rustcomponents.sdk.LazyTimelineItemProvider
 import org.matrix.rustcomponents.sdk.QueueWedgeError
 import org.matrix.rustcomponents.sdk.Reaction
 import org.matrix.rustcomponents.sdk.ShieldState
@@ -41,12 +43,16 @@ import uniffi.matrix_sdk_ui.EventItemOrigin as RustEventItemOrigin
 
 class EventTimelineItemMapper(
     private val contentMapper: TimelineEventContentMapper = TimelineEventContentMapper(),
+    // AGENT-PLATFORM: one set of providers per event of the timeline, so that a re-sent event equals the one before (A15 § 10.2)
+    private val eventProviders: StableEventProviders<LazyTimelineItemProvider> = rustEventProviders(),
 ) {
-    fun map(eventTimelineItem: RustEventTimelineItem): EventTimelineItem = eventTimelineItem.run {
+    // AGENT-PLATFORM: the timeline's id of the item, which its providers are kept by
+    fun map(eventTimelineItem: RustEventTimelineItem, uniqueId: UniqueId): EventTimelineItem = eventTimelineItem.run {
+        val providers = eventProviders.pointAt(uniqueId, lazyProvider) // AGENT-PLATFORM
         EventTimelineItem(
             eventId = eventOrTransactionId.eventId(),
             transactionId = eventOrTransactionId.transactionId(),
-            isEditable = isEditable,
+            isEditable = isEditable && !content.isSpiralMessage(), // AGENT-PLATFORM
             canBeRepliedTo = canBeRepliedTo,
             isOwn = isOwn,
             isRemote = isRemote,
@@ -60,14 +66,22 @@ class EventTimelineItemMapper(
             timestamp = timestamp.toLong(),
             content = contentMapper.map(content),
             origin = origin?.map(),
-            timelineItemDebugInfoProvider = { lazyProvider.debugInfo().map() },
-            messageShieldProvider = { strict -> lazyProvider.getShields(strict).map() },
-            sendHandleProvider = { lazyProvider.getSendHandle()?.let(::RustSendHandle) },
+            // AGENT-PLATFORM: the same instances for each mapping of the event, reading its latest lazy provider; the shield is read
+            // now, not strict (the weaker problems stay hidden, as upstream shows them), so that a change of it alone changes the event
+            timelineItemDebugInfoProvider = providers.debugInfo,
+            messageShield = lazyProvider.getShields(strict = false).map(),
+            sendHandleProvider = providers.sendHandle,
             forwarder = forwarder?.let { UserId(it) },
             forwarderProfile = forwarderProfile?.map(),
         )
     }
 }
+
+/** AGENT-PLATFORM: the providers of a Rust timeline's events, over the SDK's lazy provider of each. */
+fun rustEventProviders() = StableEventProviders<LazyTimelineItemProvider>(
+    readDebugInfo = { it.debugInfo().map() },
+    readSendHandle = { it.getSendHandle()?.let(::RustSendHandle) },
+)
 
 fun RustProfileDetails.map(): ProfileDetails {
     return when (this) {
@@ -140,7 +154,8 @@ private fun List<Reaction>?.map(): ImmutableList<EventReaction> {
             senders = it.senders.map { sender ->
                 ReactionSender(
                     senderId = UserId(sender.senderId),
-                    timestamp = sender.timestamp.toLong()
+                    timestamp = sender.timestamp.toLong(),
+                    sendState = sender.sendState.map(), // AGENT-PLATFORM
                 )
             }.toImmutableList()
         )

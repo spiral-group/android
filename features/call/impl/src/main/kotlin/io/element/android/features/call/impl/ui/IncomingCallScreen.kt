@@ -44,8 +44,10 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.ui.strings.CommonStrings
 
 /**
@@ -80,9 +82,11 @@ internal fun IncomingCallScreen(
                 avatarType = AvatarType.User,
             )
             Spacer(modifier = Modifier.height(24.dp))
+            // AGENT-PLATFORM: the sender name is getDisambiguatedDisplayName, the ID when there is no name: an ID reads left to right in RTL
+            val caller = notificationData.senderName ?: notificationData.senderId.value
             Text(
-                text = notificationData.senderName ?: notificationData.senderId.value,
-                style = ElementTheme.typography.fontHeadingMdBold,
+                text = caller, // AGENT-PLATFORM
+                style = ElementTheme.typography.fontHeadingMdBold.let { if (MatrixPatterns.isUserId(caller)) it.forMatrixId() else it }, // AGENT-PLATFORM
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(8.dp))

@@ -22,8 +22,10 @@ import io.element.android.features.userprofile.api.UserProfileEvent
 import io.element.android.features.userprofile.api.UserProfileState
 import io.element.android.features.userprofile.api.UserProfileVerificationState
 import io.element.android.features.userprofile.impl.root.UserProfilePresenter
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -39,7 +41,9 @@ import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
 import io.element.android.libraries.matrix.ui.components.aMatrixUser
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.tests.testutils.WarmUpRule
+import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.lambda.any
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.lambda.lambdaRecorder
@@ -48,8 +52,11 @@ import io.element.android.tests.testutils.test
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -211,6 +218,58 @@ class UserProfilePresenterTest {
             assertThat(awaitItem().isBlocked.isLoading()).isTrue()
             ignoredUsersFlow.emit(persistentListOf())
             assertThat(awaitItem().isBlocked.dataOrNull()).isFalse()
+        }
+    }
+
+    // AGENT-PLATFORM: W10 § 7.4, the guard of the person's own assistant
+    @Test
+    fun `present - the own assistant is offered no Block`() = runTest {
+        val assistant = UserId("@assistant-ann:spiral.md")
+        val guard = FakeAssistantChatGuard(blockResult = { false })
+        createUserProfilePresenter(userId = assistant, assistantChatGuard = guard).test {
+            assertThat(awaitItem().offersBlock).isNull()
+            assertThat(consumeItemsUntilPredicate { it.offersBlock != null }.last().offersBlock).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a Block asked while whose the agent is is still read is refused by the guard, and nothing is sent`() = runTest {
+        val assistant = UserId("@assistant-ann:spiral.md")
+        var ignored = 0
+        val client = createFakeMatrixClient(ignoreUserResult = {
+            ignored++
+            Result.success(Unit)
+        })
+        var checks = 0
+        // The offer's read never ends; the Block's own check says no after a moment
+        val guard = FakeAssistantChatGuard(blockResult = { if (checks++ == 0) awaitCancellation() else delay(1).let { false } })
+        val snackbars = SnackbarDispatcher()
+        createUserProfilePresenter(client = client, userId = assistant, assistantChatGuard = guard, snackbarDispatcher = snackbars).test {
+            val ready = consumeItemsUntilPredicate { it.isBlocked is AsyncData.Success }.last()
+            assertThat(ready.offersBlock).isNull()
+            ready.eventSink(UserProfileEvent.BlockUser(needsConfirmation = false))
+            consumeItemsUntilPredicate { it.isBlocked.isLoading() }
+            assertThat(consumeItemsUntilPredicate { !it.isBlocked.isLoading() }.last().isBlocked).isEqualTo(AsyncData.Success(false))
+            assertThat(ignored).isEqualTo(0)
+            // Not silently: it says nothing was blocked
+            assertThat(snackbars.snackbarMessage.first()?.messageResId).isEqualTo(SpiralStrings.screen_feed_author_block_failed)
+            assertThat(guard.blockChecked).containsExactly(assistant, assistant)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - someone else's agent is offered Block once it is read, a person at once`() = runTest {
+        val agent = UserId("@agent-shop:other.org")
+        createUserProfilePresenter(userId = agent).test {
+            assertThat(awaitItem().offersBlock).isNull()
+            assertThat(awaitItem().offersBlock).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+        createUserProfilePresenter(userId = A_USER_ID).test {
+            assertThat(awaitItem().offersBlock).isTrue()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -406,6 +465,8 @@ class UserProfilePresenterTest {
         userId: UserId = UserId("@alice:server.org"),
         startDMAction: StartDMAction = FakeStartDMAction(),
         isElementCallAvailable: Boolean = true,
+        assistantChatGuard: FakeAssistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
+        snackbarDispatcher: SnackbarDispatcher = SnackbarDispatcher(), // AGENT-PLATFORM
     ): UserProfilePresenter {
         return UserProfilePresenter(
             userId = userId,
@@ -414,6 +475,8 @@ class UserProfilePresenterTest {
             sessionEnterpriseService = FakeSessionEnterpriseService(
                 isElementCallAvailableResult = { isElementCallAvailable },
             ),
+            assistantChatGuard = assistantChatGuard, // AGENT-PLATFORM
+            snackbarDispatcher = snackbarDispatcher, // AGENT-PLATFORM
         )
     }
 }

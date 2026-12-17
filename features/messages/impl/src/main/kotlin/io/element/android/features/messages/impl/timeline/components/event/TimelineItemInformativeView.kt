@@ -32,7 +32,7 @@ import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
 @Composable
 fun TimelineItemInformativeView(
     text: String,
-    iconDescription: String,
+    iconDescription: String?, // AGENT-PLATFORM: null when the text beside the icon says it (TimelineItemRedactedView)
     @DrawableRes iconResourceId: Int,
     onContentLayoutChange: (ContentAvoidingLayoutData) -> Unit,
     modifier: Modifier = Modifier

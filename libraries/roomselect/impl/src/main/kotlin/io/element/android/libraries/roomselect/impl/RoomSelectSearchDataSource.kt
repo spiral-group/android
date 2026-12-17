@@ -78,7 +78,8 @@ class RoomSelectSearchDataSource(
     private val filterRoomPredicate: (RoomInfo) -> Boolean = { info ->
         info.currentUserMembership == CurrentUserMembership.JOINED &&
             !info.isSpace &&
-            info.id != excludedRoomId
+            info.id != excludedRoomId &&
+            (mode as? RoomSelectMode.Spiral)?.filter?.accepts(info) != false // AGENT-PLATFORM: Spiral's pickers' own rooms
     }
 
     /**

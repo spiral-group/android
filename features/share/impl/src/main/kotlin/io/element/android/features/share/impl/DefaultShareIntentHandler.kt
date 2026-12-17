@@ -81,6 +81,7 @@ class DefaultShareIntentHandler(
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 ?.let { uriList.addAll(it) }
         }
+        SpiralShareUris(context).keepAccepted(uriList) // AGENT-PLATFORM: only other apps' content:// is read or granted (F4)
         val resInfoList: List<ResolveInfo> = context.packageManager.queryIntentActivitiesCompat(intent, PackageManager.MATCH_DEFAULT_ONLY)
         uriList.forEach { uri ->
             resInfoList.forEach resolve@{ resolveInfo ->

@@ -12,14 +12,18 @@ package io.element.android.libraries.matrix.impl
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.data.bytes
+import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.paths.SessionPaths
+import io.element.android.libraries.matrix.api.spiral.AccountEnd
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustUserProfile
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClient
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiSpiralPlatformSync
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiSyncService
 import io.element.android.libraries.matrix.impl.room.FakeTimelineEventFilterFactory
 import io.element.android.libraries.matrix.impl.search.RustSearchBackfillService
 import io.element.android.libraries.matrix.impl.search.workmanager.SearchBackfillRequestBuilder
+import io.element.android.libraries.matrix.impl.spiral.platform.RustSpiralPlatform
 import io.element.android.libraries.matrix.test.AN_AVATAR_URL
 import io.element.android.libraries.matrix.test.A_DEVICE_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
@@ -40,18 +44,26 @@ import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.matrix.rustcomponents.sdk.Client
+import org.matrix.rustcomponents.sdk.ClientDelegate
+import org.matrix.rustcomponents.sdk.ClientException
 import org.matrix.rustcomponents.sdk.CreateRoomParameters
 import org.matrix.rustcomponents.sdk.IgnoredUsersListener
 import org.matrix.rustcomponents.sdk.MediaSource
 import org.matrix.rustcomponents.sdk.RoomHistoryVisibility
 import org.matrix.rustcomponents.sdk.StoreSizes
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val AN_ACCOUNT_DATA_EVENT_TYPE = "org.example.custom"
 private const val AN_ACCOUNT_DATA_CONTENT = """{"key":"value"}"""
@@ -367,6 +379,532 @@ class RustMatrixClientTest {
     }
 
     // The initial fetch of the ignored users runs in the background scope, with a simulated delay
+    // AGENT-PLATFORM: a refused sign-out leaves a session that still works (ANDROID-PLAN A16, sub-box)
+    @Test
+    fun `a sign-out the server refuses leaves the session working and throws the server's error`() = runTest {
+        val refusal = ClientException.Generic("The revocation address isn't https", null)
+        val setDelegate = lambdaRecorder<ClientDelegate?, Unit> { }
+        var delegates = 0
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                logoutResult = { throw refusal },
+                // As the SDK's: a client takes one delegate
+                setDelegateResult = {
+                    setDelegate(it)
+                    if (++delegates > 1) throw ClientException.Generic("Delegate already initialized", null)
+                },
+            ),
+            sessionStore = sessionStore,
+        )
+
+        val failure = runCatchingExceptions { client.logout(userInitiated = true, ignoreSdkError = false) }.exceptionOrNull()
+
+        assertThat(failure).isSameInstanceAs(refusal)
+        assertThat(client.sessionCoroutineScope.isActive).isTrue()
+        assertThat(client.isShuttingDown).isFalse()
+        setDelegate.assertions().isCalledOnce()
+        assertThat(sessionStore.getAllSessions().map { it.userId }).containsExactly(A_USER_ID.value)
+        client.destroy()
+    }
+
+    @Test
+    fun `an auth error while the server is asked is held, and acted on once the server refused`() = runTest {
+        var delegate: ClientDelegate? = null
+        var tokenValidWhileAsked: Boolean? = null
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                setDelegateResult = { delegate = it },
+                logoutResult = {
+                    // The token fails a sync in flight
+                    delegate!!.didReceiveAuthError(isSoftLogout = false)
+                    tokenValidWhileAsked = runBlocking { sessionStore.getSession(A_USER_ID.value)!!.isTokenValid }
+                    throw ClientException.Generic("offline", null)
+                },
+            ),
+            sessionStore = sessionStore,
+        )
+
+        runCatchingExceptions { client.logout(userInitiated = true, ignoreSdkError = false) }
+        // Replayed off the caller's thread, which may be the main one: its handling blocks on the store
+        assertThat(sessionStore.getSession(A_USER_ID.value)!!.isTokenValid).isTrue()
+        runCurrent()
+
+        assertThat(tokenValidWhileAsked).isTrue()
+        assertThat(sessionStore.getSession(A_USER_ID.value)!!.isTokenValid).isFalse()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+    }
+
+    @Test
+    fun `a sign-out whose caller goes away once the server is asked still takes the session apart`() = runTest {
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(client = FakeFfiClient(logoutResult = {}), sessionStore = sessionStore)
+        val signOut = launch { client.logout(userInitiated = true, ignoreSdkError = false) }
+        runCurrent()
+
+        // A recreated screen cancels the presenter's scope while the server is asked
+        signOut.cancel()
+        advanceUntilIdle()
+
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+    }
+
+    @Test
+    fun `a sign-out while another teardown holds the session is an error, and leaves locally when asked to`() = runTest {
+        var delegate: ClientDelegate? = null
+        val logout = lambdaRecorder<Unit> { }
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(setDelegateResult = { delegate = it }, logoutResult = logout),
+            sessionStore = sessionStore,
+        )
+        runInitialIgnoredUsersFetch()
+        (delegate as RustClientSessionDelegate).holdAuthErrors()
+
+        val failure = runCatchingExceptions { client.logout(userInitiated = true, ignoreSdkError = false) }.exceptionOrNull()
+
+        assertThat(failure).isInstanceOf(IllegalStateException::class.java)
+        assertThat(sessionStore.getAllSessions()).isNotEmpty()
+
+        client.logout(userInitiated = true, ignoreSdkError = true)
+
+        logout.assertions().isNeverCalled()
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+    }
+
+    @Test
+    fun `an auth error that fails to be handled doesn't block the person's sign-out`() = runTest {
+        var delegate: ClientDelegate? = null
+        val logout = lambdaRecorder<Unit> { }
+        val store = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        var isLocked = false
+        val sessionStore = object : SessionStore by store {
+            override suspend fun getSession(sessionId: String) = if (isLocked) error("The database is locked") else store.getSession(sessionId)
+        }
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(setDelegateResult = { delegate = it }, logoutResult = logout),
+            sessionStore = sessionStore,
+        )
+        runInitialIgnoredUsersFetch()
+        isLocked = true
+        delegate!!.didReceiveAuthError(isSoftLogout = false)
+        isLocked = false
+
+        client.logout(userInitiated = true, ignoreSdkError = false)
+
+        logout.assertions().isCalledOnce()
+        assertThat(store.getAllSessions()).isEmpty()
+    }
+
+    @Test
+    fun `a sign-out the server refused can be retried, and then leaves without the server`() = runTest {
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(logoutResult = { throw ClientException.Generic("offline", null) }),
+            sessionStore = sessionStore,
+        )
+        runCatchingExceptions { client.logout(userInitiated = true, ignoreSdkError = false) }
+
+        client.logout(userInitiated = true, ignoreSdkError = true)
+
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+    }
+
+    @Test
+    fun `a sign-out the server accepts ends the session's scope and removes it`() = runTest {
+        val logout = lambdaRecorder<Unit> { }
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(client = FakeFfiClient(logoutResult = logout), sessionStore = sessionStore)
+
+        client.logout(userInitiated = true, ignoreSdkError = false)
+
+        logout.assertions().isCalledOnce()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+        assertThat(client.isShuttingDown).isTrue()
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+    }
+
+    @Test
+    fun `a sign-out the server started asks the server nothing and keeps the session's entry`() = runTest {
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(client = FakeFfiClient(), sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+
+        client.logout(userInitiated = false, ignoreSdkError = true)
+
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+        assertThat(sessionStore.getAllSessions().map { it.userId }).containsExactly(A_USER_ID.value)
+    }
+
+    // AGENT-PLATFORM: Spiral's account deletion (A16-5)
+    @Test
+    fun `an account ended elsewhere takes the session apart and removes it, without asking the homeserver`() = runTest {
+        val logout = lambdaRecorder<Unit> { }
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(client = FakeFfiClient(logoutResult = logout), sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+
+        val end = client.logoutAfter(endAccount = {}, checkCredentials = { error("not asked") })
+
+        assertThat(end).isEqualTo(AccountEnd.Confirmed)
+        logout.assertions().isNeverCalled()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+    }
+
+    @Test
+    fun `an account the other server didn't end leaves the session working and throws its failure`() = runTest {
+        val refusal = IllegalStateException("HTTP 503")
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+
+        var checks = 0
+        val failure = runCatchingExceptions {
+            client.logoutAfter(endAccount = { throw refusal }, checkCredentials = { checks++ })
+        }.exceptionOrNull()
+
+        // Coroutines may hand on a copy of it, with the caller's stack
+        assertThat(failure).isInstanceOf(IllegalStateException::class.java)
+        assertThat(failure).hasMessageThat().isEqualTo(refusal.message)
+        assertThat(client.sessionCoroutineScope.isActive).isTrue()
+        assertThat(client.isShuttingDown).isFalse()
+        assertThat(sessionStore.getAllSessions().map { it.userId }).containsExactly(A_USER_ID.value)
+        // The credentials were checked, they work, and it can be asked again
+        assertThat(checks).isEqualTo(1)
+        client.logoutAfter(endAccount = {}, checkCredentials = {})
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+    }
+
+    @Test
+    fun `an auth error while the account is ended elsewhere is held, and the session removed once the account is gone`() = runTest {
+        var delegate: ClientDelegate? = null
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(client = FakeFfiClient(setDelegateResult = { delegate = it }), sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+
+        var tokenValidWhileAsked: Boolean? = null
+        var scopeActiveWhileAsked: Boolean? = null
+        client.logoutAfter(checkCredentials = {}, endAccount = {
+            // The account's token dies on the server: a sync in flight is refused
+            delegate!!.didReceiveAuthError(isSoftLogout = false)
+            delay(1)
+            tokenValidWhileAsked = sessionStore.getSession(A_USER_ID.value)!!.isTokenValid
+            scopeActiveWhileAsked = client.sessionCoroutineScope.isActive
+        })
+        advanceUntilIdle()
+
+        assertThat(tokenValidWhileAsked).isTrue()
+        assertThat(scopeActiveWhileAsked).isTrue()
+
+        // Not a server's sign-out that keeps an entry behind a "signed out" page
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+    }
+
+    @Test
+    fun `a failure with an auth error that came meanwhile ends the session as the server's sign-out, entry kept for its page`() = runTest {
+        var delegate: ClientDelegate? = null
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(client = FakeFfiClient(setDelegateResult = { delegate = it }), sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+
+        val end = client.logoutAfter(
+            endAccount = {
+                delegate!!.didReceiveAuthError(isSoftLogout = false)
+                throw IllegalStateException("HTTP 500")
+            },
+            checkCredentials = {},
+        )
+        runCurrent()
+
+        assertThat(end).isEqualTo(AccountEnd.CredentialsGone)
+        assertThat(sessionStore.getSession(A_USER_ID.value)!!.isTokenValid).isFalse()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+    }
+
+    @Test
+    fun `a failure whose check makes the SDK find the refresh token dead ends the session as the server's sign-out`() = runTest {
+        var delegate: ClientDelegate? = null
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(client = FakeFfiClient(setDelegateResult = { delegate = it }), sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+
+        val end = client.logoutAfter(
+            endAccount = { throw IllegalStateException("timeout") },
+            // The check's request makes the SDK refresh, and the refresh token is gone with the account
+            checkCredentials = { delegate!!.didReceiveAuthError(isSoftLogout = false) },
+        )
+        runCurrent()
+
+        assertThat(end).isEqualTo(AccountEnd.CredentialsGone)
+        assertThat(sessionStore.getSession(A_USER_ID.value)!!.isTokenValid).isFalse()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+    }
+
+    @Test
+    fun `the SDK's word that comes from its own task after the check returned still counts, within its time`() = runTest {
+        for ((after, gone) in listOf(AUTH_ERROR_SETTLE_TIME - 1.milliseconds to true, AUTH_ERROR_SETTLE_TIME + 1.milliseconds to false)) {
+            var delegate: ClientDelegate? = null
+            val sessionStore = InMemorySessionStore(
+                initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+                updateUserProfileResult = { _, _, _, _ -> },
+            )
+            val client = createRustMatrixClient(client = FakeFfiClient(setDelegateResult = { delegate = it }), sessionStore = sessionStore)
+            runInitialIgnoredUsersFetch()
+
+            val end = runCatchingExceptions {
+                client.logoutAfter(
+                    endAccount = { throw IllegalStateException("HTTP 500") },
+                    checkCredentials = {
+                        // The refused request returns at once; the SDK says why later, from a task of its own
+                        backgroundScope.launch {
+                            delay(after)
+                            delegate!!.didReceiveAuthError(isSoftLogout = false)
+                        }
+                    },
+                )
+            }.getOrNull()
+            runCurrent()
+
+            assertThat(end == AccountEnd.CredentialsGone).isEqualTo(gone)
+        }
+    }
+
+    @Test
+    fun `a request that never left the phone fails at once, without a check or a wait`() = runTest {
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+        val before = testScheduler.currentTime
+
+        val failure = runCatchingExceptions {
+            client.logoutAfter(
+                endAccount = { throw IllegalStateException("offline") },
+                checkCredentials = { error("not asked") },
+                wasSent = { false },
+            )
+        }.exceptionOrNull()
+
+        assertThat(failure).hasMessageThat().isEqualTo("offline")
+        assertThat(testScheduler.currentTime - before).isLessThan(AUTH_ERROR_SETTLE_TIME.inWholeMilliseconds)
+        assertThat(client.sessionCoroutineScope.isActive).isTrue()
+    }
+
+    @Test
+    fun `a failure whose check fails or is refused without the SDK's auth error keeps the session working`() = runTest {
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+
+        // A 401 for an expired token whose refresh couldn't run, a 5xx, no network: the check returns or throws, the SDK says nothing
+        for (check in listOf<suspend () -> Unit>({}, { throw IllegalStateException("HTTP 401") }, { throw IllegalStateException("offline") })) {
+            val failure = runCatchingExceptions {
+                client.logoutAfter(endAccount = { throw IllegalStateException("HTTP 500") }, checkCredentials = check)
+            }.exceptionOrNull()
+            runCurrent()
+            assertThat(failure).hasMessageThat().isEqualTo("HTTP 500")
+        }
+
+        assertThat(client.sessionCoroutineScope.isActive).isTrue()
+        assertThat(sessionStore.getSession(A_USER_ID.value)!!.isTokenValid).isTrue()
+    }
+
+    @Test
+    fun `an account's end runs on when its caller goes away, and the session is removed`() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(sessionStore = sessionStore)
+        runInitialIgnoredUsersFetch()
+        val deletion = launch { client.logoutAfter(endAccount = { answer.await() }, checkCredentials = {}) }
+        runCurrent()
+
+        // A recreated screen cancels the presenter's scope while the server is asked
+        deletion.cancel()
+        answer.complete(Unit)
+        advanceUntilIdle()
+
+        assertThat(sessionStore.getAllSessions()).isEmpty()
+        assertThat(client.sessionCoroutineScope.isActive).isFalse()
+    }
+
+    // AGENT-PLATFORM: R1's hard requirement, the platform sync stops before every request that ends the session
+
+    @Test
+    fun `a sign-out stops the platform sync before its request, and one the server refused starts it again`() = runTest {
+        val calls = mutableListOf<String>()
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        var refuse = true
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                spiralPlatformSyncResult = { _, _, _ -> FakeFfiSpiralPlatformSync(calls) },
+                logoutResult = {
+                    calls += "logout"
+                    if (refuse) throw ClientException.Generic("offline", null)
+                },
+            ),
+            sessionStore = sessionStore,
+        )
+        client.spiralPlatform.open("https://spiral.md/").start(inBackground = false)
+
+        runCatchingExceptions { client.logout(userInitiated = true, ignoreSdkError = false) }
+        assertThat(calls).containsExactly("start", "stop", "logout", "start").inOrder()
+
+        refuse = false
+        calls.clear()
+        client.logout(userInitiated = true, ignoreSdkError = false)
+        assertThat(calls).containsExactly("stop", "logout", "stop", "destroy").inOrder()
+    }
+
+    @Test
+    fun `nothing reopens the platform sync while the sign-out is asked`() = runTest {
+        val calls = mutableListOf<String>()
+        lateinit var sync: RustSpiralPlatform.RustPlatformSync
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                spiralPlatformSyncResult = { _, _, _ -> FakeFfiSpiralPlatformSync(calls) },
+                logoutResult = {
+                    // Screens made anew while the server is asked
+                    sync.stop()
+                    sync.start(inBackground = false)
+                    sync.setForeground(true)
+                    calls += "logout"
+                },
+            ),
+        )
+        sync = client.spiralPlatform.open("https://spiral.md/")
+        sync.start(inBackground = true)
+
+        client.logout(userInitiated = true, ignoreSdkError = false)
+
+        assertThat(calls).containsExactly("start(background)", "stop", "stop", "logout", "stop", "destroy").inOrder()
+    }
+
+    @Test
+    fun `an account deletion stops the platform sync before its request, and an account still there starts it again`() = runTest {
+        val calls = mutableListOf<String>()
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(spiralPlatformSyncResult = { _, _, _ -> FakeFfiSpiralPlatformSync(calls) }),
+            sessionStore = sessionStore,
+        )
+        runInitialIgnoredUsersFetch()
+        client.spiralPlatform.open("https://spiral.md/").start(inBackground = false)
+
+        runCatchingExceptions {
+            client.logoutAfter(endAccount = {
+                calls += "delete"
+                throw IllegalStateException("HTTP 503")
+            }, checkCredentials = {})
+        }
+        assertThat(calls).containsExactly("start", "stop", "delete", "start").inOrder()
+
+        calls.clear()
+        client.logoutAfter(endAccount = { calls += "delete" }, checkCredentials = {})
+        assertThat(calls).containsExactly("stop", "delete", "stop", "destroy").inOrder()
+    }
+
+    @Test
+    fun `a sign-out the server started stops the platform sync too`() = runTest {
+        val calls = mutableListOf<String>()
+        val client = createRustMatrixClient(client = FakeFfiClient(spiralPlatformSyncResult = { _, _, _ -> FakeFfiSpiralPlatformSync(calls) }))
+        runInitialIgnoredUsersFetch()
+        client.spiralPlatform.open("https://spiral.md/").start(inBackground = false)
+
+        client.logout(userInitiated = false, ignoreSdkError = true)
+
+        assertThat(calls).containsExactly("start", "stop", "stop", "destroy").inOrder()
+    }
+
+    @Test
+    fun `an account deletion that ends the session for want of credentials does not start the platform sync again`() = runTest {
+        val calls = mutableListOf<String>()
+        var delegate: ClientDelegate? = null
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value, isTokenValid = true)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(setDelegateResult = { delegate = it }, spiralPlatformSyncResult = { _, _, _ -> FakeFfiSpiralPlatformSync(calls) }),
+            sessionStore = sessionStore,
+        )
+        runInitialIgnoredUsersFetch()
+        client.spiralPlatform.open("https://spiral.md/").start(inBackground = false)
+
+        val end = client.logoutAfter(
+            endAccount = {
+                delegate!!.didReceiveAuthError(isSoftLogout = false)
+                throw IllegalStateException("HTTP 500")
+            },
+            checkCredentials = {},
+        )
+        runCurrent()
+
+        assertThat(end).isEqualTo(AccountEnd.CredentialsGone)
+        assertThat(calls).doesNotContain("start(background)")
+        assertThat(calls.filter { it == "start" }).hasSize(1)
+        assertThat(calls.first()).isEqualTo("start")
+        assertThat(calls[1]).isEqualTo("stop")
+    }
+
     private fun TestScope.runInitialIgnoredUsersFetch() {
         advanceTimeBy(1)
         runCurrent()
@@ -395,6 +933,7 @@ class RustMatrixClientTest {
         workManagerScheduler = FakeWorkManagerScheduler(submitLambda = {}, cancelLambda = { _, _ -> }),
         contentScanner = FakeContentScanner(),
         isMessageSearchAvailable = false,
+        spiralStringsLanguage = { "en" }, // AGENT-PLATFORM
         searchBackfillServiceFactory = object : RustSearchBackfillService.Factory {
             override fun create(innerClient: Client) = RustSearchBackfillService(
                 innerClient = innerClient,

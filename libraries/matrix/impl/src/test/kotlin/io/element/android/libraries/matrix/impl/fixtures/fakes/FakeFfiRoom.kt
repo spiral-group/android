@@ -12,6 +12,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomInfo
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.tests.testutils.lambda.lambdaError
+import io.element.android.tests.testutils.simulateLongTask
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
@@ -19,13 +20,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import org.matrix.rustcomponents.sdk.InteractivePostContent
 import org.matrix.rustcomponents.sdk.LatestEventValue
+import org.matrix.rustcomponents.sdk.MatrixRtcSession
 import org.matrix.rustcomponents.sdk.NoHandle
+import org.matrix.rustcomponents.sdk.RelationTypeFilter
 import org.matrix.rustcomponents.sdk.Room
 import org.matrix.rustcomponents.sdk.RoomInfo
 import org.matrix.rustcomponents.sdk.RoomInfoListener
 import org.matrix.rustcomponents.sdk.RoomMembersIterator
+import org.matrix.rustcomponents.sdk.SpiralEventObserver
+import org.matrix.rustcomponents.sdk.SpiralEventWithRelations
+import org.matrix.rustcomponents.sdk.SpiralLivePostMarker
+import org.matrix.rustcomponents.sdk.SpiralWriteStart
 import org.matrix.rustcomponents.sdk.TaskHandle
+import org.matrix.rustcomponents.sdk.ThreadListService
+import org.matrix.rustcomponents.sdk.Timeline
+import org.matrix.rustcomponents.sdk.TimelineConfiguration
 import uniffi.matrix_sdk.RoomMemberRole
 
 @OptIn(DelicateCoroutinesApi::class)
@@ -38,16 +49,39 @@ class FakeFfiRoom(
     private val suggestedRoleForUserLambda: (String) -> RoomMemberRole = { lambdaError() },
     private val roomInfo: RoomInfo = aRustRoomInfo(id = roomId.value),
     private val testScope: CoroutineScope = GlobalScope,
+    // AGENT-PLATFORM: from here on
+    private val inviteUserByIdLambda: (String) -> Unit = { lambdaError() },
+    private val timelineWithConfigurationLambda: (TimelineConfiguration) -> Timeline = { lambdaError() },
+    private val threadListServiceLambda: () -> ThreadListService = { lambdaError() },
+    private val allowStateTypesAtDefaultLevelLambda: (List<String>) -> Boolean = { lambdaError() },
+    private val matrixRtcSessionLambda: () -> MatrixRtcSession = { lambdaError() },
+    private val sendRawReturningEventIdLambda: (String, String, String?) -> String = { _, _, _ -> lambdaError() },
+    private val redactLambda: (String, String?) -> Unit = { _, _ -> lambdaError() },
+    // AGENT-PLATFORM: a post's edit as raw content (spiral.29)
+    private val spiralPostEditContentLambda: (InteractivePostContent, String, String) -> String = { _, _, _ -> lambdaError() },
+    // AGENT-PLATFORM: whether that edit would be refused, before its upload (spiral.34)
+    private val spiralPostEditCheckLambda: (InteractivePostContent, String) -> Unit = { _, _ -> lambdaError() },
+    private val ignoreDeviceTrustLambda: (Map<String, List<String>>) -> Unit = { lambdaError() },
+    private val withdrawVerificationLambda: (List<String>) -> Unit = { lambdaError() },
+    private val spiralLoadOrFetchEventWithRelationsLambda: (String, RelationTypeFilter?) -> SpiralEventWithRelations = { _, _ -> lambdaError() },
+    private val spiralEventObserverLambda: () -> SpiralEventObserver = { lambdaError() },
+    private val spiralPostLivePostLambda: (String, String) -> SpiralLivePostMarker? = { _, _ -> lambdaError() },
+    private val canonicalAlias: String? = null, // AGENT-PLATFORM
+    private val roomInfoLambda: () -> RoomInfo = { roomInfo }, // AGENT-PLATFORM: a read of the room info can fail
+    private val membersNoSyncWait: suspend () -> Unit = {}, // AGENT-PLATFORM: a cached member read still under way
 ) : Room(NoHandle) {
     override fun id(): String {
         return roomId.value
     }
+
+    override fun canonicalAlias(): String? = canonicalAlias // AGENT-PLATFORM
 
     override suspend fun membersFetchingGlobalProfiles(): RoomMembersIterator {
         return getMembers()
     }
 
     override suspend fun membersNoSync(): RoomMembersIterator {
+        membersNoSyncWait() // AGENT-PLATFORM
         return getMembersNoSync()
     }
 
@@ -56,7 +90,7 @@ class FakeFfiRoom(
     }
 
     override suspend fun roomInfo(): RoomInfo {
-        return roomInfo
+        return roomInfoLambda() // AGENT-PLATFORM
     }
 
     override suspend fun latestEvent(): LatestEventValue {
@@ -79,6 +113,64 @@ class FakeFfiRoom(
 
     fun givenRoomInfoUpdate(newRoomInfo: RoomInfo) {
         roomInfoUpdatesFlow.value = newRoomInfo
+    }
+
+    // AGENT-PLATFORM: from here on
+    override suspend fun inviteUserById(userId: String) = simulateLongTask { inviteUserByIdLambda(userId) }
+
+    override suspend fun timelineWithConfiguration(configuration: TimelineConfiguration): Timeline = simulateLongTask {
+        timelineWithConfigurationLambda(configuration)
+    }
+
+    override fun threadListService(): ThreadListService = threadListServiceLambda()
+
+    override suspend fun allowStateTypesAtDefaultLevel(eventTypes: List<String>): Boolean = simulateLongTask {
+        allowStateTypesAtDefaultLevelLambda(eventTypes)
+    }
+
+    override fun matrixRtcSession(): MatrixRtcSession = matrixRtcSessionLambda()
+
+    /** The start of every raw send, in order. */
+    val sendRawStarts = mutableListOf<SpiralWriteStart?>()
+
+    /** The `mayHaveSent` of every raw send, in order. */
+    val sendRawMayHaveSent = mutableListOf<Boolean>()
+
+    override suspend fun sendRawReturningEventId(
+        eventType: String,
+        content: String,
+        transactionId: String?,
+        start: SpiralWriteStart?,
+        mayHaveSent: Boolean,
+    ): String =
+        simulateLongTask {
+            sendRawStarts += start
+            sendRawMayHaveSent += mayHaveSent
+            sendRawReturningEventIdLambda(eventType, content, transactionId)
+        }
+
+    override suspend fun redact(eventId: String, reason: String?) = simulateLongTask { redactLambda(eventId, reason) }
+
+    override suspend fun spiralPostEditContent(post: InteractivePostContent, fileJson: String, eventId: String): String = simulateLongTask {
+        spiralPostEditContentLambda(post, fileJson, eventId)
+    }
+
+    override suspend fun spiralPostEditCheck(post: InteractivePostContent, eventId: String) = simulateLongTask {
+        spiralPostEditCheckLambda(post, eventId)
+    }
+
+    override suspend fun ignoreDeviceTrust(devices: Map<String, List<String>>) = simulateLongTask { ignoreDeviceTrustLambda(devices) }
+
+    override suspend fun withdrawVerification(userIds: List<String>) = simulateLongTask { withdrawVerificationLambda(userIds) }
+
+    override suspend fun spiralLoadOrFetchEventWithRelations(eventId: String, filter: RelationTypeFilter?): SpiralEventWithRelations = simulateLongTask {
+        spiralLoadOrFetchEventWithRelationsLambda(eventId, filter)
+    }
+
+    override suspend fun spiralEventObserver(): SpiralEventObserver = simulateLongTask { spiralEventObserverLambda() }
+
+    override suspend fun spiralPostLivePost(threadRoot: String, draftEventId: String): SpiralLivePostMarker? = simulateLongTask {
+        spiralPostLivePostLambda(threadRoot, draftEventId)
     }
 
     override fun close() {

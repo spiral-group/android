@@ -12,7 +12,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.lightColorScheme
 import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.tokens.generated.SemanticColors
-import io.element.android.compound.tokens.generated.internal.LightColorTokens
+import io.element.android.compound.tokens.spiral.generated.SpiralLightColorTokens as LightColorTokens // AGENT-PLATFORM: Spiral's palette
 
 /**
  * See the mapping in
@@ -24,13 +24,13 @@ fun SemanticColors.toMaterialColorSchemeLight(): ColorScheme = lightColorScheme(
     onPrimary = textOnSolidPrimary,
     primaryContainer = bgCanvasDefault,
     onPrimaryContainer = textPrimary,
-    inversePrimary = textOnSolidPrimary,
+    inversePrimary = onInverseFill, // AGENT-PLATFORM: Element pairs these with a foreground-coloured fill (SpiralInverseFill.kt)
     secondary = textSecondary,
-    onSecondary = textOnSolidPrimary,
+    onSecondary = onInverseFill, // AGENT-PLATFORM: Element pairs these with a foreground-coloured fill (SpiralInverseFill.kt)
     secondaryContainer = bgSubtlePrimary,
     onSecondaryContainer = textPrimary,
     tertiary = textSecondary,
-    onTertiary = textOnSolidPrimary,
+    onTertiary = onInverseFill, // AGENT-PLATFORM: Element pairs these with a foreground-coloured fill (SpiralInverseFill.kt)
     tertiaryContainer = bgActionPrimaryRest,
     onTertiaryContainer = textOnSolidPrimary,
     background = bgCanvasDefault,
@@ -41,9 +41,9 @@ fun SemanticColors.toMaterialColorSchemeLight(): ColorScheme = lightColorScheme(
     onSurfaceVariant = textSecondary,
     surfaceTint = LightColorTokens.colorGray1000,
     inverseSurface = LightColorTokens.colorGray1300,
-    inverseOnSurface = textOnSolidPrimary,
+    inverseOnSurface = onInverseFill, // AGENT-PLATFORM: Element pairs these with a foreground-coloured fill (SpiralInverseFill.kt)
     error = textCriticalPrimary,
-    onError = textOnSolidPrimary,
+    onError = onInverseFill, // AGENT-PLATFORM: Element pairs these with a foreground-coloured fill (SpiralInverseFill.kt)
     errorContainer = LightColorTokens.colorRed400,
     onErrorContainer = textCriticalPrimary,
     outline = borderInteractivePrimary,

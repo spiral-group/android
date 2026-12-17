@@ -17,6 +17,7 @@ import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.user.MatrixUser // AGENT-PLATFORM
 import kotlinx.parcelize.Parcelize
 
 interface PreferencesEntryPoint : FeatureEntryPoint {
@@ -32,6 +33,35 @@ interface PreferencesEntryPoint : FeatureEntryPoint {
 
         @Parcelize
         data object DeveloperSettings : InitialTarget
+
+        // AGENT-PLATFORM: what the Settings tab opens
+        @Parcelize
+        data class EditProfile(val matrixUser: MatrixUser) : InitialTarget
+
+        @Parcelize
+        data object ModerationAndSafety : InitialTarget
+
+        @Parcelize
+        data object MediaSettings : InitialTarget
+
+        @Parcelize
+        data object ScreenLock : InitialTarget
+
+        @Parcelize
+        data object About : InitialTarget
+
+        @Parcelize
+        data object SignOut : InitialTarget
+
+        @Parcelize
+        data object AccountDeactivation : InitialTarget
+
+        @Parcelize
+        data object Security : InitialTarget
+
+        @Parcelize
+        data object YourData : InitialTarget
+        // AGENT-PLATFORM: end
     }
 
     data class Params(val initialElement: InitialTarget) : NodeInputs

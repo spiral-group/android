@@ -8,6 +8,7 @@
 package io.element.android.libraries.matrix.impl
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClientBuilder
 import io.element.android.libraries.matrix.impl.paths.SessionPathsFactory
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.test.TestScope
@@ -34,6 +35,21 @@ class RustTemporaryMatrixClientFactoryTest {
         )
         val result = sut.create("https://matrix.org")
         assertThat(result.isFailure).isTrue()
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `the temporary client keeps the marker silent`() = runTest {
+        val silent = mutableListOf<List<String>>()
+        val sut = createRustTemporaryMatrixClientFactory(
+            rustMatrixClientFactory = createRustMatrixClientFactory(
+                clientBuilderProvider = FakeClientBuilderProvider {
+                    FakeFfiClientBuilder(silentEventTypesResult = { silent += it })
+                },
+            )
+        )
+        assertThat(sut.create("https://matrix.org").isSuccess).isTrue()
+        assertThat(silent).containsExactly(SPIRAL_SILENT_TYPES)
     }
 
     private fun TestScope.createRustTemporaryMatrixClientFactory(

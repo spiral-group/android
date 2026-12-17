@@ -25,10 +25,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import io.element.android.features.invite.impl.DeclineInvite // AGENT-PLATFORM
 import io.element.android.features.invite.impl.R
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.components.async.AsyncActionView
 import io.element.android.libraries.designsystem.components.button.BackButton
+import io.element.android.libraries.designsystem.components.dialogs.ConfirmationDialog // AGENT-PLATFORM
 import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
@@ -38,6 +40,7 @@ import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -53,9 +56,27 @@ fun DeclineAndBlockView(
     AsyncActionView(
         async = state.declineAction,
         onSuccess = { onDeclineSuccess() },
-        errorMessage = { stringResource(CommonStrings.error_unknown) },
+        errorMessage = {
+            // AGENT-PLATFORM: a refused decline says why
+            if (it is DeclineInvite.Exception.MayBeOwnAssistants) {
+                stringResource(SpiralStrings.screen_invites_assistant_decline_warning_spiral)
+            } else {
+                stringResource(CommonStrings.error_unknown)
+            }
+        },
         onRetry = { state.eventSink(DeclineAndBlockEvent.Decline) },
-        onErrorDismiss = { state.eventSink(DeclineAndBlockEvent.ClearDeclineAction) }
+        onErrorDismiss = { state.eventSink(DeclineAndBlockEvent.ClearDeclineAction) },
+        // AGENT-PLATFORM: the invite may be the person's own assistant's, whose chat is created once
+        confirmationDialog = {
+            ConfirmationDialog(
+                content = stringResource(SpiralStrings.screen_invites_assistant_decline_warning_spiral),
+                title = stringResource(R.string.screen_join_room_decline_and_block_alert_title),
+                submitText = stringResource(R.string.screen_join_room_decline_and_block_alert_confirmation),
+                destructiveSubmit = true,
+                onSubmitClick = { state.eventSink(DeclineAndBlockEvent.DeclineAfterWarning) },
+                onDismiss = { state.eventSink(DeclineAndBlockEvent.ClearDeclineAction) },
+            )
+        },
     )
 
     Scaffold(

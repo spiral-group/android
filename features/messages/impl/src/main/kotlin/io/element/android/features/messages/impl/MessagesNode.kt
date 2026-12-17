@@ -10,11 +10,12 @@ package io.element.android.features.messages.impl
 
 import android.app.Activity
 import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Column // AGENT-PLATFORM
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState // AGENT-PLATFORM
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +37,14 @@ import io.element.android.features.messages.impl.attachments.Attachment
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerEvent
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerPresenter
 import io.element.android.features.messages.impl.messagecomposer.composerEmojiPickerContent
+import io.element.android.features.messages.impl.spiral.drafts.SpiralPostHosts // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.MediaReplyRequests // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.MediaReplyRequestsEffect // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.isForMainTimeline // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.posts.spiralPostTimeline // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.posts.underPostViewer // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralAgentsAttachmentRow // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralRoomToolsSlots // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.TimelineController
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelinePresenter
@@ -47,6 +56,9 @@ import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.roommembermoderation.api.ModerationAction
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationEvent
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationRenderer
+import io.element.android.features.roomtools.api.RoomToolsBannerRenderer // AGENT-PLATFORM
+import io.element.android.features.spiralpost.api.LocalSpiralPostTimeline // AGENT-PLATFORM
+import io.element.android.features.spiralpost.api.SpiralPostTimeline // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.browser.openUrlInChromeCustomTab
 import io.element.android.libraries.androidutils.system.openUrlInExternalApp
 import io.element.android.libraries.androidutils.system.toast
@@ -98,14 +110,20 @@ class MessagesNode(
     presenterFactory: MessagesPresenter.Factory,
     actionListPresenterFactory: ActionListPresenter.Factory,
     private val timelineItemPresenterFactories: TimelineItemPresenterFactories,
+    spiralPostTimelineFactory: SpiralPostTimeline.Factory, // AGENT-PLATFORM: the timeline's live posts (W9 § 4.1)
     private val mediaPlayer: MediaPlayer,
     private val permalinkParser: PermalinkParser,
     private val knockRequestsBannerRenderer: KnockRequestsBannerRenderer,
+    private val roomToolsBannerRenderer: RoomToolsBannerRenderer, // AGENT-PLATFORM: the room's tools (W6 § 6)
+    private val spiralPostHosts: SpiralPostHosts, // AGENT-PLATFORM: interactive posts' generation (I6)
     private val roomMemberModerationRenderer: RoomMemberModerationRenderer,
     private val eventContentValidationCache: EventContentValidationCache,
     private val emojiPickerRenderer: EmojiPickerRenderer,
     private val timelineController: TimelineController,
+    private val mediaReplyRequests: MediaReplyRequests, // AGENT-PLATFORM: Reply from the media viewer (W10 § 6.1)
 ) : Node(buildContext, plugins = plugins), MessagesNavigator, TimelineSelectionOwner {
+    private val spiralPosts = spiralPostTimeline(spiralPostTimelineFactory) // AGENT-PLATFORM
+
     data class Inputs(
         val focusedEventId: EventId?,
     ) : NodeInputs
@@ -143,9 +161,8 @@ class MessagesNode(
         fun navigateToRoomDetails()
         fun navigateToPinnedMessagesList()
         fun navigateToKnockRequestsList()
-        fun navigateToDeveloperSettings()
-
-        fun navigateToThreadsList()
+        fun navigateToRoomTools() = Unit // AGENT-PLATFORM: the chat's tools (W6 § 3)
+        fun navigateToDeveloperSettings() // AGENT-PLATFORM: no threads button (decision 344)
 
         fun navigateToAvatarPreview(username: String, avatarUrl: String)
     }
@@ -158,9 +175,12 @@ class MessagesNode(
             },
             onResume = {
                 analyticsService.finishLongRunningTransaction(LoadMessagesUi)
+                timelinePresenter.seen.onNodeResumed() // AGENT-PLATFORM: the chat is in front (W3 § 3.3)
             },
+            onPause = { timelinePresenter.seen.onNodePaused() }, // AGENT-PLATFORM
             onDestroy = {
                 mediaPlayer.close()
+                timelinePresenter.seen.stop() // AGENT-PLATFORM: every way of leaving sends what was seen (W3 § 3.3)
             }
         )
     }
@@ -273,13 +293,11 @@ class MessagesNode(
         val canUseOverlay = !isTalkbackActive() && !hasExternalKeyboard()
         CompositionLocalProvider(
             LocalTimelineItemPresenterFactories provides timelineItemPresenterFactories,
+            LocalSpiralPostTimeline provides spiralPosts, // AGENT-PLATFORM
             LocalEventContentValidationState provides eventContentValidationCache,
         ) {
             val state = presenter.present()
-
-            BackHandler {
-                state.eventSink(MessagesEvent.MarkAsFullyReadAndExit)
-            }
+            val toolsBanner = roomToolsBannerRenderer.present() // AGENT-PLATFORM
 
             OnLifecycleEvent { _, event ->
                 when (event) {
@@ -289,7 +307,7 @@ class MessagesNode(
             }
             MessagesView(
                 state = state,
-                onBackClick = { state.eventSink(MessagesEvent.MarkAsFullyReadAndExit) },
+                onBackClick = { navigateUp() }, // AGENT-PLATFORM: back pops at once; the receipts go with the node (W3 § 3.3)
                 onRoomDetailsClick = callback::navigateToRoomDetails,
                 onEventContentClick = { isLive, event ->
                     if (isLive) {
@@ -326,13 +344,28 @@ class MessagesNode(
                     callback.navigateToRoomCall(room.roomId, isAudioCall)
                 },
                 onViewAllPinnedMessagesClick = callback::navigateToPinnedMessagesList,
-                modifier = modifier,
+                modifier = modifier.underPostViewer(spiralPosts.isViewerOpen.collectAsState().value), // AGENT-PLATFORM
                 knockRequestsBannerView = {
                     knockRequestsBannerRenderer.View(
                         modifier = Modifier,
                         onViewRequestsClick = callback::navigateToKnockRequestsList,
                     )
                 },
+                // AGENT-PLATFORM: the tools' banner, its chip beside a pinned message, and «Agents» in the composer's «+» (W6 §§ 3, 6)
+                spiralRoomTools = SpiralRoomToolsSlots(
+                    isBannerVisible = toolsBanner.isVisible,
+                    banner = { roomToolsBannerRenderer.Banner(toolsBanner, callback::navigateToRoomTools, Modifier) },
+                    chip = { roomToolsBannerRenderer.Chip(toolsBanner, callback::navigateToRoomTools, Modifier) },
+                    attachmentRow = { dismiss ->
+                        Column {
+                            spiralPostHosts.AttachmentRow(dismiss)
+                            SpiralAgentsAttachmentRow(onClick = {
+                                dismiss()
+                                callback.navigateToRoomTools()
+                            })
+                        }
+                    },
+                ),
                 customReactionBottomSheet = {
                     CustomReactionBottomSheet(
                         state = state.customReactionState,
@@ -342,8 +375,7 @@ class MessagesNode(
                         emojiPickerRenderer = emojiPickerRenderer,
                     )
                 },
-                composerEmojiPicker = composerEmojiPickerContent(state.composerState, emojiPickerRenderer),
-                onThreadsListClick = callback::navigateToThreadsList,
+                composerEmojiPicker = composerEmojiPickerContent(state.composerState, emojiPickerRenderer), // AGENT-PLATFORM: no threads button (decision 344)
             )
             roomMemberModerationRenderer.Render(
                 state = state.roomMemberModerationState,
@@ -361,6 +393,13 @@ class MessagesNode(
                 modifier = Modifier,
             )
 
+            // AGENT-PLATFORM: Reply asked for in the media viewer over this chat (W10 § 6.1)
+            MediaReplyRequestsEffect(mediaReplyRequests, accepts = { it.isForMainTimeline() }) { eventId ->
+                state.eventSink(MessagesEvent.ReplyTo(eventId))
+            }
+            // AGENT-PLATFORM: a post open full screen, over the whole room (W9 § 4.8); over it, within its keyboard focus, interactive posts'
+            // generation and the line about refused moves; a post published from a thread over this room is gone to as a link is (I6)
+            spiralPosts.Viewer(over = { spiralPostHosts.Overlays(onShowPost = { state.timelineState.eventSink(TimelineEvent.FocusOnEvent(it)) }) })
             var focusedEventId by rememberSaveable {
                 mutableStateOf(inputs.focusedEventId)
             }

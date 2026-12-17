@@ -9,4 +9,7 @@
     <!-- To be able to install APK from the application -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- AGENT-PLATFORM: whether the network is metered, for video prefetch (operator, 2026-11-28); the app already has it (androidutils) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
 </manifest>

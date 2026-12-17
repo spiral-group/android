@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Nothing of a post reports anywhere -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+        <!-- Every post's WebView lives here, in a process whose sockets the kernel refuses (W9 § 8, I1b). Not exported; bound only on
+             Android 14 and later, where posts run (AD69). -->
+        <service
+            android:name=".process.SpiralPostsService"
+            android:exported="false"
+            android:process=":posts"
+            tools:targetApi="34" />
+    </application>
+</manifest>

@@ -33,10 +33,8 @@ object ModulesConfig {
             AnalyticsConfig.Disabled
         }
     } else {
-        println("Analytics enabled with Posthog and Sentry")
-        AnalyticsConfig.Enabled(
-            withPosthog = true,
-            withSentry = true,
-        )
+        // AGENT-PLATFORM: Spiral has no analytics and no crash reporter, so neither PostHog nor Sentry is compiled in.
+        println("Analytics disabled")
+        AnalyticsConfig.Disabled
     }
 }

@@ -27,7 +27,7 @@ import io.element.android.libraries.ui.strings.CommonStrings
 fun UserProfileMainActionsSection(
     isCurrentUser: Boolean,
     canCall: Boolean,
-    onShareUser: () -> Unit,
+    onShareUser: (() -> Unit)?, // AGENT-PLATFORM: null when the person has no link to share
     onStartDM: () -> Unit,
     onCall: (CallIntent) -> Unit,
     modifier: Modifier = Modifier
@@ -58,11 +58,13 @@ fun UserProfileMainActionsSection(
                 onClick = { onCall(CallIntent.VIDEO) },
             )
         }
-        MainActionButton(
-            title = stringResource(CommonStrings.action_share),
-            imageVector = CompoundIcons.ShareAndroid(),
-            onClick = onShareUser
-        )
+        if (onShareUser != null) { // AGENT-PLATFORM
+            MainActionButton(
+                title = stringResource(CommonStrings.action_share),
+                imageVector = CompoundIcons.ShareAndroid(),
+                onClick = onShareUser
+            )
+        }
     }
 }
 

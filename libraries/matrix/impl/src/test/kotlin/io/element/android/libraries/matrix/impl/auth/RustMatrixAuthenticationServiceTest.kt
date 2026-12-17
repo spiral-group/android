@@ -14,13 +14,16 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.enterprise.test.FakeEnterpriseService
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
+import io.element.android.libraries.matrix.api.auth.ElementClassicSession // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.paths.SessionPaths
 import io.element.android.libraries.matrix.impl.ClientBuilderProvider
 import io.element.android.libraries.matrix.impl.FakeClientBuilderProvider
+import io.element.android.libraries.matrix.impl.SPIRAL_SILENT_TYPES // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.auth.qrlogin.SdkQrCodeLoginData
 import io.element.android.libraries.matrix.impl.createRustMatrixClientFactory
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClient
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClientBuilder
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiEncryption // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiHomeserverLoginDetails
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiLoginWithQrCodeHandler
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiQrCodeData
@@ -50,6 +53,8 @@ import org.junit.rules.TemporaryFolder
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientBuilder
 import org.matrix.rustcomponents.sdk.HumanQrLoginException
+import org.matrix.rustcomponents.sdk.NoHandle // AGENT-PLATFORM
+import org.matrix.rustcomponents.sdk.SecretsBundleWithUserId // AGENT-PLATFORM
 import java.io.File
 
 class RustMatrixAuthenticationServiceTest {
@@ -124,6 +129,203 @@ class RustMatrixAuthenticationServiceTest {
 
         // The two clients share the same session paths, so the login one must be closed first.
         assertThat(events).containsExactly("build login client", "close login client", "build session client").inOrder()
+    }
+
+    // AGENT-PLATFORM: an Encryption handed out by a Client holds that Client in Rust; one left open kept the login client, and its
+    // Olm machine over the session's crypto store, alive beside the client of the session until the next garbage collection.
+    @Test
+    fun `loginWithOAuth releases every handle of the login client before building the client of the session`() = runTest {
+        val events = mutableListOf<String>()
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                {
+                    events.add("build login client")
+                    FakeFfiClient(
+                        homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() },
+                        loginWithOauthCallbackResult = {},
+                        encryption = FakeFfiEncryption(closeResult = { events.add("close login client's encryption") }),
+                        closeResult = { events.add("close login client") },
+                    )
+                },
+                {
+                    events.add("build session client")
+                    FakeFfiClient(withUtdHook = {})
+                },
+            ),
+        )
+
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+        assertThat(sut.loginWithOAuth("io.element.android:/?code=a_code&state=a_state").getOrNull()).isEqualTo(A_USER_ID)
+
+        assertThat(events).containsExactly(
+            "build login client",
+            "close login client's encryption",
+            "close login client",
+            "build session client",
+        ).inOrder()
+    }
+
+    @Test // AGENT-PLATFORM: every login client is released
+    fun `the login client's Encryption is closed even when waiting for its e2ee tasks fails`() = runTest {
+        val closeEncryption = lambdaRecorder<Unit> {}
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                {
+                    FakeFfiClient(
+                        homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() },
+                        loginWithOauthCallbackResult = {},
+                        encryption = FakeFfiEncryption(
+                            waitForE2eeInitializationTasksResult = { throw IllegalStateException("The e2ee tasks failed") },
+                            closeResult = closeEncryption,
+                        ),
+                    )
+                },
+            ),
+        )
+
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+        assertThat(sut.loginWithOAuth("io.element.android:/?code=a_code&state=a_state").isFailure).isTrue()
+
+        closeEncryption.assertions().isCalledOnce()
+    }
+
+    @Test // AGENT-PLATFORM: every login client is released
+    fun `importing secrets closes the Encryption it used`() = runTest {
+        val events = mutableListOf<String>()
+        val client = FakeFfiClient(
+            encryption = FakeFfiEncryption(
+                importSecretsBundleResult = { events.add("import") },
+                closeResult = { events.add("close encryption") },
+            ),
+        )
+
+        client.importSecretsBundleAndRelease(SecretsBundleWithUserId(NoHandle))
+
+        assertThat(events).containsExactly("import", "close encryption").inOrder()
+    }
+
+    @Test // AGENT-PLATFORM: every login client is released
+    fun `setHomeserver closes the client of an earlier attempt before building a new one`() = runTest {
+        val events = mutableListOf<String>()
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                {
+                    events.add("build first client")
+                    FakeFfiClient(
+                        homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() },
+                        closeResult = { events.add("close first client") },
+                    )
+                },
+                {
+                    events.add("build second client")
+                    FakeFfiClient(homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() })
+                },
+            ),
+        )
+
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+
+        assertThat(events).containsExactly("build first client", "close first client", "build second client").inOrder()
+    }
+
+    @Test // AGENT-PLATFORM: every login client is released
+    fun `loginWithQrCode closes the client of an earlier setHomeserver before building its own`() = runTest {
+        val events = mutableListOf<String>()
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                {
+                    events.add("build homeserver client")
+                    FakeFfiClient(
+                        homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() },
+                        closeResult = { events.add("close homeserver client") },
+                    )
+                },
+                {
+                    events.add("build QR login client")
+                    FakeFfiClient(
+                        newLoginWithQrCodeHandlerResult = { FakeFfiLoginWithQrCodeHandler() },
+                        closeResult = {},
+                    )
+                },
+                { FakeFfiClient(withUtdHook = {}) },
+            ),
+        )
+
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+        assertThat(sut.loginWithQrCode(aSdkQrCodeLoginData()) {}.isSuccess).isTrue()
+
+        assertThat(events.take(3)).containsExactly("build homeserver client", "close homeserver client", "build QR login client").inOrder()
+    }
+
+    @Test // AGENT-PLATFORM: every login client is released
+    fun `a failed login keeps its client for a retry on the same homeserver`() = runTest {
+        val closeResult = lambdaRecorder<Unit> {}
+        var attempts = 0
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                {
+                    FakeFfiClient(
+                        homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() },
+                        loginResult = { _, _ -> if (attempts++ == 0) throw IllegalStateException("Wrong password") },
+                        closeResult = closeResult,
+                    )
+                },
+                { FakeFfiClient(withUtdHook = {}) },
+            ),
+        )
+
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+        assertThat(sut.login("alice", "wrong").isFailure).isTrue()
+        closeResult.assertions().isNeverCalled()
+        assertThat(sut.login("alice", "password").getOrNull()).isEqualTo(A_USER_ID)
+        closeResult.assertions().isCalledOnce()
+    }
+
+    @Test // AGENT-PLATFORM: every login client is released
+    fun `a login imports an Element Classic session's secrets through an Encryption it closes`() = runTest {
+        val events = mutableListOf<String>()
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                {
+                    FakeFfiClient(
+                        homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() },
+                        loginResult = { _, _ -> },
+                        encryption = FakeFfiEncryption(
+                            importSecretsBundleResult = { events.add("import") },
+                            closeResult = { events.add("close login client's encryption") },
+                        ),
+                        closeResult = { events.add("close login client") },
+                    )
+                },
+                {
+                    events.add("build session client")
+                    FakeFfiClient(withUtdHook = {})
+                },
+            ),
+        )
+        sut.parseSecretsBundle = { _, _, _ -> SecretsBundleWithUserId(NoHandle) }
+        sut.setElementClassicSession(
+            ElementClassicSession(
+                userId = A_USER_ID,
+                homeserverUrl = null,
+                secrets = "secrets",
+                roomKeysVersion = "{}",
+                doesContainBackupKey = true,
+            )
+        )
+
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+        assertThat(sut.login("alice", "password").getOrNull()).isEqualTo(A_USER_ID)
+
+        // Once for the import, once for the wait for the e2ee tasks; both before the session's client exists.
+        assertThat(events).containsExactly(
+            "import",
+            "close login client's encryption",
+            "close login client's encryption",
+            "close login client",
+            "build session client",
+        ).inOrder()
     }
 
     @Test
@@ -221,9 +423,54 @@ class RustMatrixAuthenticationServiceTest {
      */
     private class FakeSequentialClientBuilderProvider(
         private vararg val clients: () -> Client,
+        private val silentTypes: MutableList<List<String>> = mutableListOf(), // AGENT-PLATFORM
     ) : ClientBuilderProvider {
         private var index = 0
-        override fun provide(): ClientBuilder = FakeFfiClientBuilder(buildResult = clients[index++])
+        override fun provide(): ClientBuilder = FakeFfiClientBuilder(
+            silentEventTypesResult = { silentTypes += it }, // AGENT-PLATFORM
+            buildResult = clients[index++],
+        )
+    }
+
+    // AGENT-PLATFORM: the sign-in clients too, since one of them can become the session's (the SDK's silent-event-types.md)
+    @Test
+    fun `every client of a sign-in keeps the marker silent`() = runTest {
+        val silent = mutableListOf<List<String>>()
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                {
+                    FakeFfiClient(
+                        homeserverLoginDetailsResult = { FakeFfiHomeserverLoginDetails() },
+                        loginResult = { _, _ -> },
+                        closeResult = {},
+                    )
+                },
+                { FakeFfiClient(withUtdHook = {}) },
+                silentTypes = silent,
+            ),
+        )
+
+        assertThat(sut.setHomeserver("matrix.org").isSuccess).isTrue()
+        assertThat(sut.login("alice", "password").getOrNull()).isEqualTo(A_USER_ID)
+
+        assertThat(silent).containsExactly(SPIRAL_SILENT_TYPES, SPIRAL_SILENT_TYPES)
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `every client of a QR code sign-in keeps the marker silent`() = runTest {
+        val silent = mutableListOf<List<String>>()
+        val sut = createRustMatrixAuthenticationService(
+            clientBuilderProvider = FakeSequentialClientBuilderProvider(
+                { FakeFfiClient(newLoginWithQrCodeHandlerResult = { FakeFfiLoginWithQrCodeHandler() }, closeResult = {}) },
+                { FakeFfiClient(withUtdHook = {}) },
+                silentTypes = silent,
+            ),
+        )
+
+        assertThat(sut.loginWithQrCode(aSdkQrCodeLoginData()) {}.getOrNull()).isEqualTo(A_USER_ID)
+
+        assertThat(silent).containsExactly(SPIRAL_SILENT_TYPES, SPIRAL_SILENT_TYPES)
     }
 
     @Test

@@ -121,8 +121,11 @@ class EventMessageMapper {
             )
         }
         is MessageType.Other -> {
-            OtherMessageType(type.msgtype, type.body)
+            OtherMessageType(type.msgtype, type.body, type.data) // AGENT-PLATFORM: data
         }
+        // AGENT-PLATFORM: the fork SDK's two types
+        is MessageType.InteractivePost -> type.content.map()
+        is MessageType.InteractiveDraft -> type.content.map()
         is MessageType.Gallery -> {
             GalleryMessageType(
                 body = type.content.body,

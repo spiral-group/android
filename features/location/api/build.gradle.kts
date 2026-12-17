@@ -8,7 +8,6 @@
 
 import config.BuildTimeConfig
 import extension.buildConfigFieldStr
-import extension.readLocalProperty
 import extension.testCommonDependencies
 
 plugins {
@@ -30,30 +29,15 @@ android {
         )
         buildConfigFieldStr(
             name = "MAPTILER_API_KEY",
-            value = if (isEnterpriseBuild) {
-                BuildTimeConfig.SERVICES_MAPTILER_APIKEY
-            } else {
-                System.getenv("ELEMENT_ANDROID_MAPTILER_API_KEY")
-                    ?: readLocalProperty("services.maptiler.apikey")
-            },
+            value = BuildTimeConfig.SERVICES_MAPTILER_APIKEY, // AGENT-PLATFORM: no maps, so not from the environment either
         )
         buildConfigFieldStr(
             name = "MAPTILER_LIGHT_MAP_ID",
-            value = if (isEnterpriseBuild) {
-                BuildTimeConfig.SERVICES_MAPTILER_LIGHT_MAPID
-            } else {
-                System.getenv("ELEMENT_ANDROID_MAPTILER_LIGHT_MAP_ID")
-                    ?: readLocalProperty("services.maptiler.lightMapId")
-            },
+            value = BuildTimeConfig.SERVICES_MAPTILER_LIGHT_MAPID, // AGENT-PLATFORM: no maps, so not from the environment either
         )
         buildConfigFieldStr(
             name = "MAPTILER_DARK_MAP_ID",
-            value = if (isEnterpriseBuild) {
-                BuildTimeConfig.SERVICES_MAPTILER_DARK_MAPID
-            } else {
-                System.getenv("ELEMENT_ANDROID_MAPTILER_DARK_MAP_ID")
-                    ?: readLocalProperty("services.maptiler.darkMapId")
-            },
+            value = BuildTimeConfig.SERVICES_MAPTILER_DARK_MAPID, // AGENT-PLATFORM: no maps, so not from the environment either
         )
     }
 }

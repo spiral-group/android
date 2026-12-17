@@ -11,8 +11,8 @@
 import com.android.build.api.variant.BuildConfigField
 import com.android.build.api.variant.FilterConfiguration.FilterType.ABI
 import com.android.build.gradle.internal.tasks.factory.dependsOn
-import com.google.firebase.appdistribution.gradle.firebaseAppDistribution
 import config.BuildTimeConfig
+import config.SpiralServer // AGENT-PLATFORM
 import extension.AssetCopyTask
 import extension.GitBranchNameValueSource
 import extension.GitRevisionValueSource
@@ -22,7 +22,12 @@ import extension.allLibrariesImpl
 import extension.allServicesImpl
 import extension.buildConfigFieldStr
 import extension.environmentOrGradleValue
+import extension.failPackagingWithStrayCallParts // AGENT-PLATFORM
+import extension.failPackagingWithoutUploadKey // AGENT-PLATFORM
+import extension.isBuiltForServer // AGENT-PLATFORM
+import extension.isSpiralBuildType // AGENT-PLATFORM
 import extension.locales
+import extension.needsUploadKey // AGENT-PLATFORM
 import extension.setupDependencyInjection
 import extension.testCommonDependencies
 import org.sonarqube.gradle.SonarResolverTask
@@ -35,9 +40,13 @@ plugins {
     id("kotlin-parcelize")
     alias(libs.plugins.licensee)
     alias(libs.plugins.kotlin.serialization)
-    // To be able to update the firebase.xml files, uncomment and build the project
-    // alias(libs.plugins.gms.google.services)
+    // AGENT-PLATFORM: no google-services plugin and no firebase.xml (the tree check of Spiral's private repository refuses one):
+    // Spiral's Firebase values are in plugins/src/main/kotlin/config/SpiralServer.kt, written as resValue by libraries/pushproviders/firebase.
 }
+
+// AGENT-PLATFORM: -Pspiral.dev is for the builds while developing: arm64 only, no revision in BuildConfig, debug variants only, so
+// nothing that leaves the machine can be built with it.
+val isSpiralDev = providers.gradleProperty("spiral.dev").orNull.let { it != null && it != "false" }
 
 android {
     namespace = "io.element.android.x"
@@ -48,18 +57,15 @@ android {
         versionCode = Versions.VERSION_CODE
         versionName = Versions.VERSION_NAME
 
-        // Used by the activity-alias ".ElementLinksActivity" in AndroidManifest.xml
-        manifestPlaceholders["elementLinksEnabled"] = BuildTimeConfig.ELEMENT_LINKS_ENABLED.toString()
-        val elementMobileLinkPath = BuildTimeConfig.ELEMENT_MOBILE_LINK_PATH
-        // The value is used with android:path, which is an exact match, so ensure it is a valid exact path.
-        require(elementMobileLinkPath.startsWith("/") && elementMobileLinkPath.none { it == '*' || it.isWhitespace() }) {
-            "BuildTimeConfig.ELEMENT_MOBILE_LINK_PATH must be an exact path starting with '/' and without wildcard, got '$elementMobileLinkPath'"
-        }
-        manifestPlaceholders["elementMobileLinkPath"] = elementMobileLinkPath
+        // AGENT-PLATFORM: no ".ElementLinksActivity", so no placeholders for it
+        // AGENT-PLATFORM: the host of the build's own links, the server's name (W2, § 9.3)
+        manifestPlaceholders["spiralLinkHost"] = SpiralServer.current.serverName
 
         // Keep abiFilter for the universalApk
         ndk {
-            abiFilters += listOf("armeabi-v7a", "x86", "arm64-v8a", "x86_64")
+            // AGENT-PLATFORM: this Mac's emulators are arm64. No 32-bit x86: LiveKit's FFI ships no library for it, so calls
+            // couldn't run there (operator, 2026-12-02)
+            abiFilters += if (isSpiralDev) listOf("arm64-v8a") else listOf("armeabi-v7a", "arm64-v8a", "x86_64")
         }
 
         // Ref: https://developer.android.com/studio/build/configure-apk-splits.html#configure-abi-split
@@ -69,7 +75,7 @@ android {
                 val buildingAppBundle = gradle.startParameter.taskNames.any { it.contains("bundle") }
 
                 // Enables building multiple APKs per ABI. This should be disabled when building an AAB.
-                isEnable = !buildingAppBundle
+                isEnable = !buildingAppBundle && !isSpiralDev // AGENT-PLATFORM
 
                 // By default all ABIs are included, so use reset() and include to specify that we only
                 // want APKs for armeabi-v7a, x86, arm64-v8a and x86_64.
@@ -78,7 +84,7 @@ android {
 
                 if (!buildingAppBundle) {
                     // Specifies a list of ABIs that Gradle should create APKs for.
-                    include("armeabi-v7a", "x86", "arm64-v8a", "x86_64")
+                    include("armeabi-v7a", "arm64-v8a", "x86_64") // AGENT-PLATFORM: no 32-bit x86, see abiFilters
                     // Generate a universal APK that includes all ABIs, so user who installs from CI tool can use this one by default.
                     isUniversalApk = true
                 }
@@ -97,15 +103,13 @@ android {
             storeFile = file("./signature/debug.keystore")
             storePassword = "android"
         }
-        register("nightly") {
-            keyAlias = environmentOrGradleValue("ELEMENT_ANDROID_NIGHTLY_KEYID", "signing.element.nightly.keyId")
-            keyPassword = environmentOrGradleValue("ELEMENT_ANDROID_NIGHTLY_KEYPASSWORD", "signing.element.nightly.keyPassword")
-            storeFile = file(
-                environmentOrGradleValue("ELEMENT_ANDROID_NIGHTLY_STOREFILE", "signing.element.nightly.storeFile")
-                    ?.ifBlank { null }
-                    ?: "./signature/nightly.keystore"
-            )
-            storePassword = environmentOrGradleValue("ELEMENT_ANDROID_NIGHTLY_STOREPASSWORD", "signing.element.nightly.storePassword")
+        // AGENT-PLATFORM: no nightly key, the variant is disabled below.
+        // AGENT-PLATFORM: the upload key for Google Play. Nothing of it is in the repository.
+        register("release") {
+            keyAlias = environmentOrGradleValue("SPIRAL_ANDROID_UPLOAD_KEYID", "signing.spiral.upload.keyId")
+            keyPassword = environmentOrGradleValue("SPIRAL_ANDROID_UPLOAD_KEYPASSWORD", "signing.spiral.upload.keyPassword")
+            storeFile = environmentOrGradleValue("SPIRAL_ANDROID_UPLOAD_STOREFILE", "signing.spiral.upload.storeFile")?.ifBlank { null }?.let { file(it) }
+            storePassword = environmentOrGradleValue("SPIRAL_ANDROID_UPLOAD_STOREPASSWORD", "signing.spiral.upload.storePassword")
         }
     }
 
@@ -133,7 +137,10 @@ android {
                 "login_redirect_scheme",
                 oAuthRedirectSchemeBase,
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // AGENT-PLATFORM: with the upload key. Never with the public debug key, which anyone could sign an app with, unless
+            // the build talks to the dev stack only. See failPackagingWithoutUploadKey below.
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+                ?: signingConfigs.getByName("debug").takeIf { SpiralServer.current == SpiralServer.DEV }
 
             optimization {
                 enable = true
@@ -144,6 +151,18 @@ android {
                 // Our custom keep rules are registered as `keepRules` source folders in the `androidComponents` block below,
                 // as the former `keepRules.files` DSL is deprecated since AGP 9.
             }
+        }
+
+        // AGENT-PLATFORM: what the timeline's macrobenchmarks measure (A15 § 10.1): the release build with its libraries' release
+        // variants, R8, not debuggable, profileable (src/benchmark), debug-signed, for the dev stack only (needsUploadKey).
+        register("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            resValue("string", "app_name", "$baseAppName bench")
+            resValue("string", "login_redirect_scheme", "$oAuthRedirectSchemeBase.benchmark")
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
 
         register("nightly") {
@@ -158,30 +177,8 @@ android {
                 "$oAuthRedirectSchemeBase.nightly",
             )
             matchingFallbacks += listOf("release")
-            signingConfig = signingConfigs.getByName("nightly")
-
-            firebaseAppDistribution {
-                artifactType = "APK"
-                // We upload the universal APK to fix this error:
-                // "App Distribution found more than 1 output file for this variant.
-                // Please contact firebase-support@google.com for help using APK splits with App Distribution."
-                artifactPath = "$rootDir/app/build/outputs/apk/gplay/nightly/app-gplay-universal-nightly.apk"
-                // artifactType = "AAB"
-                // artifactPath = "$rootDir/app/build/outputs/bundle/nightly/app-nightly.aab"
-                releaseNotesFile = "tools/release/ReleaseNotesNightly.md"
-                groups = if (isEnterpriseBuild) {
-                    "enterprise-testers"
-                } else {
-                    "external-testers"
-                }
-                // This should not be required, but if I do not add the appId, I get this error:
-                // "App Distribution halted because it had a problem uploading the APK: [404] Requested entity was not found."
-                appId = if (isEnterpriseBuild) {
-                    "1:912726360885:android:3f7e1fe644d99d5a00427c"
-                } else {
-                    "1:912726360885:android:e17435e0beb0303000427c"
-                }
-            }
+            // AGENT-PLATFORM: disabled below. No key of its own, and no App Distribution in Element's project.
+            signingConfig = null
         }
     }
 
@@ -213,6 +210,14 @@ android {
             useLegacyPackaging = project.findProperty("useLegacyPackaging")?.toString()?.toBoolean()
         }
     }
+
+    // AGENT-PLATFORM: every language's strings on every device, not Play's per-language splits: «Yours» reads a thread's root with the
+    // request-body format of every shipped language (I7 § 1.5), so a thread begun in another language is still the person's
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 }
 
 androidComponents {
@@ -222,15 +227,32 @@ androidComponents {
     val abiVersionCodes = mapOf(
         "armeabi-v7a" to 1,
         "arm64-v8a" to 2,
-        "x86" to 3,
+        // AGENT-PLATFORM: no 32-bit x86 (abiFilters); its digit 3 stays unused, so no version code moves
         "x86_64" to 4,
     )
+
+    // AGENT-PLATFORM: Spiral has no nightly build.
+    beforeVariants { variant ->
+        if (!isSpiralBuildType(variant.buildType)) variant.enable = false
+        if (isSpiralDev && variant.buildType !in setOf("debug", "benchmark")) variant.enable = false // AGENT-PLATFORM: and A15's benchmark
+        if (!isBuiltForServer(variant.buildType, SpiralServer.current)) variant.enable = false // AGENT-PLATFORM: A15's benchmark
+    }
+
+    // AGENT-PLATFORM
+    onVariants { variant ->
+        if (needsUploadKey(variant.buildType, SpiralServer.current) && android.signingConfigs["release"].storeFile == null) {
+            failPackagingWithoutUploadKey(variant.name.replaceFirstChar { it.uppercase() })
+        }
+        // Only what Spiral's calls need ships: no element-call, no spike, no screen capture (K1-K3 § 6.2, § 6.5)
+        if (variant.buildType != "debug") failPackagingWithStrayCallParts(variant)
+    }
 
     // Keep the git info lazy: these providers are only evaluated when the BuildConfig task runs, so they're task inputs
     // and not configuration cache inputs. Calling `.get()` at configuration time would invalidate the configuration cache
     // on every commit or branch switch.
-    val gitRevision = providers.of(GitRevisionValueSource::class.java) {}
-    val gitBranchName = providers.of(GitBranchNameValueSource::class.java) {}
+    // AGENT-PLATFORM: a dev build carries no revision (see isSpiralDev), so a commit doesn't rebuild the app's BuildConfig
+    val gitRevision = if (isSpiralDev) providers.provider { "dev" } else providers.of(GitRevisionValueSource::class.java) {}
+    val gitBranchName = if (isSpiralDev) providers.provider { "dev" } else providers.of(GitBranchNameValueSource::class.java) {}
 
     onVariants { variant ->
         variant.buildConfigFields?.put("GIT_REVISION", gitRevision.map { BuildConfigField("String", "\"$it\"", null) })
@@ -266,7 +288,7 @@ androidComponents {
             val name = output.filters.find { it.filterType == ABI }?.identifier
 
             // Stores the value of abiCodes that is associated with the ABI for this variant.
-            val abiCode = abiVersionCodes[name] ?: 0
+            val abiCode = abiVersionCodes[name ?: "arm64-v8a".takeIf { isSpiralDev }] ?: 0 // AGENT-PLATFORM: a dev build installs over a split one
             // Assigns the new version code to output.versionCode, which changes the version code
             // for only the output APK, not for the variant itself.
             output.versionCode.set((output.versionCode.orNull ?: 0) * 10 + abiCode)
@@ -286,13 +308,15 @@ setupDependencyInjection(generateNodeFactories = false)
 
 dependencies {
     allLibrariesImpl()
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM: Spiral's own strings
+    implementation(projects.libraries.spiralconnection) // AGENT-PLATFORM: the graph builds SyncConnection, read by the room header and the chats
     allServicesImpl(project)
     if (isEnterpriseBuild) {
         allEnterpriseImpl(project)
         implementation(projects.appicon.enterprise)
     } else {
-        implementation(projects.features.enterprise.implFoss)
-        implementation(projects.appicon.element)
+        implementation(projects.features.enterprise.implSpiral) // AGENT-PLATFORM: instead of implFoss
+        implementation(projects.appicon.spiral) // AGENT-PLATFORM: Spiral's icon
     }
     allFeaturesImpl(project)
     implementation(projects.features.migration.api)
@@ -310,6 +334,10 @@ dependencies {
     // Google Play Services fused location backend. Discovered at runtime via ServiceLoader by the
     // location feature.
     "gplayImplementation"(libs.maplibre.compose.location.runtime.gms)
+    // AGENT-PLATFORM: an invitation across the install comes from Play only (AD17)
+    "gplayImplementation"(projects.libraries.installreferrer)
+    // AGENT-PLATFORM: the store's answer to the age check comes from Play only (age-signal-check.md)
+    "gplayImplementation"(projects.libraries.agesignals)
 
     implementation(libs.appyx.core)
     implementation(libs.androidx.splash)
@@ -319,6 +347,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.startup)
     implementation(libs.androidx.preference)
+    debugImplementation(libs.androidx.datastore.preferences) // AGENT-PLATFORM: the made-up store answer of a walk
 
     implementation(platform(libs.network.okhttp.bom))
     implementation(libs.network.okhttp.logging)
@@ -326,6 +355,8 @@ dependencies {
     testCommonDependencies(libs)
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.services.toolbox.test)
+    testImplementation(projects.libraries.preferences.test) // AGENT-PLATFORM: the cold start's theme sync (SpiralNightModeSyncTest)
+    testImplementation(projects.libraries.sessionStorage.test) // AGENT-PLATFORM: the cold start's early restore (SpiralColdStartHookTest)
 }
 
 licensee {
@@ -349,6 +380,16 @@ licensee {
     // The rustls-platform-verifier dependency does not provide a license file in their maven repo, but there are MIT and Apache licenses in
     // the source code repo: see https://github.com/rustls/rustls-platform-verifier
     ignoreDependencies(groupId = "org.rustls", artifactId = "rustls-platform-verifier")
+    // AGENT-PLATFORM: LiveKit's dependencies (K1-K3 § 1.3) whose POMs name their licence by a URL licensee doesn't know.
+    // Each is pinned to its version, so a new version is read again.
+    allowDependency("io.github.webrtc-sdk", "android-prefixed", "150.7871.04") { because("BSD-3-Clause, WebRTC's") }
+    allowDependency("com.github.davidliu", "audioswitch", "039a35aefab7747c557242fa216c9ea11743b604") {
+        because("Apache-2.0, Twilio's audioswitch as forked by LiveKit")
+    }
+    allowDependency("javax.sip", "android-jain-sip-ri", "1.3.0-91") { because("Public domain, NIST's JAIN SIP reference implementation") }
+    allowDependency("com.auth0.android", "jwtdecode", "2.0.2") { because("MIT, Auth0's") }
+    // AGENT-PLATFORM: what Play Age Signals needs, in the gplay flavour only; closed, as the Install Referrer is (NOTICE)
+    allowDependency("com.google.android.play", "core-common", "2.0.4") { because("the Play Core SDK's terms, Google's") }
 }
 
 fun Project.configureLicensesTasks(reportingExtension: ReportingExtension) {

@@ -9,6 +9,7 @@
 package io.element.android.features.preferences.impl.utils
 
 import dev.zacsweers.metro.Inject
+import io.element.android.appconfig.SpiralEnvironment // AGENT-PLATFORM
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.core.meta.BuildType
 import io.element.android.libraries.ui.utils.MultipleTapToUnlock
@@ -31,6 +32,7 @@ class ShowDeveloperSettingsProvider(
     val showDeveloperSettings: StateFlow<Boolean> = _showDeveloperSettings
 
     fun unlockDeveloperSettings(scope: CoroutineScope) {
+        if (SpiralEnvironment.server != SpiralEnvironment.Server.DEV) return // AGENT-PLATFORM: not in a release that people use
         if (multipleTapToUnlock.unlock(scope)) {
             _showDeveloperSettings.value = true
         }

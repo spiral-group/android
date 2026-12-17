@@ -65,6 +65,22 @@ open class RoomDetailsStatePreviewParam : PreviewParameterProvider<RoomDetailsSt
         )
 }
 
+/** AGENT-PLATFORM: a one-to-one chat whose other member is still being read (A17-3): [aDmRoomDetailsState]'s layout, before it fills in. */
+fun aDmLoadingRoomDetailsState() = aRoomDetailsState(
+    roomName = "Daniel",
+    roomAlias = null,
+    isPublic = false,
+    isEncrypted = true,
+    canInvite = false,
+    roomType = RoomDetailsType.Room,
+    isDm = true,
+    isDmMemberLoading = true,
+    heroes = listOf(MatrixUser(UserId("@daniel:domain.com"), displayName = "Daniel")),
+    // What the presenter says of any one-to-one chat, and of one whose other side isn't known yet
+    canShowSecurityAndPrivacy = false,
+    offersLeave = false,
+)
+
 fun aDmRoomMember(
     userId: UserId = UserId("@daniel:domain.com"),
     displayName: String? = "Daniel",
@@ -106,11 +122,15 @@ fun aRoomDetailsState(
     memberCount: Long = 32,
     isEncrypted: Boolean = true,
     canInvite: Boolean = false,
+    arePermissionsKnown: Boolean = true, // AGENT-PLATFORM
     canEdit: Boolean = false,
     roomCallState: RoomCallState = aStandByCallState(),
     roomType: RoomDetailsType = RoomDetailsType.Room,
+    isDm: Boolean = roomType is RoomDetailsType.Dm, // AGENT-PLATFORM
+    isDmMemberLoading: Boolean = false, // AGENT-PLATFORM
     dmOtherMemberDetailsState: UserProfileState? = null,
     leaveRoomState: LeaveRoomState = aLeaveRoomState(),
+    offersLeave: Boolean = true, // AGENT-PLATFORM
     roomNotificationSettings: RoomNotificationSettings = aRoomNotificationSettings(),
     isFavorite: Boolean = false,
     displayAdminSettings: Boolean = false,
@@ -137,11 +157,15 @@ fun aRoomDetailsState(
     memberCount = memberCount,
     isEncrypted = isEncrypted,
     canInvite = canInvite,
+    arePermissionsKnown = arePermissionsKnown, // AGENT-PLATFORM
     canEdit = canEdit,
     roomCallState = roomCallState,
     roomType = roomType,
+    isDm = isDm, // AGENT-PLATFORM
+    isDmMemberLoading = isDmMemberLoading, // AGENT-PLATFORM
     dmOtherMemberDetailsState = dmOtherMemberDetailsState,
     leaveRoomState = leaveRoomState,
+    offersLeave = offersLeave, // AGENT-PLATFORM
     roomNotificationSettings = roomNotificationSettings,
     isFavorite = isFavorite,
     displayRolesAndPermissionsSettings = displayAdminSettings,

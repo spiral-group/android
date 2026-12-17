@@ -13,6 +13,9 @@ import io.element.android.features.invite.api.InviteData
 import io.element.android.features.invite.impl.DeclineInvite
 import io.element.android.features.invite.impl.fake.FakeDeclineInvite
 import io.element.android.features.invite.test.anInviteData
+import io.element.android.libraries.agents.api.AssistantInviteGuard // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.rules.AssistantInvite // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAssistantInviteGuard // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -100,6 +103,33 @@ class DeclineAndBlockPresenterTest {
             .with(value(A_ROOM_ID), value(true), value(false), value(""))
     }
 
+    @Test // AGENT-PLATFORM
+    fun `present - a maybe own assistant's invite is declined only after the warning, the own one never`() = runTest {
+        val decline = lambdaRecorder<RoomId, Boolean, Boolean, String?, Result<RoomId>> { roomId, _, _, _ -> Result.success(roomId) }
+        var answer: AssistantInvite = AssistantInvite.Own
+        createDeclineAndBlockPresenter(
+            declineInvite = FakeDeclineInvite(lambda = decline),
+            assistantInviteGuard = FakeAssistantInviteGuard(result = { answer }),
+        ).test {
+            awaitItem().eventSink(DeclineAndBlockEvent.Decline)
+            awaitItem().also { state ->
+                assertThat((state.declineAction as AsyncAction.Failure).error).isEqualTo(DeclineInvite.Exception.MayBeOwnAssistants)
+                state.eventSink(DeclineAndBlockEvent.ClearDeclineAction)
+            }
+            answer = AssistantInvite.Undetermined
+            awaitItem().eventSink(DeclineAndBlockEvent.Decline)
+            awaitItem().also { state ->
+                assertThat(state.declineAction).isEqualTo(AsyncAction.ConfirmingNoParams)
+                decline.assertions().isNeverCalled()
+                state.eventSink(DeclineAndBlockEvent.DeclineAfterWarning)
+            }
+            assertThat(awaitItem().declineAction.isLoading()).isTrue()
+            assertThat(awaitItem().declineAction).isInstanceOf(AsyncAction.Success::class.java)
+            cancelAndConsumeRemainingEvents()
+        }
+        decline.assertions().isCalledOnce()
+    }
+
     @Test
     fun `present - declining invite error flow`() = runTest {
         val declineInviteFailure = lambdaRecorder<RoomId, Boolean, Boolean, String?, Result<RoomId>> { _, _, _, _ ->
@@ -155,10 +185,12 @@ internal fun createDeclineAndBlockPresenter(
     inviteData: InviteData = anInviteData(),
     declineInvite: DeclineInvite = FakeDeclineInvite(),
     snackbarDispatcher: SnackbarDispatcher = SnackbarDispatcher(),
+    assistantInviteGuard: AssistantInviteGuard = FakeAssistantInviteGuard(), // AGENT-PLATFORM
 ): DeclineAndBlockPresenter {
     return DeclineAndBlockPresenter(
         inviteData = inviteData,
         declineInvite = declineInvite,
         snackbarDispatcher = snackbarDispatcher,
+        assistantInviteGuard = assistantInviteGuard, // AGENT-PLATFORM
     )
 }

@@ -36,6 +36,7 @@ import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.components.preferences.PreferenceCategory
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ListItemStyle
@@ -45,6 +46,7 @@ import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.designsystem.utils.scaffoldScrollableContentInsets
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.ui.components.forMatrixIdIfOne
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -124,13 +126,13 @@ private fun SpaceInfoSection(
         Column {
             Text(
                 text = name,
-                style = ElementTheme.typography.fontHeadingMdRegular,
+                style = ElementTheme.typography.fontHeadingMdRegular.forMatrixIdIfOne(name), // AGENT-PLATFORM: a name that falls back to an ID, LTR in RTL
                 color = ElementTheme.colors.textPrimary,
             )
             if (canonicalAlias != null) {
                 Text(
                     text = canonicalAlias,
-                    style = ElementTheme.typography.fontBodyMdRegular,
+                    style = ElementTheme.typography.fontBodyMdRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                     color = ElementTheme.colors.textSecondary,
                 )
             }

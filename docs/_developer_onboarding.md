@@ -119,52 +119,14 @@ You can also have access to the aars through the [release](https://github.com/ma
 
 #### Building the SDK locally
 
-If you want to make changes to the SDK or test them before integrating it with your codebase, you can build the SDK locally too.
+<!-- AGENT-PLATFORM: this fork links one SDK, pinned by sha256; upstream's local AAR route (libraries/rustsdk, tools/sdk/build-rust-sdk) is gone. -->
+This fork links its own Kotlin SDK, `org.matrix.rustcomponents:sdk-android:<upstream version>-spiral.<n>`, from the
+[releases of spiral-group/matrix-rust-components-kotlin](https://github.com/spiral-group/matrix-rust-components-kotlin/releases),
+pinned by version in `gradle/libs.versions.toml` and by sha256 in `gradle/verification-metadata.xml` (see `settings.gradle.kts`).
 
-Prerequisites:
-* Install the Android NDK (Native Development Kit). To do this from within
-  Android Studio:
-    1. **Tools > SDK Manager**
-    2. Click the **SDK Tools** tab.
-    3. Select the **NDK (Side by side)** checkbox
-    4. Click **OK**.
-    5. Click **OK**.
-    6. When the installation is complete, click **Finish**.
-* Install `cargo-ndk`:
-  ```
-  cargo install cargo-ndk
-  ```
-* Install the Android Rust toolchain for your machine's hardware:
-  ```
-  rustup target add aarch64-linux-android x86_64-linux-android
-  ```
-* Depending on the location of the Android SDK, you may need to set
-  `ANDROID_HOME`:
-  ```
-  export ANDROID_HOME=$HOME/android/sdk
-  ```
-
-* On macos ensure gnu-getopt is installed
-  ```
-  brew install gnu-getopt
-  ```
-
-You can then build the Rust SDK by running the script
-[`tools/sdk/build-rust-sdk`](../tools/sdk/build-rust-sdk). Type
-`./tools/sdk/build-rust-sdk --help` for help.
-
-This will prompt you for the path to the Rust SDK, then build it and
-`matrix-rust-components-kotlin`, eventually producing an aar file at
-`./libraries/rustsdk/matrix-rust-sdk.aar`, which will be picked up
-automatically by the Element X Android build.
-
-Troubleshooting:
- - You may need to set `ANDROID_NDK_HOME` e.g `export ANDROID_NDK_HOME=~/Library/Android/sdk/ndk`.
- - If you get the error `thread 'main' panicked at 'called `Option::unwrap()` on a `None` value', .cargo/registry/src/index.crates.io-6f17d22bba15001f/cargo-ndk-2.11.0/src/cli.rs:345:18` try updating your Cargo NDK version. In this case, 2.11.0 is too old so `cargo install cargo-ndk` to install a newer version.
- - If you get the error `Unsupported class file major version <n>`, try changing your JVM version by setting
-   `JAVA_HOME` and, if building via Android Studio, "File | Settings | Build, Execution, Deployment | Build Tools | Gradle | Gradle JDK".
-
-You can switch back to using the published version of the SDK by deleting `libraries/rustsdk/matrix-rust-sdk.aar`.
+To try an SDK you built yourself: build its release assets with `Tools/Release/build-release.sh` of that repository, put them in
+`<folder>/sdk-<version>/`, set the version and the four sha256 of its `PROVENANCE.json` in the two files above, and build with
+`-Pspiral.sdkRepository=<folder>`.
 
 #### rustls and platform verifier
 

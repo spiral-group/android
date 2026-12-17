@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright 2026 the Spiral authors.
+  SPDX-License-Identifier: AGPL-3.0-or-later
+
+  The benchmark build type only (A15 § 10.1): Macrobenchmark reads frames and traces of a profileable app.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <profileable android:shell="true" />
+    </application>
+</manifest>

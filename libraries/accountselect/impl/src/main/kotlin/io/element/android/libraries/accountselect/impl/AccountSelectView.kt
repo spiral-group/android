@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.components.BigIcon
 import io.element.android.libraries.designsystem.components.button.BackButton
@@ -175,7 +176,8 @@ private fun LinkPill(
         Text(
             text = text,
             style = ElementTheme.typography.fontBodyLgMedium,
-            color = ElementTheme.colors.textOnSolidPrimary,
+            // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt)
+            color = ElementTheme.colors.onInverseFill,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

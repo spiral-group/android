@@ -1,0 +1,8 @@
+[
+ {"roomId":"!d","ownerDm":"!d","kind":"dm","server":"Ann · assistant","device":"x","title":"key:screen_agent_room_owner_dm"},
+ {"roomId":"!a","ownerDm":"!d","kind":"dm","server":"Ann · assistant and Bob","device":null,"title":"Bob"},
+ {"roomId":"!a","ownerDm":"!d","kind":"dm","server":"Bob and Ann · assistant","device":null,"title":"Bob"},
+ {"roomId":"!a","ownerDm":"!d","kind":"group","server":"Bob and Ann · assistant","device":null,"title":"Bob and Ann · assistant"},
+ {"roomId":"!a","ownerDm":"!d","kind":"dm","server":"Ann · assistant and Bob","device":"Bobby","title":"Bobby"},
+ {"roomId":"!a","ownerDm":null,"kind":"dm","server":null,"device":null,"title":"key:common_no_room_name"}
+]

@@ -14,6 +14,7 @@ android {
 }
 
 dependencies {
+    api(projects.features.hometabs.api) // AGENT-PLATFORM
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
 }

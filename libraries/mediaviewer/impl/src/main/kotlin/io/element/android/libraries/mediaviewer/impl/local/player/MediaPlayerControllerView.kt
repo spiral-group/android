@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.audio.api.AudioFocus
 import io.element.android.libraries.audio.api.AudioFocusRequester
@@ -100,7 +101,8 @@ fun MediaPlayerControllerView(
                 } else {
                     IconButtonDefaults.iconButtonColors(
                         containerColor = ElementTheme.colors.iconPrimary,
-                        contentColor = ElementTheme.colors.iconOnSolidPrimary,
+                        // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt)
+                        contentColor = ElementTheme.colors.onInverseFill,
                     )
                 }
                 val a11yPause = stringResource(CommonStrings.a11y_pause)

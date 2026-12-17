@@ -27,9 +27,15 @@ sealed interface MediaViewerEvent {
     ) : MediaViewerEvent
 
     data object CloseBottomSheet : MediaViewerEvent
-    data class Delete(val eventId: EventId) : MediaViewerEvent
+    data class Delete(
+        val eventId: EventId,
+        val reason: String? = null, // AGENT-PLATFORM: the removal's reason, as on iOS; blank is none
+    ) : MediaViewerEvent
     data class OnNavigateTo(val index: Int) : MediaViewerEvent
     data class LoadMore(val direction: Timeline.PaginationDirection) : MediaViewerEvent
+
+    // AGENT-PLATFORM: the chat's media couldn't be read; read it again (A16 plan § 3.7 commit 3)
+    data object Retry : MediaViewerEvent
     data class CancelLoadingMedia(val data: MediaViewerPageData.MediaViewerData) : MediaViewerEvent
     data class ValidateMedia(val mediaSource: MediaSource, val thumbnailMediaSource: MediaSource?) : MediaViewerEvent
 }

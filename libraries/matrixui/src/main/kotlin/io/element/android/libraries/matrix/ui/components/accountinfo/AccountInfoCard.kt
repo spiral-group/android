@@ -37,9 +37,11 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.icons.CompoundDrawables
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.ui.components.forMatrixIdIfOne
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.getBestName
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -156,7 +158,7 @@ private fun AccountInfoCardUser(matrixUser: MatrixUser) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = ElementTheme.colors.textPrimary,
-                style = ElementTheme.typography.fontBodyLgMedium,
+                style = ElementTheme.typography.fontBodyLgMedium.forMatrixIdIfOne(matrixUser.getBestName()), // AGENT-PLATFORM: an ID stands in
             )
             // Id
             subtext?.let {
@@ -165,7 +167,7 @@ private fun AccountInfoCardUser(matrixUser: MatrixUser) {
                     color = ElementTheme.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = ElementTheme.typography.fontBodyMdRegular,
+                    style = ElementTheme.typography.fontBodyMdRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                 )
             }
         }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -36,10 +35,8 @@ fun LoggedInView(
             .fillMaxSize()
             .systemBarsPadding()
     ) {
-        SyncStateView(
-            modifier = Modifier.align(Alignment.TopCenter),
-            state = state.syncIndicatorState,
-        )
+        // AGENT-PLATFORM: no syncing / server-unreachable pill over the screens (operator, 2026-12-12, as on iOS and in Telegram):
+        // the room header and the chats' title say «Connecting…» instead (libraries/spiralconnection). SyncStateView stays upstream's.
     }
     when (state.pusherRegistrationState) {
         is AsyncData.Uninitialized,

@@ -1,0 +1,6 @@
+[
+ {"typed":"alice","ok":true},{"typed":"@alice","ok":true},{"typed":" @ALICE ","ok":true},
+ {"typed":"alice:spiral.md","ok":true},{"typed":"@alice:spiral.md","ok":true},
+ {"typed":"@alice:other.org","ok":false},{"typed":"alice:","ok":false},{"typed":"","ok":false},
+ {"typed":"alic","ok":false}
+]

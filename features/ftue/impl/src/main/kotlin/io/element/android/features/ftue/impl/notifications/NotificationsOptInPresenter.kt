@@ -22,6 +22,7 @@ import io.element.android.libraries.permissions.api.PermissionStateProvider
 import io.element.android.libraries.permissions.api.PermissionsEvent
 import io.element.android.libraries.permissions.api.PermissionsPresenter
 import io.element.android.libraries.permissions.noop.NoopPermissionsPresenter
+import io.element.android.libraries.spiralpush.api.SpiralPushStateCheck // AGENT-PLATFORM
 import io.element.android.services.toolbox.api.sdk.BuildVersionSdkIntProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -34,6 +35,7 @@ class NotificationsOptInPresenter(
     private val appCoroutineScope: CoroutineScope,
     private val permissionStateProvider: PermissionStateProvider,
     private val buildVersionSdkIntProvider: BuildVersionSdkIntProvider,
+    private val spiralPushStateCheck: SpiralPushStateCheck, // AGENT-PLATFORM: register on the grant itself (A13 § 5.5)
 ) : Presenter<NotificationsOptInState> {
     @AssistedFactory
     interface Factory {
@@ -71,6 +73,8 @@ class NotificationsOptInPresenter(
         }
 
         LaunchedEffect(notificationsPermissionsState) {
+            // AGENT-PLATFORM: the pusher waits for this: the first run registered before the permission was asked (A13 § 5.5)
+            if (notificationsPermissionsState.permissionGranted) spiralPushStateCheck.checkNow()
             if (notificationsPermissionsState.permissionGranted ||
                 notificationsPermissionsState.permissionAlreadyDenied) {
                 callback.onNotificationsOptInFinished()

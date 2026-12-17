@@ -20,11 +20,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.ui.strings.CommonStrings
 
 /**
  * Button with colored background.
@@ -56,7 +59,8 @@ fun IconColorButton(
                 .padding(buttonSize.toContainerPadding()),
             imageVector = imageVector,
             contentDescription = contentDescription,
-            tint = ElementTheme.colors.iconOnSolidPrimary
+            // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt)
+            tint = ElementTheme.colors.onInverseFill
         )
     }
 }
@@ -101,7 +105,8 @@ internal fun IconColorButtonPreview() = ElementPreview {
                     IconColorButton(
                         onClick = {},
                         imageVector = CompoundIcons.Close(),
-                        contentDescription = null,
+                        // AGENT-PLATFORM: a label of its own for each button, for the accessibility check, which reads this preview as Spiral's now
+                        contentDescription = "${stringResource(CommonStrings.action_close)}, $style, $size",
                         buttonSize = size,
                         iconColorButtonStyle = style,
                     )

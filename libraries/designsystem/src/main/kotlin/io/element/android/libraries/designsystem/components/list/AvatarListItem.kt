@@ -7,11 +7,13 @@
 
 package io.element.android.libraries.designsystem.components.list
 
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarType
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ListItemStyle
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -26,6 +28,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
  * @param headline The main text of the list item.
  * @param modifier The modifier to apply to the list item.
  * @param supportingText The supporting text displayed below the headline.
+ * @param supportingTextIsMatrixId Whether the supporting text is an alias or an ID, laid out left to right in RTL (AGENT-PLATFORM).
  * @param trailingContent The trailing content of the list item.
  * @param enabled Whether the list item is enabled.
  * @param style The style of the list item.
@@ -38,6 +41,7 @@ fun AvatarListItem(
     headline: String,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
+    supportingTextIsMatrixId: Boolean = false, // AGENT-PLATFORM: an alias or ID under the name reads left to right in RTL
     trailingContent: ListItemContent? = null,
     enabled: Boolean = true,
     style: ListItemStyle = ListItemStyle.Default,
@@ -46,7 +50,12 @@ fun AvatarListItem(
     ListItem(
         modifier = modifier,
         content = { Text(headline) },
-        supportingContent = supportingText?.let { @Composable { Text(it) } },
+        // AGENT-PLATFORM: see supportingTextIsMatrixId
+        supportingContent = supportingText?.let {
+            @Composable {
+                Text(it, style = if (supportingTextIsMatrixId) LocalTextStyle.current.forMatrixId() else LocalTextStyle.current) // AGENT-PLATFORM
+            }
+        },
         leadingContent = ListItemContent.Custom { _ ->
             Avatar(
                 avatarData = avatarData,

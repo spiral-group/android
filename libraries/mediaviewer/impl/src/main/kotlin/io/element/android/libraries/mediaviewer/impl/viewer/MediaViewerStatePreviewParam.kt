@@ -360,15 +360,18 @@ fun aMediaViewerPageData(
     validationState: ContentValidationState = NoopContentValidationState(),
     formattedCaption: CharSequence? = mediaInfo.htmlCaption,
     captionTree: DocumentNode? = null,
+    eventId: EventId? = null, // AGENT-PLATFORM
+    pagerKey: Long = 0L, // AGENT-PLATFORM
+    thumbnailSource: MediaSource? = null, // AGENT-PLATFORM
 ): MediaViewerPageData.MediaViewerData = MediaViewerPageData.MediaViewerData(
-    eventId = null,
+    eventId = eventId, // AGENT-PLATFORM
     mediaInfo = mediaInfo,
     formattedCaption = formattedCaption,
     captionTree = captionTree,
     mediaSource = mediaSource,
-    thumbnailSource = null,
+    thumbnailSource = thumbnailSource, // AGENT-PLATFORM
     downloadedMedia = mutableStateOf(downloadedMedia),
-    pagerKey = 0L,
+    pagerKey = pagerKey, // AGENT-PLATFORM
     validationState = validationState,
 )
 

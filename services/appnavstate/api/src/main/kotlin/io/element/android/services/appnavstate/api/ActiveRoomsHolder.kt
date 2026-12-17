@@ -14,12 +14,16 @@ import io.element.android.libraries.matrix.api.room.JoinedRoom
 
 /**
  * Holds the active rooms for a given session so they can be reused instead of instantiating new ones.
+ *
+ * AGENT-PLATFORM: each room is held by the chat flow that opened it, under the flow's node id (Appyx's `BuildContext.identifier`, which
+ * survives a restore). One room can be open in two flows (by id, then through a link), each on its own instance; matched by room id,
+ * one flow's Back took the other's room away and rooms nobody held were never destroyed. A restored flow takes back its own entry.
  */
 interface ActiveRoomsHolder {
     /**
-     * Adds a new held room for the given sessionId.
+     * Adds a new held room for the chat flow [holderId]; a different room it held before is destroyed.
      */
-    fun addRoom(room: JoinedRoom)
+    fun addRoom(holderId: String, room: JoinedRoom) // AGENT-PLATFORM: by flow, see above
 
     /**
      * Returns the last room added for the given [sessionId] or null if no room was added.
@@ -32,12 +36,17 @@ interface ActiveRoomsHolder {
     fun getActiveRoomMatching(sessionId: SessionId, roomId: RoomId): JoinedRoom?
 
     /**
-     * Removes any room matching the provided [sessionId] and [roomId].
+     * AGENT-PLATFORM: the room the chat flow [holderId] holds, which the flow takes back when it is restored after a recreation.
      */
-    fun removeRoom(sessionId: SessionId, roomId: RoomId)
+    fun getHeldRoom(holderId: String): JoinedRoom?
 
     /**
-     * Clears all the rooms for the given sessionId.
+     * Removes the room the chat flow [holderId] holds, and no other flow's.
+     */
+    fun removeRoom(holderId: String) // AGENT-PLATFORM: by flow, see above
+
+    /**
+     * Clears all the rooms for the given sessionId, destroying them.
      */
     fun clear(sessionId: SessionId)
 }

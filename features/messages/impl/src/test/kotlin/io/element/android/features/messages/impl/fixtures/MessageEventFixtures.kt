@@ -10,6 +10,7 @@ package io.element.android.features.messages.impl.fixtures
 
 import io.element.android.features.messages.impl.timeline.aTimelineItemDebugInfo
 import io.element.android.features.messages.impl.timeline.aTimelineItemReactions
+import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.model.ReadReceiptData
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.TimelineItemReadReceipts
@@ -22,7 +23,6 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.TransactionId
 import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
-import io.element.android.libraries.matrix.api.timeline.item.event.MessageShieldProvider
 import io.element.android.libraries.matrix.api.timeline.item.event.SendHandleProvider
 import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemDebugInfoProvider
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
@@ -45,7 +45,7 @@ internal fun aMessageEvent(
     threadInfo: TimelineItemThreadInfo? = null,
     sendState: LocalEventSendState? = LocalEventSendState.Sent(AN_EVENT_ID),
     debugInfoProvider: TimelineItemDebugInfoProvider = TimelineItemDebugInfoProvider { aTimelineItemDebugInfo() },
-    messageShieldProvider: MessageShieldProvider = MessageShieldProvider { null },
+    messageShield: MessageShieldData? = null, // AGENT-PLATFORM
     sendHandleProvider: SendHandleProvider = SendHandleProvider { FakeSendHandle() }
 ) = TimelineItem.Event(
     id = UniqueId(eventId?.value.orEmpty()),
@@ -68,7 +68,7 @@ internal fun aMessageEvent(
     threadInfo = threadInfo,
     origin = null,
     timelineItemDebugInfoProvider = debugInfoProvider,
-    messageShieldProvider = messageShieldProvider,
+    messageShield = messageShield, // AGENT-PLATFORM
     sendHandleProvider = sendHandleProvider,
     forwarder = null,
     forwarderProfile = null,

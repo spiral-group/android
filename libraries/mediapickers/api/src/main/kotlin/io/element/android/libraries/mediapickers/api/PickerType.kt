@@ -16,7 +16,8 @@ import androidx.compose.runtime.Immutable
 import io.element.android.libraries.core.mimetype.MimeTypes
 
 // As per MSC4274, the recommended item cap is 60.
-private const val MAX_GALLERY_ITEMS = 60
+// AGENT-PLATFORM: Spiral sends at most ten as one album, as iOS (W10 § 6.2, MediaPickerScreenCoordinator.swift:29)
+private const val MAX_GALLERY_ITEMS = 10
 
 @Immutable
 sealed interface PickerType<Input, Output> {

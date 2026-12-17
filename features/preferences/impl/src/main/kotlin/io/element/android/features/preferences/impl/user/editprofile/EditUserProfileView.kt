@@ -41,6 +41,7 @@ import io.element.android.libraries.designsystem.components.dialogs.SaveChangesD
 import io.element.android.libraries.designsystem.modifiers.clearFocusOnTap
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
@@ -124,7 +125,7 @@ fun EditUserProfileView(
             Text(
                 modifier = Modifier.fillMaxWidth(),
                 text = state.userId.value,
-                style = ElementTheme.typography.fontBodyLgRegular,
+                style = ElementTheme.typography.fontBodyLgRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(32.dp))

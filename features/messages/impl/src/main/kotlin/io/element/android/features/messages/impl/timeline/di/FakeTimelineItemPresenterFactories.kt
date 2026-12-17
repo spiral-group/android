@@ -8,6 +8,10 @@
 
 package io.element.android.features.messages.impl.timeline.di
 
+import io.element.android.features.messages.impl.spiral.drafts.SpiralDraftCardState
+import io.element.android.features.messages.impl.spiral.posts.SpiralPostCardState
+import io.element.android.features.messages.impl.timeline.model.event.SpiralDraftContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
 import io.element.android.features.messages.impl.timeline.model.event.ensureActiveLiveLocation
@@ -29,6 +33,27 @@ fun aFakeTimelineItemPresenterFactories() = TimelineItemPresenterFactories(
         Pair(
             TimelineItemVoiceContent::class,
             TimelineItemPresenterFactory<TimelineItemVoiceContent, VoiceMessageState> { Presenter { aVoiceMessageState() } },
+        ),
+        // AGENT-PLATFORM: a post's card as before any action is read
+        Pair(
+            SpiralPostContent::class,
+            TimelineItemPresenterFactory<SpiralPostContent, SpiralPostCardState> { Presenter { SpiralPostCardState.NotRead } },
+        ),
+        // AGENT-PLATFORM: a draft's card that can go (I6 § 2.5)
+        Pair(
+            SpiralDraftContent::class,
+            TimelineItemPresenterFactory<SpiralDraftContent, SpiralDraftCardState> {
+                Presenter {
+                    SpiralDraftCardState(
+                        verdict = SpiralDraftCardState.Verdict.Sendable,
+                        livePost = SpiralDraftCardState.LivePost.None,
+                        isPublishing = false,
+                        isRechecking = false,
+                        preview = null,
+                        eventSink = {},
+                    )
+                }
+            },
         ),
     )
 )

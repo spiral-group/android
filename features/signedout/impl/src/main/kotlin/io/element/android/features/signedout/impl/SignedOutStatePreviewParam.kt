@@ -23,7 +23,9 @@ open class SignedOutStatePreviewParam : PreviewParameterProvider<SignedOutState>
 internal fun aSignedOutState(
     signedOutSession: MatrixUser = aMatrixUser(id = "@alice:server.org", displayName = "Alice"),
     eventSink: (SignedOutEvent) -> Unit = {},
+    isAccountDeletion: Boolean? = false, // AGENT-PLATFORM: A16-5
 ) = SignedOutState(
     signedOutMatrixUser = signedOutSession,
     eventSink = eventSink,
+    isAccountDeletion = isAccountDeletion,
 )

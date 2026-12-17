@@ -27,16 +27,21 @@ import io.element.android.features.userprofile.api.UserProfileEvent
 import io.element.android.features.userprofile.api.UserProfileState
 import io.element.android.features.userprofile.api.UserProfileState.ConfirmationDialog
 import io.element.android.features.userprofile.api.UserProfileVerificationState
+import io.element.android.features.userprofile.impl.spiral.blockOfferBeforeRead
+import io.element.android.libraries.agents.api.AssistantChatGuard
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.core.bool.orFalse
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.powerlevels.canCall
 import io.element.android.libraries.matrix.api.room.powerlevels.use
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -50,6 +55,8 @@ class UserProfilePresenter(
     private val client: MatrixClient,
     private val startDMAction: StartDMAction,
     private val sessionEnterpriseService: SessionEnterpriseService,
+    private val assistantChatGuard: AssistantChatGuard, // AGENT-PLATFORM: W10 § 7.4, the own agents aren't blocked
+    private val snackbarDispatcher: SnackbarDispatcher, // AGENT-PLATFORM: a refused Block says so
 ) : Presenter<UserProfileState> {
     @AssistedFactory
     interface Factory {
@@ -100,6 +107,8 @@ class UserProfilePresenter(
                 .launchIn(this)
         }
         val userProfile by produceState<MatrixUser?>(null) { value = client.getProfile(userId).getOrNull() }
+        // AGENT-PLATFORM: W10 § 7.4, an agent's Block waits for whose it is
+        val offersBlock by produceState(initialValue = blockOfferBeforeRead(userId)) { value = assistantChatGuard.allowsBlock(userId) }
 
         fun handleEvent(event: UserProfileEvent) {
             when (event) {
@@ -108,7 +117,7 @@ class UserProfilePresenter(
                         confirmationDialog = ConfirmationDialog.Block
                     } else {
                         confirmationDialog = null
-                        coroutineScope.blockUser(isBlocked)
+                        coroutineScope.blockUser(isBlocked, offersBlock != false) // AGENT-PLATFORM
                     }
                 }
                 is UserProfileEvent.UnblockUser -> {
@@ -154,14 +163,23 @@ class UserProfilePresenter(
             dmRoomId = dmRoomId,
             canCall = canCall,
             snackbarMessage = null,
+            offersBlock = offersBlock, // AGENT-PLATFORM
             eventSink = ::handleEvent,
         )
     }
 
     private fun CoroutineScope.blockUser(
         isBlockedState: MutableState<AsyncData<Boolean>>,
+        isOffered: Boolean, // AGENT-PLATFORM
     ) = launch {
         isBlockedState.value = AsyncData.Loading(false)
+        // AGENT-PLATFORM: the guard has the last word, as before a Leave
+        if (!isOffered || !assistantChatGuard.allowsBlock(userId)) {
+            isBlockedState.value = AsyncData.Success(false)
+            // Whose the agent is couldn't be told in time, or it is the person's own: nothing was blocked
+            snackbarDispatcher.post(SnackbarMessage(SpiralStrings.screen_feed_author_block_failed))
+            return@launch
+        }
         client.ignoreUser(userId)
             .onFailure {
                 isBlockedState.value = AsyncData.Failure(it, false)

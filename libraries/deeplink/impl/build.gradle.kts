@@ -29,6 +29,7 @@ dependencies {
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.uiStrings)
     implementation(projects.services.toolbox.api)
+    implementation(projects.libraries.spiralpush.api) // AGENT-PLATFORM: SpiralTarget (A13 § 8)
 
     testCommonDependencies(libs)
     testImplementation(projects.libraries.matrix.test)

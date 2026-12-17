@@ -14,11 +14,11 @@ import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.previews.ColorListPreview
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.SemanticColors
-import io.element.android.compound.tokens.generated.internal.DarkColorTokens
-import io.element.android.compound.tokens.generated.internal.LightColorTokens
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import kotlinx.collections.immutable.persistentMapOf
+import io.element.android.compound.tokens.spiral.generated.SpiralDarkColorTokens as DarkColorTokens // AGENT-PLATFORM: Spiral's palette
+import io.element.android.compound.tokens.spiral.generated.SpiralLightColorTokens as LightColorTokens // AGENT-PLATFORM: Spiral's palette
 
 /**
  * Room list.

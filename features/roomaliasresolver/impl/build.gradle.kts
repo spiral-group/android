@@ -32,6 +32,7 @@ dependencies {
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)

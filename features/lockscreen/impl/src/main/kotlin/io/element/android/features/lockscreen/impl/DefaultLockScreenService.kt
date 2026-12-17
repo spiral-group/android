@@ -18,6 +18,7 @@ import io.element.android.features.lockscreen.impl.biometric.DefaultBiometricUnl
 import io.element.android.features.lockscreen.impl.pin.DefaultPinCodeManagerCallback
 import io.element.android.features.lockscreen.impl.pin.PinCodeManager
 import io.element.android.features.lockscreen.impl.storage.LockScreenStore
+import io.element.android.libraries.core.spiral.SpiralPickerTrip
 import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.sessionstorage.api.observer.SessionListener
 import io.element.android.libraries.sessionstorage.api.observer.SessionObserver
@@ -96,8 +97,10 @@ class DefaultLockScreenService(
             appForegroundStateService.isInForeground.collect { isInForeground ->
                 if (isInForeground) {
                     lockJob?.cancel()
+                    SpiralPickerTrip.end() // AGENT-PLATFORM: one picker trip exempts one trip away, never more (N9)
                 } else {
-                    lockJob = lockIfNeeded(gracePeriod = lockScreenConfig.gracePeriod)
+                    // AGENT-PLATFORM: a trip to a picker the app launched is not a leave (N9, «Не блокувати для своїх пікерів»)
+                    lockJob = lockIfNeeded(gracePeriod = SpiralPickerTrip.gracePeriod(lockScreenConfig.gracePeriod))
                 }
             }
         }

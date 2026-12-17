@@ -16,6 +16,8 @@ import com.bumble.appyx.core.plugin.Plugin
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.preferences.impl.spiral.appearance.SpiralAppearanceMediaView // AGENT-PLATFORM
+import io.element.android.features.preferences.impl.spiral.appearance.SpiralThemePresenter // AGENT-PLATFORM
 import io.element.android.libraries.di.SessionScope
 
 @ContributesNode(SessionScope::class)
@@ -24,12 +26,14 @@ class MediaSettingsNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val presenter: MediaSettingsPresenter,
+    private val themePresenter: SpiralThemePresenter, // AGENT-PLATFORM: Appearance & media as one page (W10 § 8.6)
 ) : Node(buildContext, plugins = plugins) {
     @Composable
     override fun View(modifier: Modifier) {
         val state = presenter.present()
-        MediaSettingsView(
-            state = state,
+        SpiralAppearanceMediaView( // AGENT-PLATFORM
+            theme = themePresenter.present(),
+            media = state,
             modifier = modifier,
             onBackClick = ::navigateUp,
         )

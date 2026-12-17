@@ -15,9 +15,8 @@ import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.notification.CallIntent
-import io.element.android.libraries.matrix.api.permalink.PermalinkBuilder
+import io.element.android.libraries.spirallinks.SpiralLinks // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
-import timber.log.Timber
 
 class UserProfileNodeHelper(
     private val userId: UserId,
@@ -29,20 +28,19 @@ class UserProfileNodeHelper(
         fun startVerifyUserFlow(userId: UserId)
     }
 
+    // AGENT-PLATFORM: the person's Spiral link, never matrix.to, which stays the wire format of mentions (W2, § 8). Null for another
+    // server's person or an ID no link can carry: then the profile has no Share.
+    fun shareLink(spiralLinks: SpiralLinks): String? = spiralLinks.userRoute(userId.value)?.let(spiralLinks::webUrl)
+
     fun onShareUser(
         context: Context,
-        permalinkBuilder: PermalinkBuilder,
+        link: String, // AGENT-PLATFORM: shareLink's
     ) {
-        val permalinkResult = permalinkBuilder.permalinkForUser(userId)
-        permalinkResult.onSuccess { permalink ->
-            context.startSharePlainTextIntent(
-                activityResultLauncher = null,
-                chooserTitle = context.getString(CommonStrings.action_share),
-                text = permalink,
-                noActivityFoundMessage = context.getString(R.string.error_no_compatible_app_found)
-            )
-        }.onFailure {
-            Timber.e(it)
-        }
+        context.startSharePlainTextIntent(
+            activityResultLauncher = null,
+            chooserTitle = context.getString(CommonStrings.action_share),
+            text = link,
+            noActivityFoundMessage = context.getString(R.string.error_no_compatible_app_found)
+        )
     }
 }

@@ -13,12 +13,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import io.element.android.compound.tokens.spiral.generated.SpiralRadius // AGENT-PLATFORM
 
 @Composable
 fun AvatarType.User.avatarShape() = CircleShape
 
+// AGENT-PLATFORM: a group is a rounded square, a person is round
 @Composable
-fun AvatarType.Room.avatarShape() = CircleShape
+fun AvatarType.Room.avatarShape(avatarSize: Dp): Shape = if (isPerson) CircleShape else RoundedCornerShape(SpiralRadius.groupAvatar(avatarSize))
 
 @Composable
 fun AvatarType.Space.avatarShape(avatarSize: Dp) = RoundedCornerShape(avatarSize * 0.25f)
@@ -27,7 +29,7 @@ fun AvatarType.Space.avatarShape(avatarSize: Dp) = RoundedCornerShape(avatarSize
 fun AvatarType.avatarShape(avatarSize: Dp): Shape {
     return when (this) {
         is AvatarType.Space -> avatarShape(avatarSize)
-        is AvatarType.Room -> avatarShape()
+        is AvatarType.Room -> avatarShape(avatarSize) // AGENT-PLATFORM
         is AvatarType.User -> avatarShape()
     }
 }

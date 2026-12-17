@@ -32,6 +32,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
+import io.element.android.libraries.matrix.api.timeline.Timeline // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.api.local.LocalMedia
 import io.element.android.libraries.mediaviewer.api.local.LocalMediaFactory
 import io.element.android.libraries.mediaviewer.impl.datasource.MediaGalleryDataSource
@@ -50,6 +51,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import timber.log.Timber // AGENT-PLATFORM
 
 @AssistedInject
 class MediaGalleryPresenter(
@@ -77,6 +79,7 @@ class MediaGalleryPresenter(
         val roomInfo by room.roomInfoFlow.collectAsState()
 
         var mediaBottomSheetState by remember { mutableStateOf<MediaBottomSheetState>(MediaBottomSheetState.Hidden) }
+        var loadMoreFailure by remember { mutableStateOf<Timeline.PaginationDirection?>(null) } // AGENT-PLATFORM
 
         val groupedMediaItems by remember {
             mediaGalleryDataSource.groupedMediaItemsFlow()
@@ -111,9 +114,17 @@ class MediaGalleryPresenter(
                 }
                 is MediaGalleryEvent.LoadMore -> coroutineScope.launch {
                     if (mediaGalleryDataSource.isReady) {
+                        // AGENT-PLATFORM: a failed page is said, not taken for the end (W10 § 6.3)
+                        loadMoreFailure = null
                         mediaGalleryDataSource.loadMore(event.direction)
+                            .onFailure {
+                                Timber.w(it, "Failed to load more media")
+                                loadMoreFailure = event.direction
+                            }
                     }
                 }
+                // AGENT-PLATFORM: Retry after a first load that failed (W10 § 6.3)
+                MediaGalleryEvent.Retry -> mediaGalleryDataSource.restart(coroutineScope)
                 is MediaGalleryEvent.Delete -> coroutineScope.launch {
                     mediaGalleryDataSource.deleteItem(event.eventId)
                 }
@@ -182,6 +193,7 @@ class MediaGalleryPresenter(
             mediaBottomSheetState = mediaBottomSheetState,
             snackbarMessage = snackbarMessage,
             eventSink = ::handleEvent,
+            loadMoreFailure = loadMoreFailure, // AGENT-PLATFORM
         )
     }
 

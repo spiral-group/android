@@ -73,7 +73,8 @@ object AppBindingContainer {
     @Provides
     @SingleIn(AppScope::class)
     fun providesBuildType(): BuildType {
-        return BuildType.valueOf(BuildConfig.BUILD_TYPE.uppercase())
+        // AGENT-PLATFORM: A15's benchmark build is a release build to the app (BuildType has no other)
+        return if (BuildConfig.BUILD_TYPE == "benchmark") BuildType.RELEASE else BuildType.valueOf(BuildConfig.BUILD_TYPE.uppercase())
     }
 
     @Provides

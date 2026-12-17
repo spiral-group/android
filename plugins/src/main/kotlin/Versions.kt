@@ -54,8 +54,12 @@ object Versions {
      * AAB will have a ABI code of 0.
      * See comment above for the calculation method.
      */
-    const val VERSION_CODE = (2000 + versionYear) * 10_000 + versionMonth * 100 + versionReleaseNumber
-    val VERSION_NAME = "$versionYear.${versionMonth.toString().padStart(2, '0')}.$versionReleaseNumber"
+    // AGENT-PLATFORM: Spiral has its own version, see SpiralVersion. Upstream's numbers above only name the base.
+    val VERSION_CODE = SpiralVersion.CODE
+    val VERSION_NAME = SpiralVersion.NAME
+
+    @Suppress("unused")
+    val UPSTREAM_VERSION_NAME = "$versionYear.${versionMonth.toString().padStart(2, '0')}.$versionReleaseNumber"
 
     /**
      * Compile SDK version. Must be updated when a new Android version is released.
@@ -69,6 +73,12 @@ object Versions {
      */
     @Suppress("unused")
     private const val BUILD_TOOLS_VERSION = "37.0.0"
+
+    /**
+     * AGENT-PLATFORM: the NDK every module builds and strips native code with (BUILDING.md names it). Without it on :app, AGP's
+     * strip step finds no NDK and packages Spiral's own native library unstripped, its debug information and all.
+     */
+    const val NDK_VERSION = "29.0.14206865"
 
     /**
      * Target SDK version. Should be kept up to date with COMPILE_SDK.

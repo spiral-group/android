@@ -13,22 +13,24 @@ import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 
 class FakeActiveRoomsHolder : ActiveRoomsHolder {
-    private var room: JoinedRoom? = null
+    private val rooms = mutableMapOf<String, JoinedRoom>() // AGENT-PLATFORM: by flow, as the app's holder
 
-    override fun addRoom(room: JoinedRoom) {
-        this.room = room
+    override fun addRoom(holderId: String, room: JoinedRoom) {
+        rooms[holderId] = room
     }
 
     override fun getActiveRoom(sessionId: SessionId): JoinedRoom? {
-        return room
+        return rooms.values.lastOrNull()
     }
 
     override fun getActiveRoomMatching(sessionId: SessionId, roomId: RoomId): JoinedRoom? {
         return null
     }
 
-    override fun removeRoom(sessionId: SessionId, roomId: RoomId) {
-        room = null
+    override fun getHeldRoom(holderId: String): JoinedRoom? = rooms[holderId] // AGENT-PLATFORM: the same
+
+    override fun removeRoom(holderId: String) { // AGENT-PLATFORM: the same
+        rooms.remove(holderId)
     }
 
     override fun clear(sessionId: SessionId) {

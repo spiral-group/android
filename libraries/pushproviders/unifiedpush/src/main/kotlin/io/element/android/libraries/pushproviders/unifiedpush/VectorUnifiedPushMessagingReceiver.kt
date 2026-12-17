@@ -68,7 +68,8 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
                 Timber.tag(loggerTag.value).w("Invalid data received from UnifiedPush")
                 pushHandler.handleInvalid(
                     providerInfo = "${UnifiedPushConfig.NAME} - $instance",
-                    data = String(message.content),
+                    // AGENT-PLATFORM: a size only, no value reaches the push history (A13 § 4.4, C6)
+                    data = "${message.content.size} bytes",
                 )
                 fetchPushForegroundServiceManager.stop()
             } else {
@@ -90,7 +91,8 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
      * You should send the endpoint to your application server and sync for missing notifications.
      */
     override fun onNewEndpoint(context: Context, endpoint: PushEndpoint, instance: String) {
-        Timber.tag(loggerTag.value).w("onNewEndpoint: $endpoint")
+        // AGENT-PLATFORM: the endpoint is the URL that pushes to this phone; WARN reaches release logs (security baseline N4/F11b)
+        Timber.tag(loggerTag.value).w("onNewEndpoint")
         coroutineScope.launch {
             val gateway = unifiedPushGatewayResolver.getGateway(endpoint.url)
                 .let { gatewayResult ->

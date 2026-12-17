@@ -174,6 +174,7 @@ fun RoomSelectView(
                 titleStr = when (state.mode) {
                     is RoomSelectMode.Forward -> stringResource(CommonStrings.common_forward_to)
                     RoomSelectMode.Share -> stringResource(CommonStrings.common_send_to)
+                    is RoomSelectMode.Spiral -> stringResource(state.mode.titleRes) // AGENT-PLATFORM
                 },
                 navigationIcon = {
                     BackButton(
@@ -183,7 +184,7 @@ fun RoomSelectView(
                 },
                 actions = {
                     TextButton(
-                        text = stringResource(CommonStrings.action_send),
+                        text = stringResource((state.mode as? RoomSelectMode.Spiral)?.confirmRes ?: CommonStrings.action_send), // AGENT-PLATFORM
                         enabled = state.selectedRooms.isNotEmpty(),
                         onClick = { onSubmit(state.selectedRooms.map { it.roomId }) }
                     )
@@ -378,6 +379,7 @@ private fun RoomSummaryView(
             Avatar(
                 avatarData = roomInfo.getAvatarData(size = AvatarSize.RoomSelectRoomListItem),
                 avatarType = AvatarType.Room(
+                    isDm = roomInfo.isDm, // AGENT-PLATFORM
                     heroes = roomInfo.heroes.map { user ->
                         user.getAvatarData(size = AvatarSize.RoomSelectRoomListItem)
                     }.toImmutableList(),

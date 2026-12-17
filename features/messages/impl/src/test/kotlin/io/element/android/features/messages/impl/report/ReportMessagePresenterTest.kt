@@ -9,6 +9,7 @@
 package io.element.android.features.messages.impl.report
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.matrix.api.core.EventId
@@ -18,7 +19,9 @@ import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.tests.testutils.WarmUpRule
+import io.element.android.tests.testutils.consumeItemsUntilPredicate // AGENT-PLATFORM
 import io.element.android.tests.testutils.lambda.lambdaRecorder
+import io.element.android.tests.testutils.lambda.value // AGENT-PLATFORM
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -126,13 +129,56 @@ class ReportMessagePresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: W10 § 7.4, the guard of the person's own assistant
+    @Test
+    fun `presenter - the own assistant's report offers no Block, and never sends its id to block`() = runTest {
+        val assistant = UserId("@assistant-ann:spiral.md")
+        val reportContentResult = lambdaRecorder<EventId, String, UserId?, Result<Unit>> { _, _, _ -> Result.success(Unit) }
+        var checks = 0
+        // The offer's read says yes, then the report's own check says no: the id still stays home
+        val guard = FakeAssistantChatGuard(blockResult = { checks++ == 0 })
+        createReportMessagePresenter(
+            inputs = ReportMessagePresenter.Inputs(AN_EVENT_ID, assistant),
+            joinedRoom = FakeJoinedRoom(reportContentResult = reportContentResult),
+            assistantChatGuard = guard,
+        ).test {
+            assertThat(awaitItem().offersBlockUser).isNull()
+            val offered = awaitItem()
+            assertThat(offered.offersBlockUser).isTrue()
+            offered.eventSink(ReportMessageEvent.ToggleBlockUser)
+            assertThat(awaitItem().blockUser).isTrue()
+            offered.eventSink(ReportMessageEvent.UpdateReason("spam"))
+            skipItems(1)
+            offered.eventSink(ReportMessageEvent.Report)
+            consumeItemsUntilPredicate { it.result.isSuccess() }
+            reportContentResult.assertions().isCalledOnce().with(value(AN_EVENT_ID), value("spam"), value(null))
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `presenter - a refused sender's Block tick can't be turned on`() = runTest {
+        val assistant = UserId("@assistant-ann:spiral.md")
+        createReportMessagePresenter(
+            inputs = ReportMessagePresenter.Inputs(AN_EVENT_ID, assistant),
+            assistantChatGuard = FakeAssistantChatGuard(blockResult = { false }),
+        ).test {
+            val refused = consumeItemsUntilPredicate { it.offersBlockUser == false }.last()
+            refused.eventSink(ReportMessageEvent.ToggleBlockUser)
+            expectNoEvents()
+            assertThat(refused.blockUser).isFalse()
+        }
+    }
+
     private fun createReportMessagePresenter(
         inputs: ReportMessagePresenter.Inputs = ReportMessagePresenter.Inputs(AN_EVENT_ID, A_USER_ID),
         joinedRoom: JoinedRoom = FakeJoinedRoom(),
         snackbarDispatcher: SnackbarDispatcher = SnackbarDispatcher(),
+        assistantChatGuard: FakeAssistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
     ) = ReportMessagePresenter(
         inputs = inputs,
         room = joinedRoom,
         snackbarDispatcher = snackbarDispatcher,
+        assistantChatGuard = assistantChatGuard, // AGENT-PLATFORM
     )
 }

@@ -49,6 +49,7 @@ import io.element.android.libraries.pushstore.api.UserPushStore
 import io.element.android.libraries.pushstore.api.UserPushStoreFactory
 import io.element.android.services.toolbox.api.strings.StringProvider
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -129,6 +130,11 @@ class NotificationSettingsPresenter(
         val availableDistributors = remember(distributors) {
             distributors.map { it.second }.toImmutableList()
         }
+        // AGENT-PLATFORM: only UnifiedPush serves several distributors (A13 § 10); the providers' names live in their own modules
+        val unifiedPushDistributors = remember(distributors) {
+            distributors.filter { it.first.supportMultipleDistributors }.map { it.second }.toImmutableSet()
+        }
+        var isUnifiedPush by remember { mutableStateOf(false) } // AGENT-PLATFORM
 
         var currentDistributor by remember { mutableStateOf<AsyncData<Distributor>>(AsyncData.Uninitialized) }
         var refreshPushProvider by remember { mutableIntStateOf(0) }
@@ -136,6 +142,7 @@ class NotificationSettingsPresenter(
         LaunchedEffect(refreshPushProvider) {
             val p = pushService.getCurrentPushProvider(matrixClient.sessionId)
             val distributor = p?.getCurrentDistributor(matrixClient.sessionId)
+            isUnifiedPush = p?.supportMultipleDistributors == true // AGENT-PLATFORM
             currentDistributor = if (distributor != null) {
                 AsyncData.Success(distributor)
             } else {
@@ -305,6 +312,8 @@ class NotificationSettingsPresenter(
             changeNotificationSettingAction = changeNotificationSettingAction.value,
             currentPushDistributor = currentDistributor,
             availablePushDistributors = availableDistributors,
+            isUnifiedPush = isUnifiedPush, // AGENT-PLATFORM
+            unifiedPushDistributors = unifiedPushDistributors, // AGENT-PLATFORM
             showChangePushProviderDialog = showChangePushProviderDialog,
             fullScreenIntentPermissionsState = key(refreshFullScreenIntentSettings) { fullScreenIntentPermissionsPresenter.present() },
             messageSound = NotificationSettingsState.SoundChannelUiState(

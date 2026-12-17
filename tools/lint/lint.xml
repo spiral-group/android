@@ -38,6 +38,8 @@
     <issue id="UnusedResources" severity="error">
         <!-- Ignore unused strings resource from localazy -->
         <ignore path="**/localazy.xml" />
+        <!-- AGENT-PLATFORM: Spiral's own strings are converted from iOS, before the screens that show them are written -->
+        <ignore path="**/libraries/spiral-strings/**" />
         <!-- Ignore unused resource in debug build type -->
         <ignore path="**/src/debug/**" />
         <!-- Ignore unused resources in designsystem since they're imported elsewhere through aliases and can't be properly detected -->

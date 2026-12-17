@@ -62,6 +62,7 @@ import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.components.dialogs.ConfirmationDialog
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.text.toDp
 import io.element.android.libraries.designsystem.theme.components.Button
 import io.element.android.libraries.designsystem.theme.components.ButtonSize
@@ -75,6 +76,7 @@ import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.designsystem.utils.scaffoldScrollableContentInsets
+import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 
@@ -338,7 +340,8 @@ private fun KnockRequestItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = ElementTheme.colors.textPrimary,
-                    style = ElementTheme.typography.fontBodyLgMedium,
+                    // AGENT-PLATFORM: without a name the ID stands in, left to right in RTL
+                    style = ElementTheme.typography.fontBodyLgMedium.let { if (MatrixPatterns.isUserId(knockRequest.getBestName())) it.forMatrixId() else it },
                 )
                 val formattedDate = knockRequest.formattedDate
                 if (!formattedDate.isNullOrEmpty()) {
@@ -357,7 +360,7 @@ private fun KnockRequestItem(
                     color = ElementTheme.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = ElementTheme.typography.fontBodyMdRegular,
+                    style = ElementTheme.typography.fontBodyMdRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                 )
             }
             // Reason

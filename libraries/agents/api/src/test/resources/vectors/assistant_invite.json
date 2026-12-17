@@ -1,0 +1,15 @@
+[
+ {"inviter":"@assistant-ann:spiral.md","direct":true,"ownership":"own:personal_assistant","state":"Own"},
+ {"inviter":"@assistant-ann:spiral.md","direct":true,"ownership":"own:sales","state":"None"},
+ {"inviter":"@assistant-ann:spiral.md","direct":false,"ownership":"own:personal_assistant","state":"None"},
+ {"inviter":"@agent-x-1:spiral.md","direct":true,"ownership":"own:sales","state":"None"},
+ {"inviter":"@ann:spiral.md","direct":true,"ownership":"unknown:reading","state":"None"},
+ {"inviter":null,"direct":true,"ownership":"unknown:reading","state":"None"},
+ {"inviter":"@assistant-bob:spiral.md","direct":true,"ownership":"someoneElses","rechecked":false,"ageMs":0,"state":"Unconfirmed(reading)"},
+ {"inviter":"@assistant-bob:spiral.md","direct":true,"ownership":"someoneElses","rechecked":true,"state":"None"},
+ {"inviter":"@assistant-ann:spiral.md","direct":true,"ownership":"unknown:reading","ageMs":29999,"state":"Unconfirmed(reading)"},
+ {"inviter":"@assistant-ann:spiral.md","direct":true,"ownership":"unknown:idle","ageMs":29999,"state":"Unconfirmed(idle)"},
+ {"inviter":"@assistant-ann:spiral.md","direct":true,"ownership":"unknown:reading","ageMs":30000,"state":"Undetermined"},
+ {"inviter":"@assistant-ann:spiral.md","direct":true,"ownership":"own:personal_assistant","ageMs":90000,"state":"Own"},
+ {"inviter":"@assistant-x:other.org","direct":true,"ownership":"unknown:idle","ageMs":30000,"state":"Undetermined"}
+]

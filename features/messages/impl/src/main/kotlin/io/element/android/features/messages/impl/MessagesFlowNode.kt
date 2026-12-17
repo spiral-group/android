@@ -36,6 +36,7 @@ import io.element.android.annotations.ContributesNode
 import io.element.android.features.call.api.CallData
 import io.element.android.features.call.api.ElementCallEntryPoint
 import io.element.android.features.forward.api.ForwardEntryPoint
+import io.element.android.features.ftue.api.SessionVerificationEntryPoint // AGENT-PLATFORM
 import io.element.android.features.knockrequests.api.list.KnockRequestsListEntryPoint
 import io.element.android.features.location.api.LocationService
 import io.element.android.features.location.api.RenderingMapsNotSupportedDialog
@@ -48,6 +49,13 @@ import io.element.android.features.messages.impl.attachments.preview.Attachments
 import io.element.android.features.messages.impl.pinned.DefaultPinnedEventsTimelineProvider
 import io.element.android.features.messages.impl.pinned.list.PinnedMessagesListNode
 import io.element.android.features.messages.impl.report.ReportMessageNode
+import io.element.android.features.messages.impl.spiral.drafts.SpiralCatalogueOpens // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.drafts.SpiralPostHosts // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.drafts.SpiralSessionVerificationAsks // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.MediaReplyRequest // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.MediaReplyRequests // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.albumItemViewerTarget // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.composerTimelineMode // AGENT-PLATFORM
 import io.element.android.features.messages.impl.threads.ThreadedMessagesNode
 import io.element.android.features.messages.impl.threads.list.ThreadsListNode
 import io.element.android.features.messages.impl.timeline.TimelineController
@@ -68,6 +76,11 @@ import io.element.android.features.messages.impl.timeline.model.event.blurHash
 import io.element.android.features.messages.impl.timeline.model.event.duration
 import io.element.android.features.poll.api.create.CreatePollEntryPoint
 import io.element.android.features.poll.api.create.CreatePollMode
+import io.element.android.features.roomtools.api.RoomToolsEntryPoint // AGENT-PLATFORM
+import io.element.android.features.roomtools.api.RoomToolsTarget // AGENT-PLATFORM
+import io.element.android.features.spiralcatalog.api.SpiralCatalogEntryPoint // AGENT-PLATFORM
+import io.element.android.features.spiralpost.api.SpiralPostViewers // AGENT-PLATFORM
+import io.element.android.features.spiralpost.api.SpiralThreadOpeners // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.system.DeviceHasVulkanSupport
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
@@ -85,6 +98,7 @@ import io.element.android.libraries.designsystem.components.async.AsyncIndicator
 import io.element.android.libraries.designsystem.components.async.AsyncIndicatorHost
 import io.element.android.libraries.designsystem.components.async.AsyncIndicatorState
 import io.element.android.libraries.di.RoomScope
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.htmlrenderer.api.LocalMentionDisplayNames
 import io.element.android.libraries.htmlrenderer.api.MentionDisplayNames
 import io.element.android.libraries.matrix.api.core.EventId
@@ -104,6 +118,7 @@ import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugIn
 import io.element.android.libraries.matrix.ui.messages.LocalRoomMemberProfilesCache
 import io.element.android.libraries.matrix.ui.messages.RoomMemberProfilesCache
 import io.element.android.libraries.matrix.ui.messages.RoomNamesCache
+import io.element.android.libraries.matrix.ui.messages.reply.LocalSpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.api.GalleryInfo
 import io.element.android.libraries.mediaviewer.api.GalleryItemData
 import io.element.android.libraries.mediaviewer.api.MediaInfo
@@ -114,6 +129,7 @@ import io.element.android.libraries.textcomposer.mentions.MentionSpanUpdater
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analyticsproviders.api.trackers.captureInteraction
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.CoroutineScope // AGENT-PLATFORM
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -128,6 +144,7 @@ class MessagesFlowNode(
     @Assisted plugins: List<Plugin>,
     private val roomListService: RoomListService,
     private val sessionId: SessionId,
+    private val spiralPostViewers: SpiralPostViewers, // AGENT-PLATFORM: a post open full screen (W9 § 4.8)
     private val shareLocationEntryPoint: ShareLocationEntryPoint,
     private val showLocationEntryPoint: ShowLocationEntryPoint,
     private val createPollEntryPoint: CreatePollEntryPoint,
@@ -139,14 +156,22 @@ class MessagesFlowNode(
     private val room: BaseRoom,
     private val roomMemberProfilesCache: RoomMemberProfilesCache,
     private val roomNamesCache: RoomNamesCache,
+    private val templateTitles: SpiralTemplateTitles, // AGENT-PLATFORM: a quoted catalogue post in the reader's language (I7 § 2.5)
     private val mentionSpanUpdater: MentionSpanUpdater,
     private val mentionSpanTheme: MentionSpanTheme,
     private val pinnedEventsTimelineProvider: DefaultPinnedEventsTimelineProvider,
     private val timelineController: TimelineController,
     private val knockRequestsListEntryPoint: KnockRequestsListEntryPoint,
+    private val roomToolsEntryPoint: RoomToolsEntryPoint, // AGENT-PLATFORM: the chat's tools (W6 § 3)
     private val dateFormatter: DateFormatter,
     private val coroutineDispatchers: CoroutineDispatchers,
     private val hasVulkanSupport: DeviceHasVulkanSupport,
+    private val mediaReplyRequests: MediaReplyRequests, // AGENT-PLATFORM: Reply from the media viewer (W10 § 6.1)
+    private val sessionVerificationEntryPoint: SessionVerificationEntryPoint, // AGENT-PLATFORM: «Review» on a refused move
+    private val sessionVerificationAsks: SpiralSessionVerificationAsks, // AGENT-PLATFORM: of an unverified session (spiral.28)
+    private val spiralCatalogEntryPoint: SpiralCatalogEntryPoint, // AGENT-PLATFORM: the catalogue of ready posts (I7 § 6)
+    private val spiralCatalogueOpens: SpiralCatalogueOpens, // AGENT-PLATFORM: «+» with one agent opens it (I7 § 1.1)
+    private val spiralPostHosts: SpiralPostHosts, // AGENT-PLATFORM: the catalogue's threads, sends and sheets are the room's (I7 § 6)
 ) : BaseFlowNode<MessagesFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<MessagesEntryPoint.Params>().first().initialTarget.toNavTarget(),
@@ -211,6 +236,10 @@ class MessagesFlowNode(
         @Parcelize
         data object KnockRequestsList : NavTarget
 
+        // AGENT-PLATFORM: the chat's tools, a stack of their own over the room (W6 § 12)
+        @Parcelize
+        data object RoomTools : NavTarget
+
         @Parcelize
         data class Thread(val threadRootId: ThreadId, val focusedEventId: EventId?) : NavTarget
 
@@ -219,9 +248,20 @@ class MessagesFlowNode(
 
         @Parcelize
         data class AvatarPreview(val name: String, val avatarUrl: String) : NavTarget
+
+        // AGENT-PLATFORM: Element's verification of this session, after «Review» on a post's move refused for it (SDK spiral.28)
+        @Parcelize
+        data object VerifyThisSession : NavTarget
+
+        // AGENT-PLATFORM: the catalogue of ready posts, a stack of its own over the room (I7 § 1.1 step 4)
+        @Parcelize
+        data class Catalogue(val templateId: String?) : NavTarget
     }
 
     private val callback: MessagesEntryPoint.Callback = callback()
+
+    // AGENT-PLATFORM: a room opened for a catalogue link gets the catalogue over it once, not again when its stack is restored (I7 § 5)
+    private val initialCatalogue = plugins.filterIsInstance<MessagesEntryPoint.Params>().first().initialTarget.catalogueToOpen(buildContext)
     private val asyncIndicatorState = AsyncIndicatorState()
 
     private var displayVulkanNotSupportedError by mutableStateOf(false)
@@ -236,6 +276,11 @@ class MessagesFlowNode(
         setupCacheUpdaters()
 
         pinnedEventsTimelineProvider.launchIn(lifecycleScope)
+        // AGENT-PLATFORM: «Review» on the room's line for a post's move refused because this session isn't verified
+        sessionVerificationAsks.openIn(backstack, lifecycleScope)
+        // AGENT-PLATFORM: the catalogue over the room, for «+» with one agent and for a catalogue link (I7 § 1.1)
+        initialCatalogue?.let(backstack::push)
+        spiralCatalogueOpens.openIn(backstack, lifecycleScope)
     }
 
     private fun setupCacheUpdaters() {
@@ -287,6 +332,7 @@ class MessagesFlowNode(
                             event = event,
                             canUseOverlay = canUseOverlay,
                             galleryItemIndex = galleryItemIndex,
+                            timelineMode = Timeline.Mode.Live, // AGENT-PLATFORM: a focus finds its event the same way
                         )
                     }
 
@@ -356,18 +402,18 @@ class MessagesFlowNode(
 
                     override fun navigateToPinnedMessagesList() {
                         backstack.push(NavTarget.PinnedMessagesList)
-                    }
+                    } // AGENT-PLATFORM: no threads button (decision 344)
 
                     override fun navigateToKnockRequestsList() {
                         backstack.push(NavTarget.KnockRequestsList)
                     }
 
-                    override fun navigateToThread(threadRootId: ThreadId, focusedEventId: EventId?) {
-                        backstack.push(NavTarget.Thread(threadRootId, focusedEventId))
+                    override fun navigateToRoomTools() { // AGENT-PLATFORM
+                        backstack.push(NavTarget.RoomTools)
                     }
 
-                    override fun navigateToThreadsList() {
-                        backstack.push(NavTarget.ThreadsList)
+                    override fun navigateToThread(threadRootId: ThreadId, focusedEventId: EventId?) {
+                        backstack.push(NavTarget.Thread(threadRootId, focusedEventId))
                     }
 
                     override fun navigateToDeveloperSettings() {
@@ -406,6 +452,15 @@ class MessagesFlowNode(
                     override fun forwardEvent(eventId: EventId) {
                         // Need to go to the parent because of the overlay
                         callback.forwardEvent(eventId)
+                    }
+
+                    // AGENT-PLATFORM: Reply where a composer stands behind the viewer; the viewer closes itself, once (W10 § 6.1)
+                    override val canReply: Boolean
+                        get() = navTarget.mode.composerTimelineMode() != null
+
+                    override fun reply(eventId: EventId) {
+                        val timelineMode = navTarget.mode.composerTimelineMode() ?: return
+                        mediaReplyRequests.ask(MediaReplyRequest(eventId, timelineMode))
                     }
                 }
                 mediaViewerEntryPoint.createNode(
@@ -520,6 +575,19 @@ class MessagesFlowNode(
                     ),
                 )
             }
+            // AGENT-PLATFORM: Element's own chooser, as the first run shows it (another device, the recovery key, a reset); done, the room
+            // again. As in the first run, Back leaves the app rather than the flow: the session is verified or signed out
+            NavTarget.VerifyThisSession -> {
+                sessionVerificationEntryPoint.createNode(
+                    parentNode = this,
+                    buildContext = buildContext,
+                    callback = object : SessionVerificationEntryPoint.Callback {
+                        override fun onDone() {
+                            backstack.pop()
+                        }
+                    },
+                )
+            }
             is NavTarget.EditPoll -> {
                 createPollEntryPoint.createNode(
                     parentNode = this,
@@ -549,6 +617,7 @@ class MessagesFlowNode(
                             event = event,
                             galleryItemIndex = galleryItemIndex,
                             canUseOverlay = canUseOverlay,
+                            timelineMode = Timeline.Mode.PinnedEvents, // AGENT-PLATFORM
                         )
                     }
 
@@ -581,6 +650,42 @@ class MessagesFlowNode(
             NavTarget.KnockRequestsList -> {
                 knockRequestsListEntryPoint.createNode(this, buildContext)
             }
+            // AGENT-PLATFORM: the flow closes first, then the room shows the profile (W6 § 3)
+            NavTarget.RoomTools -> roomToolsEntryPoint.createNode(
+                parentNode = this,
+                buildContext = buildContext,
+                target = RoomToolsTarget.Sheet,
+                callback = object : RoomToolsEntryPoint.Callback {
+                    override fun navigateToProfile(userId: UserId) {
+                        backstack.pop()
+                        callback.navigateToRoomMemberDetails(userId)
+                    }
+                },
+            )
+            // AGENT-PLATFORM: ✕ or Back on its root closes the catalogue, back on the room (I7 § 1.1 step 4)
+            is NavTarget.Catalogue -> spiralCatalogEntryPoint.createNode(
+                parentNode = this,
+                buildContext = buildContext,
+                params = SpiralCatalogEntryPoint.Params(navTarget.templateId),
+                callback = object : SpiralCatalogEntryPoint.Callback {
+                    override fun onClose() {
+                        backstack.pop()
+                    }
+
+                    override fun onStartThread(agent: UserId, openers: SpiralThreadOpeners) = spiralPostHosts.starts.fromCatalogue(agent, openers)
+
+                    override fun onPublished(postId: EventId) {
+                        spiralPostHosts.publishedFromCatalogue(postId)
+                        backstack.pop()
+                    }
+
+                    // Home's Agents tab takes the place of this room's whole flow, the catalogue with it
+                    override fun onShowAgents() = spiralPostHosts.showAgentsTab()
+
+                    @Composable
+                    override fun Overlays() = spiralPostHosts.CatalogueOverlays()
+                },
+            )
             is NavTarget.Thread -> {
                 val inputs = ThreadedMessagesNode.Inputs(
                     threadRootEventId = navTarget.threadRootId,
@@ -608,6 +713,7 @@ class MessagesFlowNode(
                             event = event,
                             canUseOverlay = canUseOverlay,
                             galleryItemIndex = galleryItemIndex,
+                            timelineMode = Timeline.Mode.Thread(navTarget.threadRootId), // AGENT-PLATFORM
                         )
                     }
 
@@ -821,9 +927,18 @@ class MessagesFlowNode(
         event: TimelineItem.Event,
         galleryItemIndex: Int,
         canUseOverlay: Boolean,
+        timelineMode: Timeline.Mode, // AGENT-PLATFORM: the timeline the album was tapped in, for the chat's pager
     ): Boolean {
         val navTarget = when (event.content) {
-            is TimelineItemGalleryContent -> {
+            // AGENT-PLATFORM: a sent album opens the chat's pager at the tapped picture (A16 plan § 3.5)
+            is TimelineItemGalleryContent -> albumItemViewerTarget(
+                event = event,
+                content = event.content,
+                itemIndex = galleryItemIndex,
+                timelineMode = timelineMode,
+                canUseOverlay = canUseOverlay,
+                dateFormatter = dateFormatter,
+            ) ?: run {
                 val galleryInfo = GalleryInfo(
                     caption = event.content.caption,
                     htmlCaption = event.content.htmlCaption,
@@ -936,6 +1051,7 @@ class MessagesFlowNode(
                 ),
                 waveform = (content as? TimelineItemVoiceContent)?.waveform,
                 duration = content.duration()?.toHumanReadableDuration(),
+                sentTimeMillis = event.sentTimeMillis, // AGENT-PLATFORM: the viewer's day (W10 § 6.1)
             ),
             mediaSource = mediaSource,
             thumbnailSource = thumbnailSource,
@@ -982,14 +1098,34 @@ class MessagesFlowNode(
             LocalMentionSpanUpdater provides mentionSpanUpdater,
             LocalMentionDisplayNames provides mentionDisplayNames,
             LocalRoomMemberProfilesCache provides roomMemberProfilesCache,
+            LocalSpiralTemplateTitles provides templateTitles, // AGENT-PLATFORM
         ) {
             Box(modifier = modifier) {
                 BackstackView()
                 OverlayView()
-                AsyncIndicatorHost(modifier = Modifier.statusBarsPadding(), state = asyncIndicatorState)
+                // AGENT-PLATFORM: nothing of the flow over a post open full screen, nor behind it for a screen reader (W9 § 4.8)
+                if (!spiralPostViewers.isOpen.collectAsState().value) {
+                    AsyncIndicatorHost(modifier = Modifier.statusBarsPadding(), state = asyncIndicatorState)
+                }
             }
         }
     }
+}
+
+/** AGENT-PLATFORM: the catalogue a room opened for a catalogue link pushes over itself: once, not when [buildContext] restores its stack (I7 § 5). */
+internal fun MessagesEntryPoint.InitialTarget.catalogueToOpen(buildContext: BuildContext): MessagesFlowNode.NavTarget.Catalogue? =
+    (this as? MessagesEntryPoint.InitialTarget.Catalogue)
+        ?.takeIf { buildContext.savedStateMap == null }
+        ?.let { MessagesFlowNode.NavTarget.Catalogue(it.templateId) }
+
+/** AGENT-PLATFORM: each «+» that opens the catalogue puts it over the room's flow, while [scope] lives (I7 § 1.1). */
+internal fun SpiralCatalogueOpens.openIn(backstack: BackStack<MessagesFlowNode.NavTarget>, scope: CoroutineScope) {
+    opens.onEach { backstack.push(MessagesFlowNode.NavTarget.Catalogue(templateId = null)) }.launchIn(scope)
+}
+
+/** AGENT-PLATFORM: each ask for this session's verification puts Element's chooser over the room's flow, while [scope] lives. */
+internal fun SpiralSessionVerificationAsks.openIn(backstack: BackStack<MessagesFlowNode.NavTarget>, scope: CoroutineScope) {
+    asks.onEach { backstack.push(MessagesFlowNode.NavTarget.VerifyThisSession) }.launchIn(scope)
 }
 
 private fun GalleryItem.Type.toMediaViewerType(): GalleryItemData.Type {

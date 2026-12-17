@@ -9,6 +9,7 @@
 package io.element.android.features.reportroom.impl
 
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.libraries.agents.api.AssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -31,6 +32,7 @@ interface ReportRoom {
 @ContributesBinding(SessionScope::class)
 class DefaultReportRoom(
     private val client: MatrixClient,
+    private val assistantChatGuard: AssistantChatGuard, // AGENT-PLATFORM
 ) : ReportRoom {
     override suspend operator fun invoke(
         roomId: RoomId,
@@ -49,6 +51,8 @@ class DefaultReportRoom(
                 }
         }
         if (shouldLeave) {
+            // AGENT-PLATFORM: the person's own assistant's chat is never left, a report or not (W10 § 7.4)
+            if (!assistantChatGuard.allowsLeave(roomId)) return Result.failure(ReportRoom.Exception.LeftRoomFailed)
             room
                 .leave()
                 .onFailure {

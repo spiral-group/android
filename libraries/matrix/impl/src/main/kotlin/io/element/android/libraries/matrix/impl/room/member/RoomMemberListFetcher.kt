@@ -50,9 +50,13 @@ internal class RoomMemberListFetcher(
      * Fetches the room members for the given room.
      * It will emit the cached members first, and then the updated members in batches of [pageSize] items, through [membersFlow].
      * @param source Where we should load the members from. Defaults to [Source.CACHE_AND_SERVER].
+     * @param afterCurrent AGENT-PLATFORM: wait for a fetch under way and fetch after it, rather than skip: for a change it may have missed.
      */
-    suspend fun fetchRoomMembers(source: Source = Source.CACHE_AND_SERVER) {
-        if (updatedRoomMemberMutex.isLocked) {
+    suspend fun fetchRoomMembers(
+        source: Source = Source.CACHE_AND_SERVER,
+        afterCurrent: Boolean = false, // AGENT-PLATFORM
+    ) {
+        if (!afterCurrent && updatedRoomMemberMutex.isLocked) { // AGENT-PLATFORM: !afterCurrent
             Timber.i("Room members are already being updated for room $roomId")
             return
         }

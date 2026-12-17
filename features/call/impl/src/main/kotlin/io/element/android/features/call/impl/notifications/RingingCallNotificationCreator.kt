@@ -17,9 +17,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.PendingIntentCompat
 import androidx.core.app.Person
 import dev.zacsweers.metro.Inject
-import io.element.android.appconfig.ElementCallConfig
 import io.element.android.features.call.impl.receivers.DeclineCallBroadcastReceiver
+import io.element.android.features.call.impl.spiral.RingSlot
+import io.element.android.features.call.impl.spiral.putInto
 import io.element.android.features.call.impl.ui.IncomingCallActivity
+import io.element.android.features.spiralcall.core.ringTitle
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.utils.CommonDrawables
@@ -31,7 +33,7 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrixmedia.api.ImageLoaderHolder
 import io.element.android.libraries.push.api.notifications.NotificationBitmapLoader
-import kotlin.time.Duration.Companion.seconds
+import io.element.android.libraries.spiralpush.api.SpiralChannels
 
 /**
  * Creates a notification for a ringing call.
@@ -62,6 +64,12 @@ class RingingCallNotificationCreator(
          * `FLAG_CANCEL_CURRENT` on one replace the other.
          */
         const val ANSWER_REQUEST_CODE = 3
+
+        /** AGENT-PLATFORM: the swipe's (K1-K3 § 6.3 row 9). */
+        const val DISMISS_REQUEST_CODE = 4
+
+        /** AGENT-PLATFORM: the notification's own timeout comes this long after the ring's end. */
+        const val RING_TIMEOUT_GRACE_MS = 5_000L
     }
 
     suspend fun createNotification(
@@ -77,6 +85,7 @@ class RingingCallNotificationCreator(
         expirationTimestamp: Long,
         textContent: String?,
         audioOnly: Boolean,
+        slot: RingSlot, // AGENT-PLATFORM: Spiral's ring (K1-K3 § 6.3-6.4)
     ): Notification? {
         val matrixClient = matrixClientProvider.getOrRestore(sessionId).getOrNull() ?: return null
         val imageLoader = imageLoaderHolder.get(matrixClient)
@@ -91,7 +100,8 @@ class RingingCallNotificationCreator(
         )
 
         val caller = Person.Builder()
-            .setName(senderDisplayName)
+            // AGENT-PLATFORM: the person for a DM, «Room — Person» for a group (W7 § 8.3)
+            .setName(ringTitle(isDm = slot.isDm, roomName = roomName, callerName = senderDisplayName))
             .setIcon(userIcon)
             .setImportant(true)
             .build()
@@ -121,6 +131,7 @@ class RingingCallNotificationCreator(
             Intent(context, IncomingCallActivity::class.java).apply {
                 putExtra(IncomingCallActivity.EXTRA_NOTIFICATION_DATA, notificationData)
                 putExtra(IncomingCallActivity.EXTRA_ANSWER_IMMEDIATELY, true)
+                slot.putInto(this) // AGENT-PLATFORM
             },
             PendingIntent.FLAG_CANCEL_CURRENT,
             false,
@@ -131,6 +142,8 @@ class RingingCallNotificationCreator(
             DECLINE_REQUEST_CODE,
             Intent(context, DeclineCallBroadcastReceiver::class.java).apply {
                 putExtra(DeclineCallBroadcastReceiver.EXTRA_NOTIFICATION_DATA, notificationData)
+                action = DeclineCallBroadcastReceiver.ACTION_DECLINE // AGENT-PLATFORM
+                slot.putInto(this) // AGENT-PLATFORM
             },
             PendingIntent.FLAG_CANCEL_CURRENT,
             false,
@@ -141,12 +154,26 @@ class RingingCallNotificationCreator(
             FULL_SCREEN_INTENT_REQUEST_CODE,
             Intent(context, IncomingCallActivity::class.java).apply {
                 putExtra(IncomingCallActivity.EXTRA_NOTIFICATION_DATA, notificationData)
+                slot.putInto(this) // AGENT-PLATFORM
             },
             PendingIntent.FLAG_CANCEL_CURRENT,
             false
         )
+        // AGENT-PLATFORM: a swipe is a decline before the ring's end and a timeout after it (K1-K3 § 6.3 row 9)
+        val dismissIntent = PendingIntentCompat.getBroadcast(
+            context,
+            DISMISS_REQUEST_CODE,
+            Intent(context, DeclineCallBroadcastReceiver::class.java).apply {
+                putExtra(DeclineCallBroadcastReceiver.EXTRA_NOTIFICATION_DATA, notificationData)
+                action = DeclineCallBroadcastReceiver.ACTION_DISMISS
+                slot.putInto(this)
+            },
+            PendingIntent.FLAG_CANCEL_CURRENT,
+            false,
+        )!!
 
-        return NotificationCompat.Builder(context, notificationChannelId)
+        // AGENT-PLATFORM: a ring during a call is quiet, on its own silent channel, with the full-screen intent Android needs (W7 § 8.4)
+        return NotificationCompat.Builder(context, if (slot.waiting) SpiralChannels.CALL_WAITING else notificationChannelId)
             .setSmallIcon(CommonDrawables.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -156,20 +183,23 @@ class RingingCallNotificationCreator(
                     .setIsVideo(!audioOnly)
             )
             .addPerson(caller)
-            .setAutoCancel(true)
+            // AGENT-PLATFORM: no auto-cancel: a tap on the body shows the ring's screen and the ring goes on, its sound with it
             .setWhen(timestamp)
             .setOngoing(true)
             .setShowWhen(false)
             // If textContent is null, the content text is set by the style (will be "Incoming call")
             .setContentText(textContent)
-            .setSound(Settings.System.DEFAULT_RINGTONE_URI, AudioManager.STREAM_RING)
-            .setTimeoutAfter(ElementCallConfig.RINGING_CALL_DURATION_SECONDS.seconds.inWholeMilliseconds)
-            .setContentIntent(answerIntent)
-            .setDeleteIntent(declineIntent)
+            .apply { if (!slot.waiting) setSound(Settings.System.DEFAULT_RINGTONE_URI, AudioManager.STREAM_RING) } // AGENT-PLATFORM
+            // AGENT-PLATFORM: the ring's own time from its event, plus a grace: a backstop for a process that died (K1-K3 § 6.3 row 1)
+            .setTimeoutAfter(slot.remainingMs + RING_TIMEOUT_GRACE_MS)
+            // AGENT-PLATFORM: a tap on the body shows the ring's screen, it doesn't answer (K1-K3 § 6.3 row 8)
+            .setContentIntent(fullScreenIntent)
+            .setDeleteIntent(dismissIntent) // AGENT-PLATFORM
             .setFullScreenIntent(fullScreenIntent, true)
             .build()
             .apply {
-                flags = flags.or(Notification.FLAG_INSISTENT)
+                // AGENT-PLATFORM: only a ring with no call live rings on
+                if (!slot.waiting) flags = flags.or(Notification.FLAG_INSISTENT)
             }
     }
 }

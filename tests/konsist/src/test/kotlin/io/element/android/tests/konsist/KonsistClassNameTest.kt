@@ -183,6 +183,7 @@ class KonsistClassNameTest {
                 "Preferences",
                 "Rust",
                 "SharedPreferences",
+                "Spiral", // AGENT-PLATFORM
             )
             .assertEmpty()
     }

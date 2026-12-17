@@ -13,6 +13,7 @@ import android.content.ActivityNotFoundException
 import android.os.Bundle
 import android.provider.Browser
 import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsClient // AGENT-PLATFORM
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.browser.customtabs.CustomTabsSession
 import androidx.core.net.toUri
@@ -29,6 +30,22 @@ fun Activity.openUrlInChromeCustomTab(
     darkTheme: Boolean,
     url: String
 ) {
+    // AGENT-PLATFORM: a link from someone else's text never reaches the app's own entry points (W3 § 13a); the URL judged is the
+    // one opened
+    val link = contentLink(this, url) ?: return
+    // AGENT-PLATFORM: an own link with a screen goes to the app; any other page of our host keeps this tab, opened in a browser named by
+    // its package: a verified App Link would otherwise bring it straight back. MAS's /auth/ pages and the legal ones come through here
+    // and keep their colours and language (W2, § 9.2).
+    val target = ownLinkTarget(link, buildSpiralLinks)
+    if (target == OwnLinkTarget.Self) {
+        openOwnLink(this, link)
+        return
+    }
+    val ownBrowser = if (target == OwnLinkTarget.Browser) {
+        CustomTabsClient.getPackageName(this, null) ?: return openOwnPage(this, link)
+    } else {
+        null
+    }
     try {
         CustomTabsIntent.Builder()
             .setDefaultColorSchemeParams(
@@ -58,9 +75,11 @@ fun Activity.openUrlInChromeCustomTab(
                 intent.putExtra(Browser.EXTRA_HEADERS, Bundle().apply {
                     putString("Accept-Language", Locale.getDefault().toLanguageTag())
                 })
+                ownBrowser?.let { intent.setPackage(it) } // AGENT-PLATFORM
             }
-            .launchUrl(this, url.toUri())
+            .launchUrl(this, link.toUri()) // AGENT-PLATFORM: the URL judged
     } catch (_: ActivityNotFoundException) {
-        openUrlInExternalApp(url)
+        // AGENT-PLATFORM: never back through the guard of openUrlInExternalApp for our own page
+        if (ownBrowser != null) openOwnPage(this, link) else openUrlInExternalApp(link)
     }
 }

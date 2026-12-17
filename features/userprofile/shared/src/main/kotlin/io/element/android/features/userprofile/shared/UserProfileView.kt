@@ -49,7 +49,7 @@ import io.element.android.libraries.ui.strings.CommonStrings
 @Composable
 fun UserProfileView(
     state: UserProfileState,
-    onShareUser: () -> Unit,
+    onShareUser: (() -> Unit)?, // AGENT-PLATFORM: null hides Share
     onOpenDm: (RoomId) -> Unit,
     onStartCall: (RoomId, CallIntent) -> Unit,
     goBack: () -> Unit,

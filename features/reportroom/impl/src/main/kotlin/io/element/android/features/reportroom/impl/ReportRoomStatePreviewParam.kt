@@ -29,11 +29,13 @@ open class ReportRoomStatePreviewParam : PreviewParameterProvider<ReportRoomStat
 fun aReportRoomState(
     reason: String = "",
     leaveRoom: Boolean = false,
+    canLeaveRoom: Boolean = true, // AGENT-PLATFORM
     reportAction: AsyncAction<Unit> = AsyncAction.Uninitialized,
     eventSink: (ReportRoomEvent) -> Unit = {}
 ) = ReportRoomState(
     reason = reason,
     leaveRoom = leaveRoom,
+    canLeaveRoom = canLeaveRoom, // AGENT-PLATFORM
     reportAction = reportAction,
     eventSink = eventSink,
 )

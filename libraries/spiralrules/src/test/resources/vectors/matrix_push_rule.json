@@ -1,0 +1,19 @@
+[
+ {"facts":{},"show":true,"generic":false,"note":"a message of a signed-in account, nothing on screen"},
+ {"facts":{"pin":true},"show":true,"generic":true,"note":"app PIN: upstream's count, no words of the content (AD37)"},
+ {"facts":{"event":"ring","pin":true},"show":true,"generic":false,"note":"a ring keeps its caller: its notice is its own"},
+ {"facts":{"signedIn":false},"drop":"SignedOut"},
+ {"facts":{"signedIn":false,"event":"ring"},"drop":"SignedOut"},
+ {"facts":{"signedIn":false,"event":"unreadable"},"drop":"SignedOut"},
+ {"facts":{"signingOut":true},"drop":"SigningOut"},
+ {"facts":{"signingOut":true,"event":"ring"},"drop":"SigningOut"},
+ {"facts":{"event":"unreadable"},"drop":"Unreadable","note":"undecryptable, not found, failed for good: no fallback line"},
+ {"facts":{"event":"unreadable","pin":true},"drop":"Unreadable"},
+ {"facts":{"event":"unreadable","allowed":false},"drop":"Unreadable"},
+ {"facts":{"event":"notShown"},"drop":"NotShown","note":"a reaction, a move naming someone else, an unknown msgtype"},
+ {"facts":{"allowed":false},"drop":"NotAllowed"},
+ {"facts":{"allowed":false,"event":"ring"},"show":true,"generic":false,"note":"a ring in flight still rings (W1 § 3.3)"},
+ {"facts":{"onScreen":true},"drop":"OnScreen"},
+ {"facts":{"onScreen":true,"pin":true},"drop":"OnScreen"},
+ {"facts":{"onScreen":true,"event":"ring"},"show":true,"generic":false}
+]

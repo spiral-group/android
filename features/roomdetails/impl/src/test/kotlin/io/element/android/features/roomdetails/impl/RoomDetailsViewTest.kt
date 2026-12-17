@@ -11,6 +11,8 @@
 package io.element.android.features.roomdetails.impl
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +21,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.google.common.truth.Truth.assertThat
 import io.element.android.features.roomdetails.impl.members.aRoomMember
 import io.element.android.features.userprofile.shared.aUserProfileState
 import io.element.android.libraries.matrix.api.core.UserId
@@ -35,10 +40,12 @@ import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.clickOn
 import io.element.android.tests.testutils.ensureCalledOnce
 import io.element.android.tests.testutils.ensureCalledOnceWithParam
+import io.element.android.tests.testutils.paragraphDirectionsOf
 import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 class RoomDetailsViewTest : RobolectricTest() {
     @Test
@@ -359,6 +366,19 @@ class RoomDetailsViewTest : RobolectricTest() {
             onAllNodesWithText(activity!!.getString(R.string.screen_room_details_invite_title)).onLast().performClick()
         }
     }
+
+    /** AGENT-PLATFORM: A DM whose name falls back to the other member's ID: the header reads it left to right on an RTL screen. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a DM named by the other member's ID is headed left to right on a right-to-left screen`() = runAndroidComposeUiTest {
+        val member = aDmRoomMember(userId = UserId("@daniel:domain.com"), displayName = null)
+        setRoomDetailView(
+            state = aRoomDetailsState(roomName = "@daniel:domain.com", roomType = RoomDetailsType.Dm(member), eventSink = EventsRecorder(expectEvents = false)),
+            layoutDirection = LayoutDirection.Rtl,
+        )
+        // The header's name and the ID line under it
+        assertThat(paragraphDirectionsOf("@daniel:domain.com")).containsExactly(ResolvedTextDirection.Ltr, ResolvedTextDirection.Ltr)
+    }
 }
 
 private fun AndroidComposeUiTest<ComponentActivity>.setRoomDetailView(
@@ -381,27 +401,31 @@ private fun AndroidComposeUiTest<ComponentActivity>.setRoomDetailView(
     onSecurityAndPrivacyClick: () -> Unit = EnsureNeverCalled(),
     onProfileClick: (UserId) -> Unit = EnsureNeverCalledWithParam(),
     onReportRoomClick: () -> Unit = EnsureNeverCalled(),
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr, // AGENT-PLATFORM: the RTL direction test
 ) {
     setContent {
-        RoomDetailsView(
-            state = state,
-            goBack = goBack,
-            onActionClick = onActionClick,
-            onShareRoom = onShareRoom,
-            openRoomMemberList = openRoomMemberList,
-            openRoomNotificationSettings = openRoomNotificationSettings,
-            invitePeople = invitePeople,
-            openAvatarPreview = openAvatarPreview,
-            openPollHistory = openPollHistory,
-            openMediaGallery = openMediaGallery,
-            openAdminSettings = openAdminSettings,
-            onJoinCallClick = onJoinCallClick,
-            onPinnedMessagesClick = onPinnedMessagesClick,
-            onKnockRequestsClick = onKnockRequestsClick,
-            onSecurityAndPrivacyClick = onSecurityAndPrivacyClick,
-            onProfileClick = onProfileClick,
-            onReportRoomClick = onReportRoomClick,
-            leaveRoomView = {},
-        )
+        // AGENT-PLATFORM: the RTL direction test
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            RoomDetailsView(
+                state = state,
+                goBack = goBack,
+                onActionClick = onActionClick,
+                onShareRoom = onShareRoom,
+                openRoomMemberList = openRoomMemberList,
+                openRoomNotificationSettings = openRoomNotificationSettings,
+                invitePeople = invitePeople,
+                openAvatarPreview = openAvatarPreview,
+                openPollHistory = openPollHistory,
+                openMediaGallery = openMediaGallery,
+                openAdminSettings = openAdminSettings,
+                onJoinCallClick = onJoinCallClick,
+                onPinnedMessagesClick = onPinnedMessagesClick,
+                onKnockRequestsClick = onKnockRequestsClick,
+                onSecurityAndPrivacyClick = onSecurityAndPrivacyClick,
+                onProfileClick = onProfileClick,
+                onReportRoomClick = onReportRoomClick,
+                leaveRoomView = {},
+            )
+        }
     }
 }

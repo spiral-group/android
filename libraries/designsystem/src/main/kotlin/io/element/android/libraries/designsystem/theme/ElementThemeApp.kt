@@ -16,12 +16,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext // AGENT-PLATFORM
+import androidx.compose.ui.platform.LocalUriHandler // AGENT-PLATFORM
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.Theme
 import io.element.android.compound.theme.mapToTheme
 import io.element.android.compound.tokens.generated.SemanticColors
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.core.meta.BuildType
+import io.element.android.libraries.designsystem.utils.SafeUriHandler // AGENT-PLATFORM
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
@@ -78,6 +81,9 @@ fun ElementThemeApp(
     }
     CompositionLocalProvider(
         LocalBuildMeta provides buildMeta,
+        // AGENT-PLATFORM: every activity opens links through the checked handler: someone else's link never reaches the app's own
+        // entry points (W3 § 13a)
+        LocalUriHandler provides SafeUriHandler(LocalContext.current),
     ) {
         ElementTheme(
             theme = theme,

@@ -1,0 +1,11 @@
+[
+ {"entry":{"kind":"like","actors":[{"mxid":"@taras:spiral.md","name":"Taras"}],"total":3,"sensitive":false},"body":"Taras and 2 others liked your post","sub":null},
+ {"entry":{"kind":"like","actors":[{"mxid":"@taras:spiral.md","name":"Taras"}],"total":2,"sensitive":false},"body":"Taras and 1 other liked your post","sub":null},
+ {"entry":{"kind":"like","actors":[{"mxid":"@taras:spiral.md","name":null}],"total":1,"sensitive":false},"body":"taras liked your post","sub":null},
+ {"entry":{"kind":"comment","actors":[{"mxid":"@o:spiral.md","name":"Olena"}],"total":1,"preview":"so true","sensitive":false},"body":"Olena: so true","sub":"Comment on your post"},
+ {"entry":{"kind":"reply","actors":[{"mxid":"@o:spiral.md","name":"Olena","name_withheld":true}],"total":1,"preview":"agreed","sensitive":false},"body":"Spiral member: agreed","sub":"Reply to your comment"},
+ {"entry":{"kind":"comment","actors":[{"mxid":"@o:spiral.md","name":"Olena"}],"total":1,"preview":"","sensitive":false},"body":null},
+ {"entry":{"kind":"comment","actors":[{"mxid":"@o:spiral.md","name":"Olena"}],"total":1,"preview":"x","sensitive":true},"body":null},
+ {"entry":{"kind":"like","actors":[],"total":1,"sensitive":false},"body":null},
+ {"entry":{"kind":"share","actors":[{"mxid":"@o:spiral.md","name":"Olena"}],"total":1,"sensitive":false},"body":null}
+]

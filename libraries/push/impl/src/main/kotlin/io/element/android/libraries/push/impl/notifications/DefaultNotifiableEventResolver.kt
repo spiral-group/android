@@ -21,6 +21,8 @@ import io.element.android.libraries.core.extensions.flatMap
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.core.log.logger.LoggerTag
 import io.element.android.libraries.di.annotations.ApplicationContext
+import io.element.android.libraries.eventformatter.api.SpiralPlainText
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -38,6 +40,10 @@ import io.element.android.libraries.matrix.api.notification.NotificationData
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.room.join.JoinRule
+import io.element.android.libraries.matrix.api.spiral.posts.SPIRAL_ACTION_EVENT_TYPE
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppActionNotification
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppPosts
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralNotifyKind
 import io.element.android.libraries.matrix.api.timeline.item.event.AudioMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.EmoteMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.EventType
@@ -47,6 +53,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageT
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
@@ -57,7 +64,10 @@ import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.notifications.model.InviteNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.ResolvedPushEvent
+import io.element.android.libraries.push.impl.notifications.model.SimpleNotifiableEvent
 import io.element.android.libraries.sessionstorage.api.SessionStore
+import io.element.android.libraries.spiral.strings.SpiralLanguage
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.toolbox.api.strings.StringProvider
 import timber.log.Timber
@@ -97,12 +107,16 @@ class DefaultNotifiableEventResolver(
     private val fallbackNotificationFactory: FallbackNotificationFactory,
     private val featureFlagService: FeatureFlagService,
     private val sessionStore: SessionStore,
+    private val spiralAppPosts: SpiralAppPosts, // AGENT-PLATFORM: «your move» through the SDK's fold (W9 § 4.9)
+    private val templateTitles: SpiralTemplateTitles, // AGENT-PLATFORM: a catalogue post in the reader's language (I7 § 2.5)
 ) : NotifiableEventResolver {
     override suspend fun resolveEvents(
         sessionId: SessionId,
         notificationEventRequests: List<PushRequest>
     ): ResolvePushEventsResult {
         Timber.d("Queueing notifications: $notificationEventRequests")
+        // AGENT-PLATFORM: a push may wake the process before any screen: the catalogue's titles are read before a line is made (I7 § 2.5)
+        templateTitles.ready()
         val client = matrixClientProvider.getOrRestore(sessionId).getOrElse {
             return Result.failure(it)
         }
@@ -150,6 +164,7 @@ class DefaultNotifiableEventResolver(
         is NotificationContent.MessageLike.CallInvite -> senderId
         is NotificationContent.MessageLike.RtcNotification -> senderId
         is NotificationContent.Invite -> senderId
+        is NotificationContent.MessageLike.SpiralAction -> senderId // AGENT-PLATFORM
         else -> null
     }
 
@@ -186,6 +201,7 @@ class DefaultNotifiableEventResolver(
                     content = content,
                     senderDisambiguatedDisplayName = senderDisambiguatedDisplayName,
                     hasImageUri = imageUriString != null,
+                    sessionId = userId, // AGENT-PLATFORM
                 )
                 val notifiableMessageEvent = buildNotifiableMessageEvent(
                     sessionId = userId,
@@ -208,6 +224,7 @@ class DefaultNotifiableEventResolver(
                 ResolvedPushEvent.Event(notifiableMessageEvent)
             }
             is NotificationContent.Invite -> {
+                if (isSpace) throw NotificationResolverException.EventFilteredOut // AGENT-PLATFORM: spaces are hidden (AD19)
                 val senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId)
                 val inviteNotifiableEvent = InviteNotifiableEvent(
                     sessionId = userId,
@@ -240,21 +257,9 @@ class DefaultNotifiableEventResolver(
                 throw NotificationResolverException.EventFilteredOut
             }
             is NotificationContent.MessageLike.CallInvite -> {
-                val notifiableMessageEvent = buildNotifiableMessageEvent(
-                    sessionId = userId,
-                    senderId = content.senderId,
-                    roomId = roomId,
-                    eventId = eventId,
-                    noisy = isNoisy,
-                    timestamp = this.timestamp,
-                    senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId),
-                    body = stringProvider.getString(CommonStrings.common_unsupported_call),
-                    roomName = roomDisplayName,
-                    roomIsDm = isDm,
-                    roomAvatarPath = roomAvatarUrl,
-                    senderAvatarPath = senderAvatarUrl,
-                )
-                ResolvedPushEvent.Event(notifiableMessageEvent)
+                // AGENT-PLATFORM: the old call invite says nothing anyone can act on: dropped, as on iPhone (W1 § 3)
+                Timber.tag(loggerTag.value).d("Ignoring notification for a legacy call invite")
+                throw NotificationResolverException.EventFilteredOut
             }
             is NotificationContent.MessageLike.RtcNotification -> {
                 val notifiableEvent = callNotificationEventResolver.resolveEvent(userId, this).getOrThrow()
@@ -345,6 +350,38 @@ class DefaultNotifiableEventResolver(
                     throw NotificationResolverException.EventFilteredOut
                 }
             }
+            // AGENT-PLATFORM: «your move» and its kin, one notification per post (A13 § 9.3)
+            is NotificationContent.MessageLike.SpiralAction -> {
+                // Only an action every reader takes as an action of the post it names, mentioning this account, pushes (W9 § 4.9). One the
+                // fold can't read is dropped, as iOS's NSE discards one its reader gives nothing for (NotificationHandler: unsupportedShouldDiscard)
+                val action = spiralAppPosts.actionNotification(content.rawEvent, userId, stringsLanguage())
+                    .onFailure { Timber.tag(loggerTag.value).w(it, "Couldn't read a post's action") }
+                    .getOrNull()
+                    ?: throw NotificationResolverException.EventFilteredOut
+                val sender = getDisambiguatedDisplayName(content.senderId)
+                ResolvedPushEvent.Event(
+                    SimpleNotifiableEvent(
+                        sessionId = userId,
+                        roomId = roomId,
+                        eventId = eventId,
+                        editedEventId = null,
+                        noisy = isNoisy,
+                        title = sender,
+                        description = action.body { kind -> stringProvider.getString(kind.stringRes()) },
+                        type = SPIRAL_ACTION_EVENT_TYPE,
+                        timestamp = this.timestamp,
+                        soundName = null,
+                        canBeReplaced = true,
+                        subText = roomDisplayName?.takeIf { !isDm && it != sender },
+                        postEventId = runCatchingExceptions { EventId(action.postEventId) }.getOrNull(),
+                    )
+                )
+            }
+            // AGENT-PLATFORM: one of Spiral's own events that shows nothing, or a custom type upstream can't read (A13 § 9.3)
+            NotificationContent.Dropped -> {
+                Timber.tag(loggerTag.value).d("Ignoring notification for an event that shows nothing")
+                throw NotificationResolverException.EventFilteredOut
+            }
             NotificationContent.MessageLike.Beacon -> {
                 Timber.tag(loggerTag.value).d("Ignoring notification for beacon")
                 throw NotificationResolverException.EventFilteredOut
@@ -396,7 +433,15 @@ class DefaultNotifiableEventResolver(
         content: NotificationContent.MessageLike.RoomMessage,
         senderDisambiguatedDisplayName: String,
         hasImageUri: Boolean,
+        sessionId: SessionId, // AGENT-PLATFORM: whose server's agents word their notices
     ): String? {
+        // AGENT-PLATFORM: a message type the SDK doesn't know shows only as a call summary, of any sender, by its body; any other (a notice,
+        // a post still being made, anything unknown) shows nothing (W1 § 3, decision 371, as iOS)
+        val type = content.messageType
+        if (type is OtherMessageType) return SpiralPlainText.pushCallSummary(type) ?: throw NotificationResolverException.EventFilteredOut
+        // AGENT-PLATFORM: Spiral's messages in their one line (W3 § 10.2)
+        val words = SpiralPlainText.Words { id, args -> stringProvider.getString(id, *args) }
+        SpiralPlainText.of(content.messageType, content.senderId, sessionId, templateTitles, words)?.let { return it }
         return when (val messageType = content.messageType) {
             is AudioMessageType -> messageType.bestDescription
             is VoiceMessageType -> stringProvider.getString(CommonStrings.common_voice_message)
@@ -412,10 +457,20 @@ class DefaultNotifiableEventResolver(
             is TextMessageType -> messageType.toPlainText(permalinkParser = permalinkParser)
             is VideoMessageType -> messageType.bestDescription
             is LocationMessageType -> messageType.body
-            is GalleryMessageType -> messageType.body
-            is OtherMessageType -> messageType.body
+            // AGENT-PLATFORM: a gallery without a caption says how many it shares (W1 § 3)
+            is GalleryMessageType -> messageType.body.ifBlank {
+                stringProvider.getQuantityString(R.plurals.notification_gallery_body, messageType.items.size, messageType.items.size)
+            }
+            is OtherMessageType -> throw NotificationResolverException.EventFilteredOut // AGENT-PLATFORM: answered above
+            is SpiralMessageType -> messageType.body // AGENT-PLATFORM
         }
     }
+
+    /**
+     * AGENT-PLATFORM: the language Spiral's strings are read in here, as a primary subtag (W1 § 3.1 step 5): the resources' own, but
+     * English where they fall back to it, so a move's line and its prefix are in one language.
+     */
+    private fun stringsLanguage(): String = SpiralLanguage.of(context)
 
     private fun descriptionFromRoomMembershipInvite(
         senderDisambiguatedDisplayName: String,
@@ -543,3 +598,19 @@ internal fun buildNotifiableMessageEvent(
     type = type,
     hasMentionOrReply = hasMentionOrReply,
 )
+
+// AGENT-PLATFORM: the words of «your move» and its kin, as iOS has them (W9 § 4.9): `<kind> · <line>`, the kind alone without a line,
+// the line alone for a mention
+internal fun SpiralAppActionNotification.body(text: (SpiralNotifyKind) -> String): String = when {
+    kind == SpiralNotifyKind.Mention -> line ?: text(kind)
+    line == null -> text(kind)
+    else -> "${text(kind)} · $line"
+}
+
+private fun SpiralNotifyKind.stringRes(): Int = when (this) {
+    SpiralNotifyKind.Turn -> SpiralStrings.notification_interactive_post_your_move
+    SpiralNotifyKind.Challenge -> SpiralStrings.notification_interactive_post_challenge
+    SpiralNotifyKind.Record -> SpiralStrings.notification_interactive_post_record
+    SpiralNotifyKind.Result -> SpiralStrings.notification_interactive_post_result
+    SpiralNotifyKind.Mention -> SpiralStrings.notification_interactive_post_mention
+}

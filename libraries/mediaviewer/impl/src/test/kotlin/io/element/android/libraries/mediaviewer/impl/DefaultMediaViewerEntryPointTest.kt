@@ -19,6 +19,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.media.FakeMatrixMediaLoader
+import io.element.android.libraries.matrix.test.room.FakeJoinedRoom // AGENT-PLATFORM
 import io.element.android.libraries.matrix.ui.media.contentvalidation.NoopEventContentValidationCache
 import io.element.android.libraries.mediaviewer.api.AvatarInfo
 import io.element.android.libraries.mediaviewer.api.MediaViewerEntryPoint
@@ -27,6 +28,7 @@ import io.element.android.libraries.mediaviewer.impl.viewer.MediaViewerNode
 import io.element.android.libraries.mediaviewer.impl.viewer.PagerKeysHandler
 import io.element.android.libraries.mediaviewer.impl.viewer.createMediaViewerEntryPointParams
 import io.element.android.libraries.mediaviewer.impl.viewer.createMediaViewerPresenter
+import io.element.android.libraries.mediaviewer.impl.viewer.spiral.SpiralMediaViewerPresenter // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.test.FakeLocalMediaFactory
 import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import io.element.android.tests.testutils.lambda.lambdaError
@@ -75,6 +77,10 @@ class DefaultMediaViewerEntryPointTest {
                 enterpriseService = FakeEnterpriseService(),
                 contentValidationCache = NoopEventContentValidationCache(),
                 contentScannerService = ContentScannerService { _, _ -> },
+                spiralPresenterFactory = { viewer, isAvatar, callback, opened ->
+                    // AGENT-PLATFORM
+                    SpiralMediaViewerPresenter(viewer, isAvatar, callback, opened, FakeJoinedRoom()) // AGENT-PLATFORM
+                }, // AGENT-PLATFORM
             )
         }
         val callback = object : MediaViewerEntryPoint.Callback {
@@ -124,6 +130,10 @@ class DefaultMediaViewerEntryPointTest {
                 enterpriseService = FakeEnterpriseService(),
                 contentValidationCache = NoopEventContentValidationCache(),
                 contentScannerService = ContentScannerService { _, _ -> },
+                spiralPresenterFactory = { viewer, isAvatar, callback, opened ->
+                    // AGENT-PLATFORM
+                    SpiralMediaViewerPresenter(viewer, isAvatar, callback, opened, FakeJoinedRoom()) // AGENT-PLATFORM
+                }, // AGENT-PLATFORM
             )
         }
         val callback = object : MediaViewerEntryPoint.Callback {

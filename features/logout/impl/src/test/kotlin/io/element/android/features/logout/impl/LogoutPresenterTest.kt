@@ -12,6 +12,7 @@ import app.cash.molecule.moleculeFlow
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.logout.api.BeforeSignOutSteps
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -140,6 +141,65 @@ class LogoutPresenterTest {
             awaitState { it.logoutAction is AsyncAction.Loading }
             awaitState { it.logoutAction is AsyncAction.Success }
             cancelWorkManagerJobsLambda.assertions().isCalledOnce()
+        }
+    }
+
+    // AGENT-PLATFORM: A16-A17-A20 § 2.3
+    @Test
+    fun `present - the steps before a sign-out run before the server is asked, on every try`() = runTest {
+        val calls = mutableListOf<String>()
+        val matrixClient = FakeMatrixClient().apply {
+            logoutLambda = { ignoreSdkError, _ ->
+                calls += "logout"
+                if (!ignoreSdkError) error("refused")
+            }
+        }
+        val presenter = createLogoutPresenter(matrixClient = matrixClient, beforeSignOut = { calls += "before" })
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            awaitItem().eventSink(LogoutEvent.Logout(ignoreSdkError = false))
+            awaitState { it.logoutAction is AsyncAction.Failure }.eventSink(LogoutEvent.Logout(ignoreSdkError = true))
+            awaitState { it.logoutAction is AsyncAction.Success }
+            assertThat(calls).containsExactly("before", "logout", "before", "logout").inOrder()
+        }
+    }
+
+    // AGENT-PLATFORM: one sign-out at a time; a refusal is told to the steps
+    @Test
+    fun `present - a second tap while signing out signs out once`() = runTest {
+        var calls = 0
+        val matrixClient = FakeMatrixClient().apply { logoutLambda = { _, _ -> calls++ } }
+        val presenter = createLogoutPresenter(matrixClient = matrixClient)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            val state = awaitItem()
+            state.eventSink(LogoutEvent.Logout(ignoreSdkError = false))
+            state.eventSink(LogoutEvent.Logout(ignoreSdkError = false))
+            awaitState { it.logoutAction is AsyncAction.Success }
+            assertThat(calls).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `present - a refused sign-out is told to the steps before it`() = runTest {
+        var refusals = 0
+        val matrixClient = FakeMatrixClient().apply { logoutLambda = { _, _ -> error("refused") } }
+        val steps = object : BeforeSignOutSteps {
+            override suspend fun runAll() = Unit
+
+            override fun onSignOutRefused() {
+                refusals++
+            }
+        }
+        val presenter = createLogoutPresenter(matrixClient = matrixClient, beforeSignOut = steps)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            awaitItem().eventSink(LogoutEvent.Logout(ignoreSdkError = false))
+            awaitState { it.logoutAction is AsyncAction.Failure }
+            assertThat(refusals).isEqualTo(1)
         }
     }
 
@@ -304,9 +364,11 @@ internal fun createLogoutPresenter(
     encryptionService: EncryptionService = FakeEncryptionService(),
     workManagerScheduler: FakeWorkManagerScheduler = FakeWorkManagerScheduler(cancelLambda = { _, _ -> }),
     removeOnceKeysAreBackedUp: Boolean = false,
+    beforeSignOut: BeforeSignOutSteps = BeforeSignOutSteps { }, // AGENT-PLATFORM
 ): LogoutPresenter = LogoutPresenter(
     removeOnceKeysAreBackedUp = removeOnceKeysAreBackedUp,
     matrixClient = matrixClient,
     encryptionService = encryptionService,
     workManagerScheduler = workManagerScheduler,
+    beforeSignOut = beforeSignOut, // AGENT-PLATFORM
 )

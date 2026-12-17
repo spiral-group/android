@@ -102,6 +102,7 @@ fun EditDefaultNotificationSettingView(
                             Avatar(
                                 avatarData = summary.avatarData,
                                 avatarType = AvatarType.Room(
+                                    isDm = summary.isDm, // AGENT-PLATFORM
                                     heroes = summary.heroesAvatar,
                                 ),
                             )

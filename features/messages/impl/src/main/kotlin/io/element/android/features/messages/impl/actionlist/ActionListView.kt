@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,9 +63,12 @@ import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUser
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure.ChangedIdentity
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure.None
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure.UnsignedDevice
+import io.element.android.features.messages.impl.spiral.ui.SpiralActionRow
+import io.element.android.features.messages.impl.spiral.ui.SpiralActionSheet
 import io.element.android.features.messages.impl.timeline.a11y.a11yReactionAction
 import io.element.android.features.messages.impl.timeline.components.MessageShieldView
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
@@ -94,7 +98,6 @@ import io.element.android.libraries.designsystem.theme.components.HorizontalDivi
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
-import io.element.android.libraries.designsystem.theme.components.ListItemStyle
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.hide
@@ -179,7 +182,7 @@ fun ActionListView(
 }
 
 @Composable
-private fun ActionListViewContent(
+internal fun ActionListViewContent( // AGENT-PLATFORM: drawn by SpiralActionSheetPreview
     state: ActionListState,
     onActionClick: (TimelineItemAction) -> Unit,
     onEmojiReactionClick: (String) -> Unit,
@@ -206,7 +209,7 @@ private fun ActionListViewContent(
                             sentTimeFull = target.sentTimeFull,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                                .padding(horizontal = SpiralActionSheet.SENDER_SIDE_PADDING) // AGENT-PLATFORM: A15 § 9.1
                                 .clearAndSetSemantics {},
                         )
                         if (target.event.messageShield != null) {
@@ -245,19 +248,8 @@ private fun ActionListViewContent(
                 items(
                     items = actions,
                 ) { action ->
-                    ListItem(
-                        modifier = Modifier.clickable {
-                            onActionClick(action)
-                        },
-                        content = {
-                            Text(text = stringResource(id = action.titleRes))
-                        },
-                        leadingContent = ListItemContent.Icon(IconSource.Resource(action.icon)),
-                        style = when {
-                            action.destructive -> ListItemStyle.Destructive
-                            else -> ListItemStyle.Default
-                        }
-                    )
+                    // AGENT-PLATFORM: board «D · Шторка»'s row, 54 high (A15 § 9.1)
+                    SpiralActionRow(action = action, onClick = { onActionClick(action) })
                 }
             }
         }
@@ -294,7 +286,8 @@ private fun MessageSummary(
         is TimelineItemStateContent,
         is TimelineItemEncryptedContent,
         is TimelineItemRedactedContent,
-        is TimelineItemUnknownContent -> content = { ContentForBody(textContent) }
+        is TimelineItemUnknownContent,
+        is SpiralContent -> content = { ContentForBody(textContent) } // AGENT-PLATFORM: its line
         is TimelineItemLocationContent -> {
             val body = when (event.content.mode) {
                 is TimelineItemLocationContent.Mode.Live -> stringResource(CommonStrings.common_shared_live_location)
@@ -338,16 +331,16 @@ private fun MessageSummary(
     }
     Row(modifier = modifier) {
         icon()
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(SpiralActionSheet.SENDER_AVATAR_GAP)) // AGENT-PLATFORM: A15 § 9.1
         Column(modifier = Modifier.weight(1f)) {
-            Row {
+            // AGENT-PLATFORM: the time goes under the name when both don't fit, so a large font never cuts a short name (A9 A5)
+            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 SenderName(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.padding(end = 16.dp),
                     senderId = event.senderId,
                     senderProfile = event.senderProfile,
                     senderNameMode = SenderNameMode.ActionList,
                 )
-                Spacer(modifier = Modifier.width(16.dp))
                 Text(
                     text = sentTimeFull,
                     style = ElementTheme.typography.fontBodyXsRegular,
@@ -371,7 +364,13 @@ private fun EmojiReactionsRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.padding(end = 16.dp, top = 16.dp, bottom = 16.dp),
+        // AGENT-PLATFORM: padded 10 × 16 (A15 § 9.1)
+        modifier = modifier.padding(
+            end = SpiralActionSheet.REACTIONS_HORIZONTAL_PADDING,
+            top = SpiralActionSheet.REACTIONS_VERTICAL_PADDING,
+            bottom = SpiralActionSheet.REACTIONS_VERTICAL_PADDING,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         val backgroundColor = ElementTheme.colors.bgCanvasDefault
 
@@ -394,8 +393,8 @@ private fun EmojiReactionsRow(
                         size = Size(gradientWidth, size.height)
                     )
                 },
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = SpiralActionSheet.REACTIONS_HORIZONTAL_PADDING), // AGENT-PLATFORM
+            horizontalArrangement = Arrangement.spacedBy(4.dp), // AGENT-PLATFORM: 50 dp targets, so less between them
         ) {
             items(recentEmojis) { emoji ->
                 val isHighlighted = highlightedEmojis.contains(emoji)
@@ -495,7 +494,7 @@ private fun EmojiButton(
     )
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(SpiralActionSheet.REACTION_TARGET) // AGENT-PLATFORM: A15 § 9.1
             .background(backgroundColor, CircleShape)
             .clickable(
                 onClickLabel = a11yClickLabel,
@@ -507,7 +506,8 @@ private fun EmojiButton(
     ) {
         Text(
             emoji,
-            style = ElementTheme.typography.fontBodyLgRegular.copy(fontSize = 24.dp.toSp(), color = Color.White),
+            // AGENT-PLATFORM: 25 sp emoji (A15 § 9.1)
+            style = ElementTheme.typography.fontBodyLgRegular.copy(fontSize = SpiralActionSheet.REACTION_EMOJI_SP.dp.toSp(), color = Color.White),
         )
     }
 }

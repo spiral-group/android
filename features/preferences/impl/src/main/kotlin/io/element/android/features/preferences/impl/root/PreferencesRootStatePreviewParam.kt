@@ -81,6 +81,15 @@ open class PreferencesRootStatePreviewParam : PreviewParameterProvider<Preferenc
                     anOtherAccount(user = user.copy(displayedStatus = displayedStatus))
                 },
             ),
+            // AGENT-PLATFORM: the person's own status set (1.0.4): after the name, and in its row with Clear
+            aPreferencesRootState(
+                myUser = aMatrixUser(displayedStatus = DisplayedStatus.UserSet(UserStatus(emoji = "💡", text = "Focus time"))),
+                userStatusState = aUserStatusState(displayedStatus = DisplayedStatus.UserSet(UserStatus(emoji = "💡", text = "Focus time"))),
+            ),
+            // AGENT-PLATFORM: the homeserver is still asked about user status: the row's place is held
+            aPreferencesRootState(userStatusState = null, isUserStatusChecking = true),
+            // AGENT-PLATFORM: a homeserver without user status
+            aPreferencesRootState(userStatusState = null),
         )
 }
 
@@ -98,6 +107,7 @@ fun aPreferencesRootState(
     showLabsItem: Boolean = false,
     showLocationSettings: Boolean = true,
     userStatusState: UserStatusState? = aUserStatusState(),
+    isUserStatusChecking: Boolean = false, // AGENT-PLATFORM
     snackbarMessage: SnackbarMessage? = null,
     eventSink: (PreferencesRootEvent) -> Unit = {},
 ) = PreferencesRootState(
@@ -114,6 +124,7 @@ fun aPreferencesRootState(
     showLabsItem = showLabsItem,
     showLocationSettings = showLocationSettings,
     userStatusState = userStatusState,
+    isUserStatusChecking = isUserStatusChecking, // AGENT-PLATFORM
     snackbarMessage = snackbarMessage,
     eventSink = eventSink,
 )

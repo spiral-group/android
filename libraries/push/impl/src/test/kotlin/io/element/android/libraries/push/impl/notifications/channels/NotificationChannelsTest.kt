@@ -26,15 +26,19 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class NotificationChannelsTest : RobolectricTest() {
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `init - creates notification channels and migrates old ones`() {
+    fun `createNotificationChannels - creates notification channels and migrates old ones`() { // AGENT-PLATFORM: no longer init
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
         }
@@ -45,6 +49,125 @@ class NotificationChannelsTest : RobolectricTest() {
         verify { notificationManager.deleteNotificationChannel(any<String>()) }
     }
 
+    // AGENT-PLATFORM: the first sign-in after a fresh install hung on the logo. The DI graph built this class on the main
+    // thread, and its constructor waited there for a DataStore edit queued behind one whose transform needed the main thread.
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    fun `the constructor neither reads the settings nor calls the system`() {
+        val notificationManager = mockk<NotificationManagerCompat>()
+        val neverAnswers = object : AppPreferencesStore by InMemoryAppPreferencesStore() {
+            override suspend fun getNotificationSoundChannelConfig() = awaitCancellation()
+        }
+        val built = CountDownLatch(1)
+        Thread {
+            DefaultNotificationChannels(
+                notificationManager = notificationManager,
+                stringProvider = FakeStringProvider(),
+                context = RuntimeEnvironment.getApplication(),
+                enterpriseService = FakeEnterpriseService(),
+                appPreferencesStore = neverAnswers,
+            )
+            built.countDown()
+        }.apply { isDaemon = true }.start()
+
+        assertThat(built.await(5, TimeUnit.SECONDS)).isTrue()
+        verify(exactly = 0) { notificationManager.createNotificationChannel(any<NotificationChannelCompat>()) }
+    }
+
+    // AGENT-PLATFORM: a reply from a notification can start a process in which nothing has created the channels yet
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    fun `before createNotificationChannels, the ids are the versions the system has`() {
+        val notificationManager = mockk<NotificationManagerCompat> {
+            every { notificationChannels } returns listOf(
+                android.app.NotificationChannel("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v1", "Messages", NotificationManagerCompat.IMPORTANCE_HIGH),
+                android.app.NotificationChannel(SILENT_NOTIFICATION_CHANNEL_ID, "Quiet", NotificationManagerCompat.IMPORTANCE_LOW),
+                android.app.NotificationChannel("${RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE}_v2", "Calls", NotificationManagerCompat.IMPORTANCE_MAX),
+            )
+        }
+        val channels = DefaultNotificationChannels(
+            notificationManager = notificationManager,
+            stringProvider = FakeStringProvider(),
+            context = RuntimeEnvironment.getApplication(),
+            enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
+            appPreferencesStore = InMemoryAppPreferencesStore(),
+        )
+
+        assertThat(channels.getChannelIdForMessage(sessionId = A_SESSION_ID, noisy = true)).isEqualTo("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v1")
+        assertThat(channels.getChannelIdForTest()).isEqualTo("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v1")
+        assertThat(channels.getChannelForIncomingCall(ring = true)).isEqualTo("${RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE}_v2")
+        assertThat(channels.getChannelForIncomingCall(ring = false)).isEqualTo("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v1")
+    }
+
+    // AGENT-PLATFORM: a base id found while nothing exists yet isn't kept, so create()'s versions take over
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    fun `with no channels yet, the base id, not remembered, then create()'s versions`() {
+        val existing = mutableListOf<android.app.NotificationChannel>()
+        val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
+            every { notificationChannels } answers { existing.toList() }
+        }
+        val channels = DefaultNotificationChannels(
+            notificationManager = notificationManager,
+            stringProvider = FakeStringProvider(),
+            context = RuntimeEnvironment.getApplication(),
+            enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
+            appPreferencesStore = InMemoryAppPreferencesStore(messageSoundChannelVersion = 3, callRingtoneChannelVersion = 2),
+        )
+
+        assertThat(channels.getChannelIdForTest()).isEqualTo(NOISY_NOTIFICATION_CHANNEL_ID_BASE)
+        assertThat(channels.getChannelForIncomingCall(ring = true)).isEqualTo(RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE)
+        // An earlier process's versions appear: nothing was remembered, so they are found
+        existing += android.app.NotificationChannel("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v1", "Messages", NotificationManagerCompat.IMPORTANCE_HIGH)
+        assertThat(channels.getChannelIdForTest()).isEqualTo("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v1")
+
+        runBlocking { channels.createNotificationChannels() }
+
+        assertThat(channels.getChannelIdForTest()).isEqualTo("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v3")
+        assertThat(channels.getChannelIdForMessage(sessionId = A_SESSION_ID, noisy = true)).isEqualTo("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v3")
+        assertThat(channels.getChannelForIncomingCall(ring = true)).isEqualTo("${RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE}_v2")
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    fun `createNotificationChannels - no call channel without ringing, and an old one is deleted`() { // AGENT-PLATFORM: AD35
+        val old = android.app.NotificationChannel(CALL_NOTIFICATION_CHANNEL_ID, "Call", NotificationManagerCompat.IMPORTANCE_HIGH)
+        val created = mutableListOf<NotificationChannelCompat>()
+        val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
+            every { notificationChannels } returns emptyList()
+            every { getNotificationChannel(any()) } returns null
+            every { getNotificationChannel(CALL_NOTIFICATION_CHANNEL_ID) } returns old
+            every { createNotificationChannel(capture(created)) } returns Unit
+        }
+
+        createNotificationChannels(notificationManager = notificationManager)
+
+        verify { notificationManager.deleteNotificationChannel(CALL_NOTIFICATION_CHANNEL_ID) }
+        assertThat(created.map { it.id }).doesNotContain(CALL_NOTIFICATION_CHANNEL_ID)
+        assertThat(created.map { it.id }).containsExactly(
+            NOISY_NOTIFICATION_CHANNEL_ID_BASE,
+            SILENT_NOTIFICATION_CHANNEL_ID,
+            RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE,
+        )
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    fun `createNotificationChannels - Messages is HIGH, and the ring is in the calls' group`() { // AGENT-PLATFORM: AD35
+        val created = mutableListOf<NotificationChannelCompat>()
+        val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
+            every { notificationChannels } returns emptyList()
+            every { createNotificationChannel(capture(created)) } returns Unit
+        }
+
+        createNotificationChannels(notificationManager = notificationManager)
+
+        val byId = created.associateBy { it.id }
+        assertThat(byId.getValue(NOISY_NOTIFICATION_CHANNEL_ID_BASE).importance).isEqualTo(NotificationManagerCompat.IMPORTANCE_HIGH)
+        assertThat(byId.getValue(SILENT_NOTIFICATION_CHANNEL_ID).importance).isEqualTo(NotificationManagerCompat.IMPORTANCE_LOW)
+        assertThat(byId.getValue(RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE).group).isEqualTo("SPIRAL_CALLS")
+    }
+
     @Test
     fun `getChannelForIncomingCall - returns the right channel`() {
         val notificationChannels = createNotificationChannels()
@@ -52,8 +175,9 @@ class NotificationChannelsTest : RobolectricTest() {
         val ringingChannel = notificationChannels.getChannelForIncomingCall(ring = true)
         assertThat(ringingChannel).isEqualTo(RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE)
 
+        // AGENT-PLATFORM: a call that doesn't ring is shown as a message (AD35)
         val normalChannel = notificationChannels.getChannelForIncomingCall(ring = false)
-        assertThat(normalChannel).isEqualTo(CALL_NOTIFICATION_CHANNEL_ID)
+        assertThat(normalChannel).isEqualTo(NOISY_NOTIFICATION_CHANNEL_ID_BASE)
     }
 
     @Test
@@ -499,5 +623,5 @@ class NotificationChannelsTest : RobolectricTest() {
         context = RuntimeEnvironment.getApplication(),
         enterpriseService = enterpriseService,
         appPreferencesStore = appPreferencesStore,
-    )
+    ).also { runBlocking { it.createNotificationChannels() } } // AGENT-PLATFORM: the constructor creates nothing
 }

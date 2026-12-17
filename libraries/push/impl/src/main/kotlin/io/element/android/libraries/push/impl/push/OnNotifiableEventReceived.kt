@@ -18,7 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 interface OnNotifiableEventReceived {
-    fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>)
+    // AGENT-PLATFORM: [generic]: the Matrix push rule said the words must say nothing of the content (the app PIN, A13 § 9)
+    fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>, generic: Boolean = false)
 }
 
 @ContributesBinding(AppScope::class)
@@ -27,9 +28,10 @@ class DefaultOnNotifiableEventReceived(
     @AppCoroutineScope
     private val coroutineScope: CoroutineScope,
 ) : OnNotifiableEventReceived {
-    override fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>) {
+    override fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>, generic: Boolean) { // AGENT-PLATFORM
         coroutineScope.launch {
-            defaultNotificationDrawerManager.onNotifiableEventsReceived(notifiableEvents.filter { it !is NotifiableRingingCallEvent })
+            // AGENT-PLATFORM: generic passed on
+            defaultNotificationDrawerManager.onNotifiableEventsReceived(notifiableEvents.filter { it !is NotifiableRingingCallEvent }, generic)
         }
     }
 }

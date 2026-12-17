@@ -10,6 +10,7 @@ package io.element.android.libraries.matrix.impl.auth
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.impl.FakeClientBuilderProvider
+import io.element.android.libraries.matrix.impl.SPIRAL_SILENT_TYPES
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClient
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClientBuilder
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiHomeserverLoginDetails
@@ -43,11 +44,21 @@ class RustHomeserverLoginCompatibilityCheckerTest {
         assertThat(sut.check("https://matrix.host.org").isFailure).isTrue()
     }
 
+    // AGENT-PLATFORM
+    @Test
+    fun `check - its client keeps the marker silent`() = runTest {
+        val silent = mutableListOf<List<String>>()
+        val sut = createChecker(silent) { FakeFfiHomeserverLoginDetails(supportsOAuthLogin = true) }
+        assertThat(sut.check("https://matrix.host.org").getOrNull()).isTrue()
+        assertThat(silent).containsExactly(SPIRAL_SILENT_TYPES)
+    }
+
     private fun TestScope.createChecker(
+        silentTypes: MutableList<List<String>> = mutableListOf(), // AGENT-PLATFORM
         result: () -> FakeFfiHomeserverLoginDetails,
     ) = RustHomeServerLoginCompatibilityChecker(
         clientBuilderProvider = FakeClientBuilderProvider {
-            FakeFfiClientBuilder {
+            FakeFfiClientBuilder(silentEventTypesResult = { silentTypes += it }) {
                 FakeFfiClient(homeserverLoginDetailsResult = result)
             }
         },

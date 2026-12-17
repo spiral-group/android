@@ -85,18 +85,30 @@ fun MediaDetailsBottomSheet(
                     mediaInfo = state.mediaInfo,
                 )
             }
-            SectionText(
-                title = stringResource(R.string.screen_media_details_uploaded_on),
-                text = state.mediaInfo.dateSentFull.orEmpty(),
-            )
-            SectionText(
-                title = stringResource(R.string.screen_media_details_filename),
-                text = state.mediaInfo.filename,
-            )
-            SectionText(
-                title = stringResource(R.string.screen_media_details_file_format),
-                text = state.mediaInfo.mimeType + Strings.NICE_SEPARATOR + state.mediaInfo.formattedFileSize,
-            )
+            // AGENT-PLATFORM: a row without a value isn't drawn, and nothing reads "0 KB" or an empty size (W10 § 6.1, 398)
+            state.mediaInfo.dateSentFull?.takeIf { it.isNotBlank() }?.let { dateSentFull ->
+                SectionText(
+                    title = stringResource(R.string.screen_media_details_uploaded_on),
+                    text = dateSentFull,
+                )
+            }
+            if (state.mediaInfo.filename.isNotBlank()) { // AGENT-PLATFORM
+                SectionText(
+                    title = stringResource(R.string.screen_media_details_filename),
+                    text = state.mediaInfo.filename,
+                )
+            }
+            // AGENT-PLATFORM: the format, with the size only when it is known
+            listOf(state.mediaInfo.mimeType, state.mediaInfo.formattedFileSize.takeIf { state.mediaInfo.fileSize?.let { it > 0 } == true })
+                .filter { !it.isNullOrBlank() }
+                .joinToString(Strings.NICE_SEPARATOR)
+                .takeIf { it.isNotEmpty() }
+                ?.let { format ->
+                    SectionText(
+                        title = stringResource(R.string.screen_media_details_file_format),
+                        text = format,
+                    )
+                }
             Spacer(modifier = Modifier.height(16.dp))
             if (state.eventId != null) {
                 HorizontalDivider()

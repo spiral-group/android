@@ -13,6 +13,7 @@ import io.element.android.libraries.architecture.AsyncAction
 data class ReportRoomState(
     val reason: String,
     val leaveRoom: Boolean,
+    val canLeaveRoom: Boolean, // AGENT-PLATFORM: the person's own assistant's chat isn't left (W10 § 7.4)
     val reportAction: AsyncAction<Unit>,
     val eventSink: (ReportRoomEvent) -> Unit
 ) {

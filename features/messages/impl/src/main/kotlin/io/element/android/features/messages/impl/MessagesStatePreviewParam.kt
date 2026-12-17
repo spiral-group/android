@@ -53,6 +53,7 @@ import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.room.tombstone.SuccessorRoom
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
+import io.element.android.libraries.spiralrules.presence.Presence // AGENT-PLATFORM
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.textcomposer.model.aTextEditorStateMarkdown
 import io.element.android.libraries.textcomposer.model.aTextEditorStateRich
@@ -126,15 +127,14 @@ fun aMessagesState(
     dmUserVerificationState: IdentityState? = null,
     roomMemberModerationState: RoomMemberModerationState = aRoomMemberModerationState(),
     topBarSharedHistoryIcon: SharedHistoryIcon = SharedHistoryIcon.NONE,
-    successorRoom: SuccessorRoom? = null,
-    threads: MessagesState.Threads = MessagesState.Threads(
-        hasThreads = false,
-        hasUnreadThreads = false,
-    ),
+    successorRoom: SuccessorRoom? = null, // AGENT-PLATFORM: no threads button (decision 344)
     isCurrentlySharingLiveLocationInRoom: Boolean = false,
     dmUserStatus: DisplayedStatus? = null,
     eventSink: (MessagesEvent) -> Unit = {},
     redactEventAction: AsyncAction<Unit> = AsyncAction.Uninitialized,
+    peopleCount: Long? = 6, // AGENT-PLATFORM: the header's second line
+    dmPresence: Presence? = null, // AGENT-PLATFORM: a direct chat's other person's presence
+    isConnecting: Boolean = false, // AGENT-PLATFORM: the header's «Connecting…»
 ) = MessagesState(
     roomId = RoomId("!id:domain"),
     roomName = roomName,
@@ -161,11 +161,13 @@ fun aMessagesState(
     dmUserVerificationState = dmUserVerificationState,
     roomMemberModerationState = roomMemberModerationState,
     topBarSharedHistoryIcon = topBarSharedHistoryIcon,
-    successorRoom = successorRoom,
-    threads = threads,
+    successorRoom = successorRoom, // AGENT-PLATFORM: no threads button (decision 344)
     showLiveLocationShareBanner = isCurrentlySharingLiveLocationInRoom,
     dmUserStatus = dmUserStatus,
     redactEventAction = redactEventAction,
+    peopleCount = peopleCount, // AGENT-PLATFORM
+    dmPresence = dmPresence, // AGENT-PLATFORM
+    isConnecting = isConnecting, // AGENT-PLATFORM
     eventSink = eventSink,
 )
 

@@ -10,6 +10,9 @@ package io.element.android.features.invite.impl
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.invite.test.InMemorySeenInvitesStore
+import io.element.android.libraries.agents.api.rules.AssistantInvite // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAssistantInviteGuard // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -48,6 +51,20 @@ class DefaultDeclineInviteTest {
     private val failureReportRoomLambda =
         lambdaRecorder<String?, Result<Unit>> { _ -> Result.failure(Exception("Report room error")) }
 
+    @Test // AGENT-PLATFORM
+    fun `an invite that may be the person's own assistant's isn't declined`() = runTest {
+        for (invite in listOf(AssistantInvite.Own, AssistantInvite.Unconfirmed(isReading = true), AssistantInvite.Unconfirmed(isReading = false))) {
+            val leave = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+            val client = FakeMatrixClient().apply { givenGetRoomResult(roomId, FakeBaseRoom(roomId = roomId, leaveRoomLambda = leave)) }
+            val guard = FakeAssistantInviteGuard(result = { invite })
+            val declineInvite = DefaultDeclineInvite(client, notificationCleaner, seenInvitesStore, guard, FakeAssistantChatGuard())
+            val result = declineInvite(roomId, blockUser = true, reportRoom = false, reportReason = null)
+            assertThat(result.exceptionOrNull()).isEqualTo(DeclineInvite.Exception.MayBeOwnAssistants)
+            assertThat(guard.checked).containsExactly(roomId)
+            leave.assertions().isNeverCalled()
+        }
+    }
+
     @Test
     fun `decline invite, block=false, report=false, all success`() = runTest {
         val room = FakeBaseRoom(
@@ -62,7 +79,9 @@ class DefaultDeclineInviteTest {
         val declineInvite = DefaultDeclineInvite(
             client = client,
             notificationCleaner = notificationCleaner,
-            seenInvitesStore = seenInvitesStore
+            seenInvitesStore = seenInvitesStore,
+            assistantInviteGuard = FakeAssistantInviteGuard(), // AGENT-PLATFORM
+            assistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
         )
 
         val result =
@@ -91,7 +110,9 @@ class DefaultDeclineInviteTest {
         val declineInvite = DefaultDeclineInvite(
             client = client,
             notificationCleaner = notificationCleaner,
-            seenInvitesStore = seenInvitesStore
+            seenInvitesStore = seenInvitesStore,
+            assistantInviteGuard = FakeAssistantInviteGuard(), // AGENT-PLATFORM
+            assistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
         )
         val result = declineInvite(roomId, blockUser = true, reportRoom = true, reportReason = null)
 
@@ -117,7 +138,9 @@ class DefaultDeclineInviteTest {
         val declineInvite = DefaultDeclineInvite(
             client = client,
             notificationCleaner = notificationCleaner,
-            seenInvitesStore = seenInvitesStore
+            seenInvitesStore = seenInvitesStore,
+            assistantInviteGuard = FakeAssistantInviteGuard(), // AGENT-PLATFORM
+            assistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
         )
         val result = declineInvite(roomId, blockUser = true, reportRoom = true, reportReason = null)
 
@@ -143,7 +166,9 @@ class DefaultDeclineInviteTest {
         val declineInvite = DefaultDeclineInvite(
             client = client,
             notificationCleaner = notificationCleaner,
-            seenInvitesStore = seenInvitesStore
+            seenInvitesStore = seenInvitesStore,
+            assistantInviteGuard = FakeAssistantInviteGuard(), // AGENT-PLATFORM
+            assistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
         )
         val result = declineInvite(roomId, blockUser = true, reportRoom = true, reportReason = null)
 
@@ -167,7 +192,9 @@ class DefaultDeclineInviteTest {
         val declineInvite = DefaultDeclineInvite(
             client = client,
             notificationCleaner = notificationCleaner,
-            seenInvitesStore = seenInvitesStore
+            seenInvitesStore = seenInvitesStore,
+            assistantInviteGuard = FakeAssistantInviteGuard(), // AGENT-PLATFORM
+            assistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
         )
         val result = declineInvite(roomId, blockUser = true, reportRoom = true, reportReason = null)
 
@@ -175,5 +202,35 @@ class DefaultDeclineInviteTest {
 
         assert(clearMembershipNotificationForRoomLambda).isCalledOnce()
         assertThat(seenInvitesStore.seenRoomIds().first()).isEmpty()
+    }
+
+    // AGENT-PLATFORM: AD63
+    @Test
+    fun `decline and block of the person's own agent declines, reports and blocks no one`() = runTest {
+        val room = FakeBaseRoom(
+            roomId = roomId,
+            leaveRoomLambda = successLeaveRoomLambda,
+            reportRoomResult = successReportRoomLambda,
+            initialRoomInfo = aRoomInfo(inviter = inviter)
+        )
+        val client = FakeMatrixClient(ignoreUserResult = failureIgnoreUserLambda).apply {
+            givenGetRoomResult(roomId, room)
+        }
+        val chatGuard = FakeAssistantChatGuard(blockResult = { false })
+        val declineInvite = DefaultDeclineInvite(
+            client = client,
+            notificationCleaner = notificationCleaner,
+            seenInvitesStore = seenInvitesStore,
+            assistantInviteGuard = FakeAssistantInviteGuard(),
+            assistantChatGuard = chatGuard,
+        )
+        val result = declineInvite(roomId, blockUser = true, reportRoom = true, reportReason = "spam")
+
+        // Declined and reported, and said that the block didn't happen
+        assert(successReportRoomLambda).isCalledOnce().with(value("spam"))
+        assertThat(result.exceptionOrNull()).isEqualTo(DeclineInvite.Exception.BlockUserFailed)
+        assert(clearMembershipNotificationForRoomLambda).isCalledOnce()
+        assert(failureIgnoreUserLambda).isNeverCalled()
+        assertThat(chatGuard.blockChecked).containsExactly(inviter.userId)
     }
 }

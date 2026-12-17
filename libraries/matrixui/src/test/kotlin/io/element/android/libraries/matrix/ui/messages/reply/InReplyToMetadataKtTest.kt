@@ -8,11 +8,13 @@
 
 package io.element.android.libraries.matrix.ui.messages.reply
 
+import androidx.compose.runtime.CompositionLocalProvider
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.mimetype.MimeTypes
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.AudioInfo
@@ -27,7 +29,9 @@ import io.element.android.libraries.matrix.api.timeline.item.event.FileMessageTy
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryItemType
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractivePostMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherState
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
@@ -62,6 +66,54 @@ class InReplyToMetadataKtTest : RobolectricTest() {
         }.test {
             awaitItem().let {
                 assertThat(it).isEqualTo(InReplyToMetadata.Text("textContent"))
+            }
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `a quoted notice is worded only from an agent of the reader's server (AD66)`() = runTest {
+        val notice = aMessageContent(
+            body = "fallback",
+            messageType = OtherMessageType("com.spiral.notice", "fallback", """{"com.spiral.notice":{"kind":"reply_failed"}}"""),
+        )
+        val me = UserId("@alice:server.org")
+        val cases = mapOf(
+            UserId("@assistant-alice:server.org") to "Couldn't answer",
+            UserId("@assistant-bob:elsewhere.org") to "fallback",
+            UserId("@bob:server.org") to "fallback",
+        )
+        for ((sender, expected) in cases) {
+            moleculeFlow(RecompositionMode.Immediate) {
+                withConfigurationAndContext {
+                    anInReplyToDetailsReady(senderId = sender, eventContent = notice, textContent = "fallback", ownUserId = me).metadata(hideImage = false)
+                }
+            }.test {
+                assertThat(awaitItem()).isEqualTo(InReplyToMetadata.Text(expected))
+            }
+        }
+    }
+
+    @Test
+    fun `a quoted post sent from the catalogue is titled in the reader's language, any other by its own title (I7 § 2_5)`() = runTest {
+        // P4's answer for a template the kept titles name; none for anything else
+        val titles = SpiralTemplateTitles { appId -> "Опитування".takeIf { appId == "tpl-poll" } }
+        val cases = mapOf("tpl-poll" to "Interactive, Опитування", "tpl-gone" to "Interactive, Poll")
+        for ((appId, expected) in cases) {
+            val post = aMessageContent(
+                body = "Where to?",
+                messageType = InteractivePostMessageType("Where to?", appId, "1", "Poll", "1:1", "matrix", "sha256", aMediaSource()),
+            )
+            moleculeFlow(RecompositionMode.Immediate) {
+                withConfigurationAndContext {
+                    var metadata: InReplyToMetadata? = null
+                    CompositionLocalProvider(LocalSpiralTemplateTitles provides titles) {
+                        metadata = anInReplyToDetailsReady(eventContent = post, textContent = "Where to?").metadata(hideImage = false)
+                    }
+                    metadata
+                }
+            }.test {
+                assertThat(awaitItem()).isEqualTo(InReplyToMetadata.Text(expected))
             }
         }
     }
@@ -778,12 +830,14 @@ private fun anInReplyToDetailsReady(
     senderProfile: ProfileDetails = aProfileDetails(),
     eventContent: EventContent? = aMessageContent(),
     textContent: String? = "textContent",
+    ownUserId: UserId? = null, // AGENT-PLATFORM
 ) = InReplyToDetails.Ready(
     eventId = eventId,
     senderId = senderId,
     senderProfile = senderProfile,
     eventContent = eventContent,
     textContent = textContent,
+    spiralOwnUserId = ownUserId, // AGENT-PLATFORM
 )
 
 fun aVideoInfo(): VideoInfo {

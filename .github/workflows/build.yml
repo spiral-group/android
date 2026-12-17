@@ -24,7 +24,7 @@ jobs:
       pull-requests: write
     strategy:
       matrix:
-        variant: [debug, release, nightly]
+        variant: [debug, release] # AGENT-PLATFORM: no nightly build
       fail-fast: false
     # Allow all jobs on develop. Just one per PR.
     concurrency:
@@ -99,6 +99,3 @@ jobs:
       - name: Check manifest has not changed
         if: ${{ matrix.variant == 'release' }}
         run: diff /tmp/currentAaptDump.txt ./tools/manifest/gplay/release/aaptDump.txt
-      - name: Compile nightly sources
-        if: ${{ matrix.variant == 'nightly' }}
-        run: ./gradlew compileGplayNightlySources -PallWarningsAsErrors=true $CI_GRADLE_ARG_PROPERTIES

@@ -31,10 +31,12 @@ dependencies {
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM: Element's words that moved into features/messages (26.11)
     implementation(projects.services.toolbox.api)
     api(projects.libraries.eventformatter.api)
 
     testCommonDependencies(libs)
     testImplementation(projects.services.toolbox.impl)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.agents.api) // AGENT-PLATFORM: a tools row in the room list
 }

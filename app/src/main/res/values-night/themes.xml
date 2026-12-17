@@ -5,15 +5,17 @@
   ~ SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
   ~ Please see LICENSE files in the repository root for full details.
   -->
-<resources>
+<!-- AGENT-PLATFORM: tools, for the splash's system bar icons and behaviour (cold-start-research.md § 4) -->
+<resources xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- AGENT-PLATFORM: Spiral's tile, centred on the canvas, as the app's first frame draws it (cold-start-research.md § 4) -->
     <style name="Theme.ElementX.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splashscreen_bg_dark</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/transparent</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/spiral_splash_logo</item>
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="tiramisu">icon_preferred</item>
         <item name="postSplashScreenTheme">@style/Theme.ElementX</item>
-        <item name="android:windowBackground">@color/splashscreen_bg_dark</item>
-        <item name="android:statusBarColor">@color/splashscreen_bg_dark</item>
-        <item name="android:navigationBarColor">@color/splashscreen_bg_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
     </style>
 
     <style name="Theme.ElementX" parent="Theme.Material3.Dark.NoActionBar">

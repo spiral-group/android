@@ -38,7 +38,7 @@ class SingleMediaGalleryDataSource(
 
     override val isReady: Boolean = true
 
-    override suspend fun loadMore(direction: Timeline.PaginationDirection) = Unit
+    override suspend fun loadMore(direction: Timeline.PaginationDirection) = Result.success(Unit) // AGENT-PLATFORM
     override suspend fun deleteItem(eventId: EventId) = Unit
 
     companion object {

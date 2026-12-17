@@ -109,10 +109,12 @@ fun ReportRoomView(
                 content = {
                     Text(text = stringResource(CommonStrings.action_leave_room))
                 },
+                // AGENT-PLATFORM: in its place from the start, usable once the guard lets the chat go (W10 § 7.4)
+                enabled = state.canLeaveRoom,
                 onClick = {
                     state.eventSink(ReportRoomEvent.ToggleLeaveRoom)
                 },
-                trailingContent = ListItemContent.Switch(checked = state.leaveRoom)
+                trailingContent = ListItemContent.Switch(checked = state.leaveRoom && state.canLeaveRoom, enabled = state.canLeaveRoom) // AGENT-PLATFORM
             )
 
             Spacer(modifier = Modifier.height(24.dp))

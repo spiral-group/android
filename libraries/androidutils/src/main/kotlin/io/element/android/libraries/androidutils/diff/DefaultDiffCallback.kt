@@ -17,6 +17,7 @@ internal class DefaultDiffCallback<T>(
     private val oldList: List<T>,
     private val newList: List<T>,
     private val areItemsTheSame: (oldItem: T?, newItem: T?) -> Boolean,
+    private val areContentsTheSame: (oldItem: T?, newItem: T?) -> Boolean = { oldItem, newItem -> oldItem == newItem }, // AGENT-PLATFORM
 ) : DiffUtil.Callback() {
     override fun getOldListSize(): Int {
         return oldList.size
@@ -35,6 +36,6 @@ internal class DefaultDiffCallback<T>(
     override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
         val oldItem = oldList.getOrNull(oldItemPosition)
         val newItem = newList.getOrNull(newItemPosition)
-        return oldItem == newItem
+        return areContentsTheSame(oldItem, newItem) // AGENT-PLATFORM
     }
 }

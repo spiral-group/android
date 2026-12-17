@@ -8,6 +8,7 @@
 
 package io.element.android.features.messages.impl.timeline
 
+import io.element.android.features.messages.impl.spiral.seen.VisibleRows
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.libraries.matrix.api.core.EventId
@@ -27,11 +28,16 @@ sealed interface TimelineEvent {
 
     data object HideShieldDialog : TimelineEvent
 
-    data object MarkAllAsRead : TimelineEvent
     data class EnterSelectionMode(val action: SelectionAction, val eventId: EventId) : TimelineEvent
     data class ToggleSelection(val eventId: EventId) : TimelineEvent
     data object ExitSelectionMode : TimelineEvent
     data class CopyToClipboard(val text: String) : TimelineEvent
+
+    // AGENT-PLATFORM: what the screen tells "New" (W3 § 3)
+    data class OnVisibleRows(val rows: VisibleRows) : TimelineEvent
+    data class OnAtEnd(val isAtEnd: Boolean) : TimelineEvent
+    data class OnOpeningPlaced(val isAwayFromEnd: Boolean) : TimelineEvent
+    data object OnPersonScrolled : TimelineEvent
 
     /**
      * Events coming from a timeline item.

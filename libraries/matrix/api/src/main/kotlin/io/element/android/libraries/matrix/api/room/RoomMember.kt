@@ -104,5 +104,6 @@ fun RoomMember.toMatrixUser() = MatrixUser(
     userId = userId,
     displayName = displayName.takeUnless { membership == RoomMembershipState.BAN },
     avatarUrl = avatarUrl.takeUnless { membership == RoomMembershipState.BAN },
-    displayedStatus = displayedStatus,
+    // AGENT-PLATFORM: a banned member's status is hidden with the rest of the profile, as iOS's RoomMembersListScreenMemberCell does
+    displayedStatus = displayedStatus.takeUnless { membership == RoomMembershipState.BAN },
 )

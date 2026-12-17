@@ -28,11 +28,15 @@ import io.element.android.features.invite.api.InviteData
 import io.element.android.features.invite.api.SeenInvitesStore
 import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteEvent
 import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteState
+import io.element.android.features.invite.api.acceptdecline.ConfirmingDeclineInvite // AGENT-PLATFORM
 import io.element.android.features.invite.api.toInviteData
 import io.element.android.features.joinroom.impl.di.CancelKnockRoom
 import io.element.android.features.joinroom.impl.di.ForgetRoom
 import io.element.android.features.joinroom.impl.di.KnockRoom
 import io.element.android.features.roomdirectory.api.RoomDescription
+import io.element.android.libraries.agents.api.AssistantInviteCandidate // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.AssistantInviteWatch // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.rules.AssistantInvite // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.architecture.runUpdatingState
@@ -51,8 +55,10 @@ import io.element.android.libraries.matrix.api.spaces.SpaceRoom
 import io.element.android.libraries.matrix.ui.model.toInviteSender
 import io.element.android.libraries.matrix.ui.safety.rememberHideInvitesAvatar
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf // AGENT-PLATFORM
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.flowOf // AGENT-PLATFORM
 import kotlinx.coroutines.launch
 import java.util.Optional
 import kotlin.jvm.optionals.getOrNull
@@ -72,6 +78,7 @@ class JoinRoomPresenter(
     private val acceptDeclineInvitePresenter: Presenter<AcceptDeclineInviteState>,
     private val buildMeta: BuildMeta,
     private val seenInvitesStore: SeenInvitesStore,
+    private val assistantInviteWatch: AssistantInviteWatch, // AGENT-PLATFORM
 ) : Presenter<JoinRoomState> {
     fun interface Factory {
         fun create(
@@ -146,6 +153,17 @@ class JoinRoomPresenter(
             }
         }
         val acceptDeclineInviteState = acceptDeclineInvitePresenter.present()
+        // AGENT-PLATFORM: whose assistant asks, when an assistant does (W5 § 12)
+        val assistantInvite = if (contentState.isDirectInviteWithoutSender()) {
+            AssistantInvite.Unconfirmed(isReading = false)
+        } else {
+            assistantInvite(assistantInviteWatch, contentState.assistantInviteCandidate())
+        }
+        val isDeclineForbiddenWhileConfirming = !assistantInvite.allowsDecline && acceptDeclineInviteState.declineAction is ConfirmingDeclineInvite
+        LaunchedEffect(isDeclineForbiddenWhileConfirming) {
+            // A decline dialog opened while it was allowed goes once the answer forbids it
+            if (isDeclineForbiddenWhileConfirming) acceptDeclineInviteState.eventSink(AcceptDeclineInviteEvent.DismissDialog)
+        }
 
         LaunchedEffect(contentState) {
             contentState.markRoomInviteAsSeen()
@@ -160,6 +178,7 @@ class JoinRoomPresenter(
                         AcceptDeclineInviteEvent.AcceptInvite(event.inviteData)
                     )
                 }
+                // AGENT-PLATFORM: the dialog asks the guard first, and says why when a decline isn't done
                 is JoinRoomEvent.DeclineInvite -> {
                     acceptDeclineInviteState.eventSink(
                         AcceptDeclineInviteEvent.DeclineInvite(invite = event.inviteData, blockUser = event.blockUser, shouldConfirm = true)
@@ -197,6 +216,7 @@ class JoinRoomPresenter(
             knockMessage = knockMessage,
             hideInviteAvatars = hideInviteAvatars,
             canReportRoom = canReportRoom,
+            assistantInvite = assistantInvite, // AGENT-PLATFORM
             eventSink = ::handleEvent,
         )
     }
@@ -380,4 +400,21 @@ private fun JoinRule?.toJoinAuthorisationStatus(): JoinAuthorisationStatus {
         JoinRule.Public -> JoinAuthorisationStatus.CanJoin
         is JoinRule.Custom, null -> JoinAuthorisationStatus.Unknown
     }
+}
+
+// AGENT-PLATFORM: the invite's state as far as the person's assistant goes; read only while this screen shows a candidate
+@Composable
+private fun assistantInvite(watch: AssistantInviteWatch, candidate: AssistantInviteCandidate?): AssistantInvite {
+    val states by remember(candidate) {
+        if (candidate == null) flowOf(persistentMapOf()) else watch.states(flowOf(listOf(candidate)))
+    }.collectAsState(persistentMapOf())
+    // The blank wait lasts until the first answer that isn't a read on its way; a later retry doesn't bring it back
+    var hasAnswered by remember(candidate) { mutableStateOf(false) }
+    val invite = when (candidate) {
+        null -> AssistantInvite.None
+        // Not answered yet: nothing declines it
+        else -> states[candidate.roomId] ?: AssistantInvite.Unconfirmed(isReading = true)
+    }
+    if (invite != AssistantInvite.Unconfirmed(isReading = true)) hasAnswered = true
+    return if (hasAnswered && invite == AssistantInvite.Unconfirmed(isReading = true)) AssistantInvite.Unconfirmed(isReading = false) else invite
 }

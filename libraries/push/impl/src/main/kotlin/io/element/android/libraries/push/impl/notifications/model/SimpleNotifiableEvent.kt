@@ -24,5 +24,7 @@ data class SimpleNotifiableEvent(
     val soundName: String?,
     override val canBeReplaced: Boolean,
     override val isRedacted: Boolean = false,
-    override val isUpdated: Boolean = false
+    override val isUpdated: Boolean = false,
+    val subText: String? = null, // AGENT-PLATFORM: «your move»: the room, when its name isn't the sender's (W1 § 3.1)
+    val postEventId: EventId? = null, // AGENT-PLATFORM: «your move»: the post a tap opens on, never the move's own id
 ) : NotifiableEvent

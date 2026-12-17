@@ -1,0 +1,23 @@
+[
+{"facts":{"kind":"referral_joined","joined_user_id":"@diana:spiral.md"},"is":"referral_joined","subtitle":"@diana:spiral.md"},
+{"facts":{"kind":"referral_joined","joined_user_id":"@diana:spiral.md","joined_display_name":"  "},"is":"referral_joined","subtitle":"@diana:spiral.md"},
+{"facts":{"kind":"referral_joined","joined_user_id":"diana"},"is":null},
+{"facts":{"kind":"welcome","owner_display_name":"Alice Smith","agent_display_name":"A","behavior":"personal_assistant"},"is":"welcome","firstName":"Alice","personal":true},
+{"facts":{"kind":"welcome","owner_display_name":"Alice Smith","agent_display_name":"A"},"is":"welcome","personal":false},
+{"facts":{"kind":"welcome","owner_display_name":"","agent_display_name":"A"},"is":null},
+{"facts":{"kind":"apple_linked","device_name":"iPhone"},"is":"apple_linked","note":"the device is never shown"},
+{"facts":{"kind":"google_linked","device_name":"Pixel 9"},"is":"google_linked","note":"the device is never shown"},
+{"facts":{"kind":"ai_budget_reached","resets_at":"2026-10-11T00:00:00Z"},"is":"ai_budget_reached"},
+{"facts":{"kind":"ai_budget_reached","resets_at":"soon"},"is":null},
+{"facts":{"kind":"ai_category_paused","category":"call_translation","pause_until":null},"is":"ai_category_paused","until":null},
+{"facts":{"kind":"ai_category_paused","category":"something_new"},"is":"ai_category_paused","category":"other","until":null},
+{"facts":{"kind":"ai_category_paused","category":"calls","pause_until":"soon"},"is":null},
+{"facts":{"kind":"ai_category_paused","category":"calls","pause_until":5},"is":null},
+{"facts":{"kind":"summary_moved_to_dm","room_id":"!r:spiral.md"},"is":"summary_moved_to_dm"},
+{"facts":{"kind":"recording_moved_to_dm","room_id":"r"},"is":null},
+{"facts":{"kind":"relayed_to_owner","note":" ","from_user_id":"@b:x","room_id":"!r:x"},"is":null},
+{"facts":{"kind":"call_summary","summary":"S","decisions":[],"action_items":[]},"is":"call_summary","title":"notice_summary_moved_title","long":false},
+{"facts":{"kind":"call_summary","summary":"S","decisions":"x","action_items":[]},"is":null},
+{"facts":{"kind":"call_summary","summary":"S","decisions":["a","b","c","d"],"action_items":[]},"is":"call_summary","long":true},
+{"facts":{"kind":"tomorrow"},"is":null}
+]

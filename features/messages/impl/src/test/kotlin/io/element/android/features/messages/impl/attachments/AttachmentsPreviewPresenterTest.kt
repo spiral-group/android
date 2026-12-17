@@ -129,7 +129,7 @@ class AttachmentsPreviewPresenterTest : RobolectricTest() {
             assertThat(awaitItem().sendActionState).isEqualTo(SendActionState.Done)
             sendFileResult.assertions().isCalledOnce()
             onDoneListener.assertions().isCalledOnce()
-            assertThat(mediaPreProcessor.cleanUpCallCount).isEqualTo(1)
+            // AGENT-PLATFORM: a preview deletes its own files by path, never the shared folder; SpiralAlbumSendTest checks the files
         }
     }
 
@@ -166,7 +166,7 @@ class AttachmentsPreviewPresenterTest : RobolectricTest() {
             assertThat(awaitItem().sendActionState).isEqualTo(SendActionState.Done)
             sendFileResult.assertions().isCalledOnce()
             onDoneListener.assertions().isCalledOnce()
-            assertThat(mediaPreProcessor.cleanUpCallCount).isEqualTo(1)
+            // AGENT-PLATFORM: a preview deletes its own files by path, never the shared folder; SpiralAlbumSendTest checks the files
         }
     }
 
@@ -203,7 +203,7 @@ class AttachmentsPreviewPresenterTest : RobolectricTest() {
             assertThat(awaitItem().sendActionState).isEqualTo(SendActionState.Done)
             sendFileResult.assertions().isCalledOnce()
             onDoneListener.assertions().isCalledOnce()
-            assertThat(mediaPreProcessor.cleanUpCallCount).isEqualTo(1)
+            // AGENT-PLATFORM: a preview deletes its own files by path, never the shared folder; SpiralAlbumSendTest checks the files
         }
     }
 
@@ -274,7 +274,7 @@ class AttachmentsPreviewPresenterTest : RobolectricTest() {
             assertThat(awaitItem().sendActionState).isEqualTo(SendActionState.Done)
             deleteCallback.assertions().isCalledOnce()
             onDoneListener.assertions().isCalledOnce()
-            assertThat(mediaPreProcessor.cleanUpCallCount).isEqualTo(1)
+            // AGENT-PLATFORM: a preview deletes its own files by path, never the shared folder; SpiralAlbumSendTest checks the files
         }
     }
 
@@ -904,6 +904,8 @@ class AttachmentsPreviewPresenterTest : RobolectricTest() {
                 aMediaAttachment(firstLocalMedia),
                 aMediaAttachment(secondLocalMedia),
             ),
+            // AGENT-PLATFORM: two pictures make an album; two files would go one by one (W3 § 8.2)
+            mediaPreProcessor = FakeMediaPreProcessor().apply { givenImageResult() },
             displayMediaQualitySelectorViews = false,
             attachmentImageEditor = FakeAttachmentImageEditor {
                 Result.success(
@@ -944,7 +946,8 @@ class AttachmentsPreviewPresenterTest : RobolectricTest() {
         timelineMode: Timeline.Mode = Timeline.Mode.Live,
         permalinkBuilder: PermalinkBuilder = FakePermalinkBuilder(),
         mediaPreProcessor: MediaPreProcessor = FakeMediaPreProcessor(),
-        temporaryUriDeleter: TemporaryUriDeleter = FakeTemporaryUriDeleter(),
+        // AGENT-PLATFORM: the preview deletes its picked media's temporary copies once all went (the pre-processor no longer does)
+        temporaryUriDeleter: TemporaryUriDeleter = FakeTemporaryUriDeleter { },
         onDoneListener: OnDoneListener = OnDoneListener { lambdaError() },
         displayMediaQualitySelectorViews: Boolean = false,
         mediaOptimizationSelectorPresenterFactory: FakeMediaOptimizationSelectorPresenterFactory = FakeMediaOptimizationSelectorPresenterFactory(

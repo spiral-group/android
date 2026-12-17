@@ -16,6 +16,9 @@ import io.element.android.features.invite.impl.AcceptInvite
 import io.element.android.features.invite.impl.DeclineInvite
 import io.element.android.features.invite.impl.fake.FakeAcceptInvite
 import io.element.android.features.invite.impl.fake.FakeDeclineInvite
+import io.element.android.libraries.agents.api.AssistantInviteGuard // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.rules.AssistantInvite // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAssistantInviteGuard // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.test.A_ROOM_ID
@@ -25,6 +28,8 @@ import io.element.android.tests.testutils.lambda.assert
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.test
+import kotlinx.coroutines.ExperimentalCoroutinesApi // AGENT-PLATFORM
+import kotlinx.coroutines.test.runCurrent // AGENT-PLATFORM
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -41,6 +46,34 @@ class AcceptDeclineInvitePresenterTest {
                 assertThat(state.acceptAction).isInstanceOf(AsyncAction.Uninitialized::class.java)
                 assertThat(state.declineAction).isInstanceOf(AsyncAction.Uninitialized::class.java)
             }
+        }
+    }
+
+    @Test // AGENT-PLATFORM
+    @OptIn(ExperimentalCoroutinesApi::class) // AGENT-PLATFORM
+    fun `present - the decline dialog warns of a maybe own assistant, and isn't asked of one that may be`() = runTest {
+        var answer: AssistantInvite = AssistantInvite.Undetermined
+        val guard = FakeAssistantInviteGuard(result = { answer })
+        createAcceptDeclineInvitePresenter(assistantInviteGuard = guard).test {
+            val inviteData = anInviteData()
+            awaitItem().eventSink(AcceptDeclineInviteEvent.DeclineInvite(inviteData, blockUser = true, shouldConfirm = true))
+            awaitItem().also { state ->
+                assertThat(state.declineAction).isEqualTo(ConfirmingDeclineInvite(inviteData, blockUser = true, warnsOfAssistant = true))
+                state.eventSink(InternalAcceptDeclineInviteEvent.ClearDeclineActionState)
+            }
+            val cleared = awaitItem()
+            for (forbidding in listOf(AssistantInvite.Own, AssistantInvite.Unconfirmed(isReading = false))) {
+                answer = forbidding
+                cleared.eventSink(AcceptDeclineInviteEvent.DeclineInvite(inviteData, blockUser = false, shouldConfirm = true))
+                // No question, and a message that says why
+                awaitItem().also { state ->
+                    assertThat(state.declineAction).isEqualTo(AsyncAction.Failure(DeclineInvite.Exception.MayBeOwnAssistants))
+                    state.eventSink(InternalAcceptDeclineInviteEvent.ClearDeclineActionState)
+                }
+                awaitItem()
+            }
+            runCurrent()
+            assertThat(guard.checked).hasSize(3)
         }
     }
 
@@ -209,10 +242,12 @@ class AcceptDeclineInvitePresenterTest {
     private fun createAcceptDeclineInvitePresenter(
         acceptInvite: AcceptInvite = FakeAcceptInvite(),
         declineInvite: DeclineInvite = FakeDeclineInvite(),
+        assistantInviteGuard: AssistantInviteGuard = FakeAssistantInviteGuard(), // AGENT-PLATFORM
     ): AcceptDeclineInvitePresenter {
         return AcceptDeclineInvitePresenter(
             acceptInvite = acceptInvite,
             declineInvite = declineInvite,
+            assistantInviteGuard = assistantInviteGuard, // AGENT-PLATFORM
         )
     }
 }

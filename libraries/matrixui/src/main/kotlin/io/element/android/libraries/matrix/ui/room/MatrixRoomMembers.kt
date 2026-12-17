@@ -43,7 +43,8 @@ fun getRoomMemberAsState(roomMembersState: RoomMembersState, userId: UserId): St
 @Composable
 fun BaseRoom.getDirectRoomMember(roomMembersState: RoomMembersState): State<RoomMember?> {
     val roomInfo by roomInfoFlow.collectAsState()
-    return remember(roomInfo.isDm) {
+    // AGENT-PLATFORM: keyed on the members too, so that members read after the screen opened reach it (A17-3)
+    return remember(roomInfo.isDm, roomMembersState) {
         mutableStateOf(roomMembersState.getDirectRoomMember(roomInfo, sessionId))
     }
 }

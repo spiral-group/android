@@ -50,6 +50,7 @@ internal fun ThreadTopBar(
     isTombstoned: Boolean,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isDm: Boolean = false, // AGENT-PLATFORM
 ) {
     TopAppBar(
         modifier = modifier,
@@ -72,6 +73,7 @@ internal fun ThreadTopBar(
                 Avatar(
                     avatarData = roomAvatarData,
                     avatarType = AvatarType.Room(
+                        isDm = isDm, // AGENT-PLATFORM
                         heroes = heroes,
                         isTombstoned = isTombstoned,
                     ),

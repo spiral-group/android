@@ -15,8 +15,11 @@ import io.element.android.features.roommembermoderation.api.ModerationActionStat
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationEvent
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationPermissions
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationState
+import io.element.android.features.roommembermoderation.impl.spiral.RemovalRefusedException
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembersState
@@ -33,6 +36,7 @@ import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermiss
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.tests.testutils.WarmUpRule
+import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.test
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.collections.immutable.persistentListOf
@@ -221,6 +225,89 @@ class RoomMemberModerationPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: W10 § 7.4, the guard of the person's own assistant
+    @Test
+    fun `present - the own assistant is offered no Remove nor Ban, disabled while whose it is is read`() = runTest {
+        val assistant = UserId("@assistant-ann:spiral.md")
+        val room = aJoinedRoom(
+            canBan = true,
+            canKick = true,
+            myUserRole = RoomMember.Role.Admin,
+            targetRoomMember = aRoomMember(userId = assistant, powerLevel = RoomMember.Role.User.powerLevel)
+        )
+        val guard = FakeAssistantChatGuard(removeResult = { false })
+        createRoomMemberModerationPresenter(room = room, assistantChatGuard = guard).test {
+            awaitState().eventSink(RoomMemberModerationEvent.ShowActionsForUser(MatrixUser(assistant)))
+            val reading = consumeItemsUntilPredicate { (it as InternalRoomMemberModerationState).actions.isNotEmpty() }.last()
+            assertThat((reading as InternalRoomMemberModerationState).actions).containsExactly(
+                ModerationActionState(action = ModerationAction.DisplayProfile, isEnabled = true),
+                ModerationActionState(action = ModerationAction.KickUser, isEnabled = false),
+                ModerationActionState(action = ModerationAction.BanUser, isEnabled = false),
+            )
+            assertThat(awaitState().actions).containsExactly(ModerationActionState(action = ModerationAction.DisplayProfile, isEnabled = true))
+            assertThat(guard.removeChecked).containsExactly(assistant)
+        }
+    }
+
+    @Test
+    fun `present - someone else's agent is offered Remove and Ban once read`() = runTest {
+        val agent = UserId("@agent-shop:other.org")
+        val room = aJoinedRoom(
+            canBan = true,
+            canKick = true,
+            myUserRole = RoomMember.Role.Admin,
+            targetRoomMember = aRoomMember(userId = agent, powerLevel = RoomMember.Role.User.powerLevel)
+        )
+        createRoomMemberModerationPresenter(room = room).test {
+            awaitState().eventSink(RoomMemberModerationEvent.ShowActionsForUser(MatrixUser(agent)))
+            consumeItemsUntilPredicate { (it as InternalRoomMemberModerationState).actions.isNotEmpty() }
+            assertThat(awaitState().actions).containsExactly(
+                ModerationActionState(action = ModerationAction.DisplayProfile, isEnabled = true),
+                ModerationActionState(action = ModerationAction.KickUser, isEnabled = true),
+                ModerationActionState(action = ModerationAction.BanUser, isEnabled = true),
+            )
+        }
+    }
+
+    @Test
+    fun `present - a kick or a ban of the own assistant asked anyway is refused, and nothing is sent`() = runTest {
+        val assistant = UserId("@assistant-ann:spiral.md")
+        var sent = 0
+        val room = FakeJoinedRoom(
+            kickUserResult = { _, _ ->
+                sent++
+                Result.success(Unit)
+            },
+            banUserResult = { _, _ ->
+                sent++
+                Result.success(Unit)
+            },
+        )
+        val guard = FakeAssistantChatGuard(removeResult = { false })
+        for (action in listOf(ModerationAction.KickUser, ModerationAction.BanUser)) {
+            createRoomMemberModerationPresenter(room = room, assistantChatGuard = guard).test {
+                val initialState = awaitState()
+                initialState.eventSink(RoomMemberModerationEvent.ProcessAction(targetUser = MatrixUser(assistant), action = action))
+                skipItems(2)
+                val doIt = if (action == ModerationAction.KickUser) {
+                    InternalRoomMemberModerationEvent.DoKickUser("")
+                } else {
+                    InternalRoomMemberModerationEvent.DoBanUser("")
+                }
+                initialState.eventSink(doIt)
+                val failed = consumeItemsUntilPredicate {
+                    val state = it as InternalRoomMemberModerationState
+                    state.kickUserAsyncAction.isFailure() || state.banUserAsyncAction.isFailure()
+                }.last() as InternalRoomMemberModerationState
+                val result = if (action == ModerationAction.KickUser) failed.kickUserAsyncAction else failed.banUserAsyncAction
+                assertThat(result.errorOrNull()).isInstanceOf(RemovalRefusedException::class.java)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+        assertThat(sent).isEqualTo(0)
+        assertThat(guard.removeChecked).containsExactly(assistant, assistant)
+    }
+
     @Test
     fun `present - do kick user with success`() = runTest {
         val room = aJoinedRoom()
@@ -388,11 +475,13 @@ class RoomMemberModerationPresenterTest {
         room: JoinedRoom,
         dispatchers: CoroutineDispatchers = testCoroutineDispatchers(),
         analyticsService: AnalyticsService = FakeAnalyticsService(),
+        assistantChatGuard: FakeAssistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
     ): RoomMemberModerationPresenter {
         return RoomMemberModerationPresenter(
             room = room,
             dispatchers = dispatchers,
             analyticsService = analyticsService,
+            assistantChatGuard = assistantChatGuard, // AGENT-PLATFORM
         )
     }
 

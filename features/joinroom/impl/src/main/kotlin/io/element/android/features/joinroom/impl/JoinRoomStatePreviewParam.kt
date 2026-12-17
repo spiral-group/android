@@ -12,6 +12,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import io.element.android.features.invite.api.InviteData
 import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteState
 import io.element.android.features.invite.api.acceptdecline.anAcceptDeclineInviteState
+import io.element.android.libraries.agents.api.rules.AssistantInvite // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
@@ -207,6 +208,7 @@ fun aJoinRoomState(
     knockMessage: String = "",
     hideInviteAvatars: Boolean = false,
     canReportRoom: Boolean = true,
+    assistantInvite: AssistantInvite = AssistantInvite.None, // AGENT-PLATFORM
     eventSink: (JoinRoomEvent) -> Unit = {}
 ) = JoinRoomState(
     roomIdOrAlias = roomIdOrAlias,
@@ -220,6 +222,7 @@ fun aJoinRoomState(
     knockMessage = knockMessage,
     hideInviteAvatars = hideInviteAvatars,
     canReportRoom = canReportRoom,
+    assistantInvite = assistantInvite, // AGENT-PLATFORM
     eventSink = eventSink
 )
 

@@ -16,5 +16,6 @@ sealed interface ActionListEvent {
     data class ComputeForMessage(
         val event: TimelineItem.Event,
         val userEventPermissions: UserEventPermissions,
+        val hasReaders: Boolean = false, // AGENT-PLATFORM: a message someone read offers Seen by (W3 § 4)
     ) : ActionListEvent
 }

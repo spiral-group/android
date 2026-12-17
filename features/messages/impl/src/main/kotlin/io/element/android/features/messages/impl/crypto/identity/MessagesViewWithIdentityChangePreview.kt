@@ -44,7 +44,6 @@ internal fun MessagesViewWithIdentityChangePreview(
         onViewAllPinnedMessagesClick = {},
         knockRequestsBannerView = {},
         customReactionBottomSheet = {},
-        composerEmojiPicker = {},
-        onThreadsListClick = {},
+        composerEmojiPicker = {}, // AGENT-PLATFORM: no threads button (decision 344)
     )
 }

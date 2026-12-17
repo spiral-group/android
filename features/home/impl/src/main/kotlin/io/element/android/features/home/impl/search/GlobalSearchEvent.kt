@@ -16,6 +16,9 @@ sealed interface GlobalSearchEvent {
     /** The search screen visibility changed (e.g. the user opened or closed the search screen). */
     object ToggleSearchVisibility : GlobalSearchEvent
 
+    /** The search has to be visible, or hidden, whatever it is. One that stays visible keeps its query. */
+    data class SetSearchVisibility(val isVisible: Boolean) : GlobalSearchEvent // AGENT-PLATFORM: a route from outside
+
     /** The visible range for the displayed search results changed. */
     data class UpdateVisibleRange(val range: IntRange) : GlobalSearchEvent
 

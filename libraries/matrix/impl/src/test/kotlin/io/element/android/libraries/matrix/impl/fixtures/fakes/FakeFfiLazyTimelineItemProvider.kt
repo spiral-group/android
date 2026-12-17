@@ -18,8 +18,10 @@ import org.matrix.rustcomponents.sdk.ShieldState
 class FakeFfiLazyTimelineItemProvider(
     private val debugInfo: EventTimelineItemDebugInfo = anEventTimelineItemDebugInfo(),
     private val shieldsState: ShieldState = ShieldState.None,
+    private val sendHandle: SendHandle? = null, // AGENT-PLATFORM
+    private val strictShieldsState: ShieldState = shieldsState, // AGENT-PLATFORM: what a strict read sees, the weaker problems too
 ) : LazyTimelineItemProvider(NoHandle) {
-    override fun getShields(strict: Boolean) = shieldsState
+    override fun getShields(strict: Boolean) = if (strict) strictShieldsState else shieldsState // AGENT-PLATFORM
     override fun debugInfo() = debugInfo
-    override fun getSendHandle(): SendHandle? = null
+    override fun getSendHandle(): SendHandle? = sendHandle // AGENT-PLATFORM
 }

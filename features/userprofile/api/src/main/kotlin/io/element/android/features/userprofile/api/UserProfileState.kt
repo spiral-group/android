@@ -28,6 +28,8 @@ data class UserProfileState(
     val canCall: Boolean,
     val snackbarMessage: SnackbarMessage?,
     val displayedStatus: DisplayedStatus?,
+    // AGENT-PLATFORM: W10 § 7.4, the person's own agents are not blocked; `null` while whose it is is read
+    val offersBlock: Boolean?,
     val eventSink: (UserProfileEvent) -> Unit
 ) {
     enum class ConfirmationDialog {

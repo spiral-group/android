@@ -55,6 +55,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.bumble.appyx.core.node.LocalNodeTargetVisibility
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.audio.api.AudioFocus
 import io.element.android.libraries.designsystem.components.media.WaveformPlaybackView
@@ -301,7 +302,8 @@ private fun ExoPlayerMediaAudioView(
                             Icon(
                                 imageVector = CompoundIcons.Audio(),
                                 contentDescription = null,
-                                tint = ElementTheme.colors.iconOnSolidPrimary,
+                                // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt)
+                                tint = ElementTheme.colors.onInverseFill,
                                 modifier = Modifier
                                     .size(32.dp),
                             )

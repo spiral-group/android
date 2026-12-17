@@ -33,6 +33,7 @@ import androidx.core.net.toFile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.androidutils.file.saveWithUniqueFileName
+import io.element.android.libraries.androidutils.system.createChooserWithoutSpiral
 import io.element.android.libraries.androidutils.system.startInstallFromSourceIntent
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.extensions.runCatchingExceptions
@@ -112,7 +113,7 @@ class AndroidLocalMediaActions(
                 .putExtra(Intent.EXTRA_STREAM, shareableUri)
                 .setTypeAndNormalize(localMedia.info.mimeType)
             withContext(coroutineDispatchers.main) {
-                val intent = Intent.createChooser(shareMediaIntent, null)
+                val intent = createChooserWithoutSpiral(context, shareMediaIntent) // AGENT-PLATFORM: Spiral refuses its own files (F4)
                 activityContext!!.startActivity(intent)
             }
         }.onSuccess {

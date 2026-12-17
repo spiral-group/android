@@ -22,6 +22,7 @@ internal fun UserAvatar(
     contentDescription: String? = null,
     forcedAvatarSize: Dp? = null,
     hideImage: Boolean = false,
+    showsAgentBadge: Boolean = true, // AGENT-PLATFORM
 ) {
     InitialOrImageAvatar(
         avatarData = avatarData,
@@ -30,5 +31,6 @@ internal fun UserAvatar(
         modifier = modifier,
         contentDescription = contentDescription,
         forcedAvatarSize = forcedAvatarSize,
+        showsAgentBadge = showsAgentBadge, // AGENT-PLATFORM
     )
 }

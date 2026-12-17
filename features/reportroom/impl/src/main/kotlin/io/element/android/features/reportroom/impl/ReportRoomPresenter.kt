@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState // AGENT-PLATFORM
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.element.android.libraries.agents.api.AssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.architecture.runUpdatingState
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 class ReportRoomPresenter(
     @Assisted private val roomId: RoomId,
     private val reportRoom: ReportRoom,
+    private val assistantChatGuard: AssistantChatGuard, // AGENT-PLATFORM
 ) : Presenter<ReportRoomState> {
     @AssistedFactory
     fun interface Factory {
@@ -43,6 +46,8 @@ class ReportRoomPresenter(
         var reportAction: MutableState<AsyncAction<Unit>> = remember { mutableStateOf(AsyncAction.Uninitialized) }
 
         val coroutineScope = rememberCoroutineScope()
+        // AGENT-PLATFORM: no Leave for the person's own assistant's chat, nor before it is known not to be one (W10 § 7.4)
+        val canLeaveRoom by produceState(initialValue = false) { value = assistantChatGuard.allowsLeave(roomId) }
 
         fun handleEvent(event: ReportRoomEvent) {
             when (event) {
@@ -61,6 +66,7 @@ class ReportRoomPresenter(
         return ReportRoomState(
             reason = reason,
             leaveRoom = leaveRoom,
+            canLeaveRoom = canLeaveRoom, // AGENT-PLATFORM
             reportAction = reportAction.value,
             eventSink = ::handleEvent,
         )

@@ -1,6 +1,8 @@
 appId: ${MAESTRO_APP_ID}
 ---
 - tapOn: "Start a call"
+# AGENT-PLATFORM: a group's call button opens a voice/video menu (operator, 2026-12-12)
+- tapOn: "Video call"
 - takeScreenshot: build/maestro/700-Call
 - extendedWaitUntil:
     visible: "maestroelement"

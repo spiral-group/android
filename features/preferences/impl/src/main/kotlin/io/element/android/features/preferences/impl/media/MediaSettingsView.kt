@@ -8,6 +8,7 @@
 
 package io.element.android.features.preferences.impl.media
 
+import androidx.compose.foundation.layout.ColumnScope // AGENT-PLATFORM
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +42,8 @@ fun MediaSettingsView(
     state: MediaSettingsState,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = stringResource(id = CommonStrings.common_media_upload_quality), // AGENT-PLATFORM: Appearance & media's (W10 § 8.6)
+    header: @Composable ColumnScope.() -> Unit = {}, // AGENT-PLATFORM: the theme's rows above the media's
 ) {
     val analyticsService = LocalAnalyticsService.current
 
@@ -51,7 +54,7 @@ fun MediaSettingsView(
     PreferencePage(
         modifier = modifier,
         onBackClick = onBackClick,
-        title = stringResource(id = CommonStrings.common_media_upload_quality),
+        title = title, // AGENT-PLATFORM
         snackbarHost = {
             SnackbarHost(
                 snackbarHostState,
@@ -59,6 +62,7 @@ fun MediaSettingsView(
             )
         }
     ) {
+        header() // AGENT-PLATFORM
         val compressImages = state.mediaOptimizationState?.shouldCompressImages
 
         when (state.mediaOptimizationState) {

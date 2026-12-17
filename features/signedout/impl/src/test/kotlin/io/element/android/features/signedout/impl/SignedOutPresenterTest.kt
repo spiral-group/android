@@ -12,6 +12,8 @@ import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.spiralaccount.api.PendingAccountDeletions
+import io.element.android.features.spiralaccount.test.FakePendingAccountDeletions
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.A_SESSION_ID
@@ -86,12 +88,62 @@ class SignedOutPresenterTest {
     }
 }
 
+// AGENT-PLATFORM: A16-5
+class SpiralSignedOutPresenterTest {
+    @Test
+    fun `a session ended by a deletion this device started says so, and OK clears the mark, then the session`() = runTest {
+        val pending = FakePendingAccountDeletions(A_SESSION_ID.value)
+        var markAtRemoval: Boolean? = null
+        val store = InMemorySessionStore(initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value)))
+        // The removal closes the page and its scope: the mark must be gone before it
+        val sessionStore = object : SessionStore by store {
+            override suspend fun removeSession(sessionId: String) {
+                markAtRemoval = pending.isPending(sessionId)
+                store.removeSession(sessionId)
+            }
+        }
+        val presenter = createSignedOutPresenter(sessionStore = sessionStore, pendingDeletions = pending)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            assertThat(awaitItem().isAccountDeletion).isNull()
+            var state = awaitItem()
+            while (state.isAccountDeletion == null) state = awaitItem()
+            assertThat(state.isAccountDeletion).isTrue()
+            state.eventSink(SignedOutEvent.Submit)
+            runCurrent()
+            assertThat(markAtRemoval).isFalse()
+            assertThat(store.getAllSessions()).isEmpty()
+            assertThat(pending.pending).isEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `any other ended session is Element's device removed`() = runTest {
+        val presenter = createSignedOutPresenter(
+            sessionStore = InMemorySessionStore(initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value))),
+            pendingDeletions = FakePendingAccountDeletions("@someone-else:server.org"),
+        )
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            var state = awaitItem()
+            while (state.isAccountDeletion == null) state = awaitItem()
+            assertThat(state.isAccountDeletion).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+}
+
 internal fun createSignedOutPresenter(
     sessionId: SessionId = A_SESSION_ID,
     sessionStore: SessionStore = InMemorySessionStore(),
+    pendingDeletions: PendingAccountDeletions = FakePendingAccountDeletions(), // AGENT-PLATFORM
 ): SignedOutPresenter {
     return SignedOutPresenter(
         sessionId = sessionId,
         sessionStore = sessionStore,
+        pendingDeletions = pendingDeletions,
     )
 }

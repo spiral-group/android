@@ -19,6 +19,10 @@ sealed interface LatestEventValue {
         val senderId: UserId,
         val senderProfile: ProfileDetails,
         val isOwn: Boolean,
+        // AGENT-PLATFORM: the timeline's row for an agent's tools change, which the room list draws instead of the event
+        val spiralRow: SpiralLatestEventRow? = null,
+        // AGENT-PLATFORM: a post's move, as the SDK words it for the room list
+        val spiralMoveLine: SpiralMoveLine? = null,
     ) : LatestEventValue
 
     data class Local(

@@ -152,6 +152,7 @@ class RustRoomFactory(
                             notificationSettingsService = notificationSettingsService,
                             roomContentForwarder = roomContentForwarder,
                             liveInnerTimeline = timeline,
+                            timelineEventFilterFactory = timelineEventFilterFactory, // AGENT-PLATFORM
                             coroutineDispatchers = dispatchers,
                             systemClock = systemClock,
                             featureFlagService = featureFlagService,

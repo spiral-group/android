@@ -8,6 +8,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- AGENT-PLATFORM: location sharing is off (as on iOS), so the permissions and the service of features/location go. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" tools:node="remove" />
+
+    <!-- AGENT-PLATFORM: Spiral does not install the packages people send, and its server is not on a local network. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" tools:node="remove" />
+
+    <!-- AGENT-PLATFORM: nothing is imported from Element Classic, so features/login does not need to see it. -->
+    <queries>
+        <package android:name="im.vector.app" tools:node="remove" />
+        <package android:name="im.vector.app.debug" tools:node="remove" />
+        <package android:name="im.vector.app.nightly" tools:node="remove" />
+    </queries>
+
     <application
         android:name=".ElementXApplication"
         android:allowBackup="false"
@@ -74,33 +90,40 @@
 
                 <data android:scheme="@string/login_redirect_scheme" />
             </intent-filter>
+            <!-- AGENT-PLATFORM: no Element web or mobile links, no matrix: links, and no element: links from the matrix.to website. -->
             <!--
-              Element web links and Element mobile links are declared in the activity-alias
-              ".ElementLinksActivity" below, so that they can be disabled at build time.
+              AGENT-PLATFORM: Spiral App Links (W2, § 9.3). One host per build: before Android 12 one unverified host unverifies them all.
+              Only the kinds this build has a screen for.
+              Verified once the server serves its assetlinks.json (B6). The activity is exported, so only the parser's answer counts.
             -->
-            <!--
-              matrix: links
-            -->
-            <intent-filter>
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="matrix" />
+                <data android:scheme="https" />
+                <!-- AGENT-PLATFORM: the dev stack's host is localhost, which lint takes for no web domain; staging's and prod's are -->
+                <data
+                    android:host="${spiralLinkHost}"
+                    tools:ignore="AppLinkUrlError" />
+                <data android:pathPrefix="/@" />
+                <data android:pathPrefix="/!" />
+                <data android:pathPrefix="/c/" />
+                <data android:pathPrefix="/join/" />
+                <!-- AGENT-PLATFORM: a post, never the site's own /feed/ page (A21 F3) -->
+                <data android:pathPattern="/feed/..*" />
+                <!-- AGENT-PLATFORM: a template of the catalogue (the site's QR), never the catalogue's own /catalog/ page (I7 § 5) -->
+                <data android:pathPattern="/catalog/..*" />
             </intent-filter>
-            <!--
-              links from matrix.to website
-            -->
+            <!-- AGENT-PLATFORM: the spiral: twins and the identity pages' return -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="element" />
-                <data android:host="user" />
-                <data android:host="room" />
+                <data android:scheme="spiral" />
             </intent-filter>
             <!--
               Conversation shortcuts offered in the Direct Share row of the system share sheet.
@@ -126,50 +149,18 @@
             </intent-filter>
         </activity>
 
-        <!--
-          The intent-filter element does not support the android:enabled attribute, so the
-          Element links are declared in an activity-alias of MainActivity, which can be disabled.
-          See BuildTimeConfig.ELEMENT_LINKS_ENABLED and BuildTimeConfig.ELEMENT_MOBILE_LINK_PATH.
-        -->
-        <activity-alias
-            android:name=".ElementLinksActivity"
-            android:enabled="${elementLinksEnabled}"
-            android:exported="true"
-            android:targetActivity=".MainActivity">
-            <!--
-              Element web links
-            -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
+        <!-- AGENT-PLATFORM: no ElementLinksActivity: Element's web and mobile links are not ours, and a disabled alias still declares them. -->
 
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
+        <!-- AGENT-PLATFORM: the ring's screen, in the call's task. -->
+        <activity
+            android:name="io.element.android.features.call.impl.ui.IncomingCallActivity"
+            android:taskAffinity="${applicationId}.call"
+            tools:replace="android:taskAffinity" />
 
-                <data android:scheme="https" />
-                <!-- Note: we can't use "*.element.io" here because it'll intercept the "mas.element.io" domain too. -->
-                <!-- Matching asset file: https://app.element.io/.well-known/assetlinks.json -->
-                <data android:host="app.element.io" />
-                <!-- Matching asset file: https://develop.element.io/.well-known/assetlinks.json -->
-                <data android:host="develop.element.io" />
-                <!-- Matching asset file: https://staging.element.io/.well-known/assetlinks.json -->
-                <data android:host="staging.element.io" />
-            </intent-filter>
-            <!--
-              Element mobile links
-              Example: https://mobile.element.io/element/?account_provider=example.org&login_hint=mxid:@alice:example.org
-            -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="https" />
-                <!-- Matching asset file: https://mobile.element.io/.well-known/assetlinks.json -->
-                <data android:host="mobile.element.io" />
-                <data android:path="${elementMobileLinkPath}" />
-            </intent-filter>
-        </activity-alias>
+        <!-- AGENT-PLATFORM: see the location permissions above. -->
+        <service
+            android:name="io.element.android.features.location.impl.live.service.LiveLocationSharingService"
+            tools:node="remove" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

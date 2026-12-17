@@ -28,6 +28,7 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.text.toDp
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -56,7 +57,7 @@ fun CopiableTextAtom(
         Text(
             modifier = Modifier.weight(weight = 1f, fill = false),
             text = text,
-            style = ElementTheme.typography.fontBodyLgRegular,
+            style = ElementTheme.typography.fontBodyLgRegular.forMatrixId(), // AGENT-PLATFORM: what it shows is an ID or an alias, left to right in RTL
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

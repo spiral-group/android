@@ -11,6 +11,11 @@
             android:name="firebase_messaging_installation_id_enabled"
             android:value="true" />
 
+        <!-- AGENT-PLATFORM: nothing is asked of Google before a session registers for pushes. -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+
         <!-- Firebase components -->
         <meta-data
             android:name="firebase_analytics_collection_deactivated"

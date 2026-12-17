@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape // AGENT-PLATFORM
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -32,6 +32,10 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.spiralColors // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.seen.OwnScrolls // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.DateBadgeRules // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.LocalChatBackgroundDrawn // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemDaySeparatorModel
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -50,6 +54,7 @@ internal fun BoxScope.FloatingDateBadgeOverlay(
     timelineItems: ImmutableList<TimelineItem>,
     isLive: Boolean,
     topOffset: Dp = 0.dp,
+    ownScrolls: OwnScrolls? = null, // AGENT-PLATFORM: the timeline's own scrolls don't show it (W3 § 16)
 ) {
     // This needs to be a state to trigger a `derivedState` recalculation
     val updatedTimelineItems by rememberUpdatedState(timelineItems)
@@ -80,7 +85,8 @@ internal fun BoxScope.FloatingDateBadgeOverlay(
 
     val isAtBottom by remember {
         derivedStateOf {
-            lazyListState.firstVisibleItemIndex < 3 && isLive
+            // AGENT-PLATFORM: hidden only at the very end, not within 3 rows of it (W3 § 16)
+            DateBadgeRules.isAtTheEnd(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset, isLive)
         }
     }
 
@@ -90,7 +96,7 @@ internal fun BoxScope.FloatingDateBadgeOverlay(
         snapshotFlow { lazyListState.isScrollInProgress }
             .collectLatest { isScrolling ->
                 if (isScrolling) {
-                    isBadgeVisible = true
+                    isBadgeVisible = DateBadgeRules.showsFor(isTimelinesOwnScroll = ownScrolls?.isRunning == true) // AGENT-PLATFORM: only the person's
                 } else {
                     delay(2000.milliseconds)
                     isBadgeVisible = false
@@ -125,17 +131,19 @@ internal fun FloatingDateBadge(
     dateText: String,
     modifier: Modifier = Modifier,
 ) {
+    // AGENT-PLATFORM: the day line's chip, as the dates in the list (W3 § 6.1)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = ElementTheme.colors.floatingDateBadgeBackground,
+        shape = CircleShape, // AGENT-PLATFORM
+        // AGENT-PLATFORM: the chat surface on the picture
+        color = if (LocalChatBackgroundDrawn.current) ElementTheme.spiralColors.chatBackgroundSurface else ElementTheme.colors.floatingDateBadgeBackground,
         shadowElevation = 4.dp,
     ) {
         Text(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp), // AGENT-PLATFORM
             text = dateText,
-            style = ElementTheme.typography.fontBodyMdMedium,
-            color = ElementTheme.colors.textPrimary,
+            style = ElementTheme.typography.fontBodyXsMedium, // AGENT-PLATFORM
+            color = ElementTheme.colors.textSecondary, // AGENT-PLATFORM
         )
     }
 }

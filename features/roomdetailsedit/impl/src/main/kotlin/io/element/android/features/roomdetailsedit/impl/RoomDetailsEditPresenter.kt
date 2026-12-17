@@ -37,6 +37,7 @@ import io.element.android.libraries.matrix.ui.media.AvatarAction
 import io.element.android.libraries.mediapickers.api.PickerProvider
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProvider
 import io.element.android.libraries.mediaupload.api.MediaPreProcessor
+import io.element.android.libraries.mediaupload.api.readBytesAndDelete
 import io.element.android.libraries.permissions.api.PermissionsEvent
 import io.element.android.libraries.permissions.api.PermissionsPresenter
 import kotlinx.collections.immutable.toImmutableList
@@ -228,7 +229,8 @@ class RoomDetailsEditPresenter(
                     deleteOriginal = false,
                     mediaOptimizationConfig = mediaOptimizationConfigProvider.get(),
                 ).getOrThrow()
-                room.updateAvatar(MimeTypes.Jpeg, preprocessed.file.readBytes()).getOrThrow()
+                // AGENT-PLATFORM: its own files deleted, by path
+                room.updateAvatar(MimeTypes.Jpeg, preprocessed.readBytesAndDelete()).getOrThrow()
             } else {
                 room.removeAvatar().getOrThrow()
             }

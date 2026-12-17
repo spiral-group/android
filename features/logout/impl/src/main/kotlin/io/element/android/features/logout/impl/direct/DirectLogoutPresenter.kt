@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.zacsweers.metro.Inject
+import io.element.android.features.logout.api.BeforeSignOutSteps
+import io.element.android.features.logout.api.around
 import io.element.android.features.logout.api.direct.DirectLogoutEvent
 import io.element.android.features.logout.api.direct.DirectLogoutState
 import io.element.android.libraries.architecture.AsyncAction
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 @Inject
 class DirectLogoutPresenter(
     private val matrixClient: MatrixClient,
+    private val beforeSignOut: BeforeSignOutSteps, // AGENT-PLATFORM: A16-A17-A20 § 2.3
 ) : Presenter<DirectLogoutState> {
     @Composable
     override fun present(): DirectLogoutState {
@@ -65,7 +68,10 @@ class DirectLogoutPresenter(
         logoutAction.value = AsyncAction.Loading
         launch {
             suspend {
-                matrixClient.logout(userInitiated = true, ignoreSdkError)
+                // AGENT-PLATFORM: the steps while the session can still reach its servers, told when the server refuses
+                beforeSignOut.around {
+                    matrixClient.logout(userInitiated = true, ignoreSdkError)
+                }
             }.runCatchingUpdatingState(logoutAction)
         }
     }

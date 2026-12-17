@@ -42,6 +42,7 @@ import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction.NotificationToMessage
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction.OpenRoom
 import io.element.android.services.analytics.api.AnalyticsService
+import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -55,6 +56,7 @@ class JoinedRoomFlowNode(
     @Assisted plugins: List<Plugin>,
     loadingRoomStateFlowFactory: LoadingRoomStateFlowFactory,
     private val analyticsService: AnalyticsService,
+    private val activeRoomsHolder: ActiveRoomsHolder, // AGENT-PLATFORM: the room kept across a configuration change, below
 ) :
     BaseFlowNode<JoinedRoomFlowNode.NavTarget>(
         backstack = BackStack(
@@ -71,7 +73,17 @@ class JoinedRoomFlowNode(
     ) : NodeInputs
 
     private val inputs: Inputs = inputs()
-    private val loadingRoomStateStateFlow = loadingRoomStateFlowFactory.create(lifecycleScope, inputs.roomId, inputs.joinedRoom)
+
+    // AGENT-PLATFORM: a configuration change Android doesn't hand to the app (a font scale) recreates the activity, and this node
+    // comes back from its saved state with its Loaded child and that child's own backstack (room details, a thread). The room
+    // instance isn't saved (`@IgnoredOnParcel`), so the state began at Loading and `newRoot(Loading)` threw the restored child
+    // away: the person was back on the timeline. The loaded child holds its room under this node's id, which survives the restore,
+    // and keeps it there through the recreation (`isChangingConfigurations`), so a restored node takes back exactly the room it held
+    // and stays on the restored screen; one room open in two flows is two entries. A fresh node has a new id and holds nothing yet.
+    // For the next upstream sync.
+    private val joinedRoom = inputs.joinedRoom
+        ?: activeRoomsHolder.takeIf { buildContext.savedStateMap != null }?.getHeldRoom(id)?.takeIf { it.roomId == inputs.roomId }
+    private val loadingRoomStateStateFlow = loadingRoomStateFlowFactory.create(lifecycleScope, inputs.roomId, joinedRoom)
 
     sealed interface NavTarget : Parcelable {
         @Parcelize
@@ -111,7 +123,8 @@ class JoinedRoomFlowNode(
                 if (awaitRoomState is LoadingRoomState.Loaded) {
                     val inputs = JoinedRoomLoadedFlowNode.Inputs(
                         room = awaitRoomState.room,
-                        initialElement = inputs.initialElement
+                        initialElement = inputs.initialElement,
+                        holderId = id, // AGENT-PLATFORM: the room is held under this flow's id, see `joinedRoom`
                     )
                     createNode<JoinedRoomLoadedFlowNode>(buildContext, plugins = listOf(inputs) + roomFlowNodeCallback)
                 } else {

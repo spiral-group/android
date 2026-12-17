@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shape // AGENT-PLATFORM
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -54,6 +54,7 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.collectOve
 import io.element.android.libraries.matrixmedia.api.MAX_THUMBNAIL_HEIGHT
 import io.element.android.libraries.matrixmedia.api.MAX_THUMBNAIL_WIDTH
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
+import io.element.android.libraries.spiral.timeline.MediaFrame // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 
@@ -71,7 +72,7 @@ fun TimelineItemVideoView(
     val a11yLabel = stringResource(CommonStrings.common_video)
     val description = content.caption?.let { "$a11yLabel: $it" } ?: a11yLabel
     Column(modifier = modifier.wrapContentWidth(Alignment.CenterHorizontally)) {
-        val containerShape = if (content.showCaption) RoundedCornerShape(6.dp) else null
+        val containerShape: Shape? = null // AGENT-PLATFORM: the picture reaches the bubble's edges, caption or not (W3 § 6.1)
         val containerModifier = if (containerShape != null) {
             Modifier
                 .padding(top = 6.dp)
@@ -82,9 +83,12 @@ fun TimelineItemVideoView(
 
         val eventContentValidation by contentValidationState.collectOverallState()
         val isContentBeingValidated = !eventContentValidation.isValidated()
+        // AGENT-PLATFORM: never drawn higher than it is, a square of 100 without a size (W3 § 8.3)
+        val frame = MediaFrame.of(coerceRatioWhenHidingContent(content.aspectRatio, hideMediaContent), content.height)
         TimelineItemAspectRatioBox(
             modifier = containerModifier.blurHashBackground(content.blurHash, alpha = 0.9f),
-            aspectRatio = coerceRatioWhenHidingContent(content.aspectRatio, hideMediaContent),
+            aspectRatio = frame.aspectRatio, // AGENT-PLATFORM
+            maxHeight = frame.maxHeight, // AGENT-PLATFORM
             contentAlignment = Alignment.Center,
         ) {
             ProtectedView(

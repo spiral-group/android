@@ -43,6 +43,7 @@ import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.room.getBestName
 import io.element.android.libraries.matrix.ui.components.DisplayNameWithStatus
+import io.element.android.libraries.matrix.ui.components.forMatrixIdIfOne
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.slashcommands.api.SlashCommandSuggestion
 import io.element.android.libraries.textcomposer.mentions.ResolvedSuggestion
@@ -173,7 +174,7 @@ private fun SuggestionItemView(
             }
             Text(
                 text = subtitle,
-                style = ElementTheme.typography.fontBodySmRegular,
+                style = ElementTheme.typography.fontBodySmRegular.forMatrixIdIfOne(subtitle), // AGENT-PLATFORM: an ID or alias, left to right in RTL
                 color = ElementTheme.colors.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

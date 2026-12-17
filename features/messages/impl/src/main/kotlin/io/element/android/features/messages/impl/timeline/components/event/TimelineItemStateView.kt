@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.messages.impl.spiral.ui.chatBackgroundChip // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
 import io.element.android.features.messages.impl.timeline.model.event.aTimelineItemStateEventContent
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -24,9 +25,9 @@ fun TimelineItemStateView(
     modifier: Modifier = Modifier
 ) {
     Text(
-        modifier = modifier,
+        modifier = modifier.chatBackgroundChip(isElevated = false), // AGENT-PLATFORM: a chip on the picture (W3 § 6.1)
         color = ElementTheme.colors.textSecondary,
-        style = ElementTheme.typography.fontBodyMdRegular,
+        style = ElementTheme.typography.fontBodyXsRegular, // AGENT-PLATFORM: the day line's size, as iOS
         text = content.body,
         textAlign = TextAlign.Center,
     )

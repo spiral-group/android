@@ -26,6 +26,8 @@ data class PreferencesRootState(
     val preferencesAccountState: PreferencesAccountState,
     val availableThemeOptions: ImmutableList<ThemeOption>,
     val userStatusState: UserStatusState?,
+    // AGENT-PLATFORM: whether the homeserver's support for user status is still being asked, so its row can hold its place
+    val isUserStatusChecking: Boolean,
     val version: String,
     val isMultiAccountEnabled: Boolean,
     val isOtherAccountsSectionExpanded: Boolean,

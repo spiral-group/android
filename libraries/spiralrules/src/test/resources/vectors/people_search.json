@@ -1,0 +1,17 @@
+[
+ {"id":"@alice:spiral.md","service":false},
+ {"id":"@agent-x:SPIRAL.MD","service":true},
+ {"id":"@Assistant-Olena:spiral.md","service":true},
+ {"id":"@agent-platform-bot:spiral.md","service":true},
+ {"id":"@_lk_jwt_service:spiral.md","service":true},
+ {"id":"@telegram_123:spiral.md","service":true},
+ {"id":"@instagram-login-bot:spiral.md","service":true},
+ {"id":"@spiral:spiral.md","service":true},
+ {"id":"@spiralfan:spiral.md","service":false},
+ {"id":"@telegrambot:other.org","service":false},
+ {"query":"@Alice","resolves":"@alice:spiral.md"},
+ {"query":"  @alice  ","resolves":"@alice:spiral.md"},
+ {"query":"@al ice","resolves":null},
+ {"query":"@","resolves":null},
+ {"query":"@alice:other.org","resolves":"not a bare handle"}
+]

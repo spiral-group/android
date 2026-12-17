@@ -10,8 +10,8 @@ package io.element.android.compound.theme
 
 import androidx.compose.ui.graphics.Color
 import io.element.android.compound.annotations.CoreColorToken
-import io.element.android.compound.tokens.generated.internal.DarkColorTokens
-import io.element.android.compound.tokens.generated.internal.LightColorTokens
+import io.element.android.compound.tokens.spiral.generated.SpiralDarkColorTokens as DarkColorTokens // AGENT-PLATFORM: Spiral's palette
+import io.element.android.compound.tokens.spiral.generated.SpiralLightColorTokens as LightColorTokens // AGENT-PLATFORM: Spiral's palette
 
 // =================================================================================================
 // IMPORTANT!

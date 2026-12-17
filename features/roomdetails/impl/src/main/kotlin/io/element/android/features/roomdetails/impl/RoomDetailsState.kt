@@ -31,11 +31,15 @@ data class RoomDetailsState(
     val memberCount: Long,
     val isEncrypted: Boolean,
     val roomType: RoomDetailsType,
+    val isDm: Boolean, // AGENT-PLATFORM: known before the other member, whom the type waits for
+    val isDmMemberLoading: Boolean, // AGENT-PLATFORM: a one-to-one chat whose members are still being read; false once read, other person or not
     val dmOtherMemberDetailsState: UserProfileState?,
     val canEdit: Boolean,
     val canInvite: Boolean,
+    val arePermissionsKnown: Boolean, // AGENT-PLATFORM: the room's power levels were read (or failed: no rights)
     val roomCallState: RoomCallState,
     val leaveRoomState: LeaveRoomState,
+    val offersLeave: Boolean, // AGENT-PLATFORM: the person's own assistant stays with their account (W10 § 7.4)
     val roomNotificationSettings: RoomNotificationSettings?,
     val isFavorite: Boolean,
     val displayRolesAndPermissionsSettings: Boolean,

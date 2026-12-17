@@ -185,7 +185,12 @@ class RustMatrixClientFactory(
                 )
             )
             .enableShareHistoryOnInvite(true)
-            .threadsEnabled(featureFlagService.isFeatureEnabled(FeatureFlags.Threads), threadSubscriptions = false)
+            .run {
+                // AGENT-PLATFORM: thread subscriptions with threads, as iOS's ClientFactory: the SDK subscribes to a thread the person
+                // takes part in, so its replies notify where the server applies MSC4306
+                val threads = featureFlagService.isFeatureEnabled(FeatureFlags.Threads)
+                threadsEnabled(threads, threadSubscriptions = threads)
+            }
             .run {
                 if (isMessageSearchAvailable) {
                     // The index is encrypted at rest with the same secret the SDK's SQLite stores
@@ -199,6 +204,8 @@ class RustMatrixClientFactory(
                 }
             }
             .dmRoomDefinition(DmRoomDefinition.TWO_MEMBERS)
+            // AGENT-PLATFORM: Spiral's settings on every client, a sign-in one too (it becomes the session's): agents out of room names, the marker silent
+            .spiralClientSettings()
             .requestConfig(
                 RequestConfig(
                     timeout = 30_000uL,

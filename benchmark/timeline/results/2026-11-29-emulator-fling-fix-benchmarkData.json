@@ -1,0 +1,972 @@
+{
+  "context": {
+    "build": {
+      "brand": "google",
+      "device": "emu64a",
+      "fingerprint": "google/sdk_gphone64_arm64/emu64a:17/CE2A.260420.051.A2/16418371:user/release-keys",
+      "id": "CE2A.260420.051.A2",
+      "model": "sdk_gphone64_arm64",
+      "type": "user",
+      "version": {
+        "codename": "REL",
+        "sdk": 37
+      }
+    },
+    "cpuCoreCount": 4,
+    "cpuLocked": false,
+    "cpuMaxFreqHz": 2000,
+    "memTotalBytes": 4104712192,
+    "sustainedPerformanceModeEnabled": false,
+    "artMainlineVersion": 370546200,
+    "osCodenameAbbreviated": "REL",
+    "compilationMode": "run-from-apk",
+    "payload": {}
+  },
+  "benchmarks": [
+    {
+      "name": "openRoomCold",
+      "params": {},
+      "className": "md.spiral.benchmark.timeline.TimelineBenchmark",
+      "totalRunTimeNs": 48986393399,
+      "metrics": {
+        "frameCount": {
+          "minimum": 39.0,
+          "maximum": 44.0,
+          "median": 42.0,
+          "coefficientOfVariation": 0.03437117081655002,
+          "runs": [
+            42.0,
+            41.0,
+            42.0,
+            42.0,
+            42.0,
+            44.0,
+            40.0,
+            39.0,
+            43.0,
+            41.0
+          ]
+        },
+        "mainThreadFramesCount": {
+          "minimum": 45.0,
+          "maximum": 49.0,
+          "median": 48.0,
+          "coefficientOfVariation": 0.02258335503725084,
+          "runs": [
+            47.0,
+            49.0,
+            48.0,
+            48.0,
+            48.0,
+            48.0,
+            47.0,
+            45.0,
+            48.0,
+            48.0
+          ]
+        },
+        "mainThreadFramesSumMs": {
+          "minimum": 110.453083,
+          "maximum": 185.055919,
+          "median": 145.421376,
+          "coefficientOfVariation": 0.13642132429133805,
+          "runs": [
+            128.886543,
+            131.681879,
+            145.704542,
+            110.453083,
+            146.896875,
+            145.13821,
+            153.818959,
+            154.327335,
+            185.055919,
+            136.347333
+          ]
+        },
+        "openSettledMs": {
+          "minimum": 738.325834,
+          "maximum": 806.612251,
+          "median": 756.9112709999999,
+          "coefficientOfVariation": 0.02753433722447417,
+          "runs": [
+            738.336583,
+            772.980209,
+            756.388292,
+            738.325834,
+            756.307792,
+            771.215958,
+            772.028209,
+            740.556167,
+            806.612251,
+            757.43425
+          ]
+        }
+      },
+      "warmupIterations": 0,
+      "repeatIterations": 10,
+      "thermalThrottleSleepSeconds": 0,
+      "profilerOutputs": [
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 0",
+          "filename": "TimelineBenchmark_openRoomCold_iter000_2026-11-29-01-18-12.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 1",
+          "filename": "TimelineBenchmark_openRoomCold_iter001_2026-11-29-01-18-17.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 2",
+          "filename": "TimelineBenchmark_openRoomCold_iter002_2026-11-29-01-18-22.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 3",
+          "filename": "TimelineBenchmark_openRoomCold_iter003_2026-11-29-01-18-26.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 4",
+          "filename": "TimelineBenchmark_openRoomCold_iter004_2026-11-29-01-18-31.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 5",
+          "filename": "TimelineBenchmark_openRoomCold_iter005_2026-11-29-01-18-36.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 6",
+          "filename": "TimelineBenchmark_openRoomCold_iter006_2026-11-29-01-18-41.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 7",
+          "filename": "TimelineBenchmark_openRoomCold_iter007_2026-11-29-01-18-46.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 8",
+          "filename": "TimelineBenchmark_openRoomCold_iter008_2026-11-29-01-18-51.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 9",
+          "filename": "TimelineBenchmark_openRoomCold_iter009_2026-11-29-01-18-56.perfetto-trace"
+        }
+      ],
+      "sampledMetricsSummary": {
+        "frameDurationCpuMs": {
+          "P50": 2.470604,
+          "P90": 14.8925625,
+          "P95": 21.05337525,
+          "P99": 51.210364250000175,
+          "perIteration": [
+            {
+              "frames": 42,
+              "max": 44.471
+            },
+            {
+              "frames": 41,
+              "max": 22.314
+            },
+            {
+              "frames": 42,
+              "max": 43.579
+            },
+            {
+              "frames": 42,
+              "max": 43.719
+            },
+            {
+              "frames": 42,
+              "max": 52.4
+            },
+            {
+              "frames": 44,
+              "max": 42.877
+            },
+            {
+              "frames": 40,
+              "max": 62.971
+            },
+            {
+              "frames": 39,
+              "max": 64.548
+            },
+            {
+              "frames": 43,
+              "max": 76.517
+            },
+            {
+              "frames": 41,
+              "max": 59.401
+            }
+          ]
+        },
+        "frameOverrunMs": {
+          "P50": -13.0400955,
+          "P90": 3.42209,
+          "P95": 21.37982425,
+          "P99": 48.44387320000005,
+          "perIteration": [
+            {
+              "frames": 42,
+              "max": 45.162,
+              "janky": 4,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 41,
+              "max": 10.197,
+              "janky": 5,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 42,
+              "max": 46.687,
+              "janky": 4,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 42,
+              "max": 46.092,
+              "janky": 3,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 42,
+              "max": 36.55,
+              "janky": 5,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 44,
+              "max": 39.472,
+              "janky": 10,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 40,
+              "max": 64.388,
+              "janky": 6,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 39,
+              "max": 48.754,
+              "janky": 6,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 43,
+              "max": 60.91,
+              "janky": 12,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 41,
+              "max": 66.066,
+              "janky": 3,
+              "over100ms": 0,
+              "over250ms": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "openRoomWarm",
+      "params": {},
+      "className": "md.spiral.benchmark.timeline.TimelineBenchmark",
+      "totalRunTimeNs": 54382491151,
+      "metrics": {
+        "frameCount": {
+          "minimum": 41.0,
+          "maximum": 44.0,
+          "median": 43.0,
+          "coefficientOfVariation": 0.02413073735954777,
+          "runs": [
+            41.0,
+            44.0,
+            42.0,
+            44.0,
+            42.0,
+            43.0,
+            44.0,
+            43.0,
+            42.0,
+            43.0
+          ]
+        },
+        "mainThreadFramesCount": {
+          "minimum": 47.0,
+          "maximum": 47.0,
+          "median": 47.0,
+          "coefficientOfVariation": 0.0,
+          "runs": [
+            47.0,
+            47.0,
+            47.0,
+            47.0,
+            47.0,
+            47.0,
+            47.0,
+            47.0,
+            47.0,
+            47.0
+          ]
+        },
+        "mainThreadFramesSumMs": {
+          "minimum": 58.340621,
+          "maximum": 100.578585,
+          "median": 73.64600300000001,
+          "coefficientOfVariation": 0.1828845170990974,
+          "runs": [
+            78.63371,
+            100.578585,
+            94.862458,
+            80.117214,
+            80.855999,
+            68.172166,
+            62.908794,
+            58.340621,
+            68.658296,
+            64.858874
+          ]
+        },
+        "openSettledMs": {
+          "minimum": 720.75375,
+          "maximum": 754.560042,
+          "median": 739.725813,
+          "coefficientOfVariation": 0.014009274970935822,
+          "runs": [
+            720.75375,
+            740.615,
+            754.560042,
+            725.660417,
+            739.238917,
+            743.397208,
+            740.212709,
+            724.141459,
+            739.059501,
+            741.412584
+          ]
+        }
+      },
+      "warmupIterations": 0,
+      "repeatIterations": 10,
+      "thermalThrottleSleepSeconds": 0,
+      "profilerOutputs": [
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 0",
+          "filename": "TimelineBenchmark_openRoomWarm_iter000_2026-11-29-01-19-06.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 1",
+          "filename": "TimelineBenchmark_openRoomWarm_iter001_2026-11-29-01-19-11.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 2",
+          "filename": "TimelineBenchmark_openRoomWarm_iter002_2026-11-29-01-19-16.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 3",
+          "filename": "TimelineBenchmark_openRoomWarm_iter003_2026-11-29-01-19-21.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 4",
+          "filename": "TimelineBenchmark_openRoomWarm_iter004_2026-11-29-01-19-26.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 5",
+          "filename": "TimelineBenchmark_openRoomWarm_iter005_2026-11-29-01-19-31.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 6",
+          "filename": "TimelineBenchmark_openRoomWarm_iter006_2026-11-29-01-19-36.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 7",
+          "filename": "TimelineBenchmark_openRoomWarm_iter007_2026-11-29-01-19-41.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 8",
+          "filename": "TimelineBenchmark_openRoomWarm_iter008_2026-11-29-01-19-46.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 9",
+          "filename": "TimelineBenchmark_openRoomWarm_iter009_2026-11-29-01-19-51.perfetto-trace"
+        }
+      ],
+      "sampledMetricsSummary": {
+        "frameDurationCpuMs": {
+          "P50": 2.5839165,
+          "P90": 17.8234332,
+          "P95": 18.23922675,
+          "P99": 19.71866825,
+          "perIteration": [
+            {
+              "frames": 41,
+              "max": 15.209
+            },
+            {
+              "frames": 44,
+              "max": 32.716
+            },
+            {
+              "frames": 42,
+              "max": 32.169
+            },
+            {
+              "frames": 44,
+              "max": 17.828
+            },
+            {
+              "frames": 42,
+              "max": 19.159
+            },
+            {
+              "frames": 43,
+              "max": 17.671
+            },
+            {
+              "frames": 44,
+              "max": 17.821
+            },
+            {
+              "frames": 43,
+              "max": 15.149
+            },
+            {
+              "frames": 42,
+              "max": 19.196
+            },
+            {
+              "frames": 43,
+              "max": 17.743
+            }
+          ]
+        },
+        "frameOverrunMs": {
+          "P50": -12.585835,
+          "P90": 1.9708349000000003,
+          "P95": 2.7358420499999987,
+          "P99": 14.563851350000174,
+          "perIteration": [
+            {
+              "frames": 41,
+              "max": 6.138,
+              "janky": 2,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 44,
+              "max": 20.756,
+              "janky": 43,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 42,
+              "max": 17.964,
+              "janky": 39,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 44,
+              "max": 7.576,
+              "janky": 2,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 42,
+              "max": 3.698,
+              "janky": 41,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 43,
+              "max": 1.874,
+              "janky": 3,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 44,
+              "max": 1.674,
+              "janky": 3,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 43,
+              "max": -0.652,
+              "janky": 0,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 42,
+              "max": 19.507,
+              "janky": 4,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 43,
+              "max": 17.148,
+              "janky": 4,
+              "over100ms": 0,
+              "over250ms": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "flingCold",
+      "params": {},
+      "className": "md.spiral.benchmark.timeline.TimelineBenchmark",
+      "totalRunTimeNs": 588285978739,
+      "metrics": {
+        "frameCount": {
+          "minimum": 736.0,
+          "maximum": 1689.0,
+          "median": 1615.0,
+          "coefficientOfVariation": 0.19291472017068853,
+          "runs": [
+            1689.0,
+            1502.0,
+            1620.0,
+            1669.0,
+            1675.0,
+            1658.0,
+            736.0,
+            1515.0,
+            1342.0,
+            1610.0
+          ]
+        }
+      },
+      "warmupIterations": 0,
+      "repeatIterations": 10,
+      "thermalThrottleSleepSeconds": 0,
+      "profilerOutputs": [
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 0",
+          "filename": "TimelineBenchmark_flingCold_iter000_2026-11-29-01-20-47.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 1",
+          "filename": "TimelineBenchmark_flingCold_iter001_2026-11-29-01-21-49.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 2",
+          "filename": "TimelineBenchmark_flingCold_iter002_2026-11-29-01-22-49.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 3",
+          "filename": "TimelineBenchmark_flingCold_iter003_2026-11-29-01-23-48.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 4",
+          "filename": "TimelineBenchmark_flingCold_iter004_2026-11-29-01-24-47.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 5",
+          "filename": "TimelineBenchmark_flingCold_iter005_2026-11-29-01-25-46.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 6",
+          "filename": "TimelineBenchmark_flingCold_iter006_2026-11-29-01-26-44.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 7",
+          "filename": "TimelineBenchmark_flingCold_iter007_2026-11-29-01-27-42.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 8",
+          "filename": "TimelineBenchmark_flingCold_iter008_2026-11-29-01-28-40.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 9",
+          "filename": "TimelineBenchmark_flingCold_iter009_2026-11-29-01-29-38.perfetto-trace"
+        }
+      ],
+      "sampledMetricsSummary": {
+        "frameDurationCpuMs": {
+          "P50": 3.244333,
+          "P90": 15.79125,
+          "P95": 18.47704175,
+          "P99": 32.34948745000002,
+          "perIteration": [
+            {
+              "frames": 1689,
+              "max": 63.764
+            },
+            {
+              "frames": 1502,
+              "max": 87.573
+            },
+            {
+              "frames": 1620,
+              "max": 87.463
+            },
+            {
+              "frames": 1669,
+              "max": 40.299
+            },
+            {
+              "frames": 1675,
+              "max": 55.467
+            },
+            {
+              "frames": 1658,
+              "max": 69.482
+            },
+            {
+              "frames": 736,
+              "max": 49.982
+            },
+            {
+              "frames": 1515,
+              "max": 77.479
+            },
+            {
+              "frames": 1342,
+              "max": 20.317
+            },
+            {
+              "frames": 1610,
+              "max": 176.517
+            }
+          ]
+        },
+        "frameOverrunMs": {
+          "P50": -11.406792,
+          "P90": 1.3979355,
+          "P95": 2.9863512500000002,
+          "P99": 19.7896067,
+          "perIteration": [
+            {
+              "frames": 1689,
+              "max": 47.614,
+              "janky": 50,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1502,
+              "max": 101.54,
+              "janky": 717,
+              "over100ms": 1,
+              "over250ms": 0
+            },
+            {
+              "frames": 1620,
+              "max": 72.131,
+              "janky": 170,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1669,
+              "max": 24.176,
+              "janky": 11,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1675,
+              "max": 63.197,
+              "janky": 219,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1658,
+              "max": 53.381,
+              "janky": 154,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 736,
+              "max": 34.354,
+              "janky": 20,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1515,
+              "max": 63.72,
+              "janky": 87,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1342,
+              "max": 6.533,
+              "janky": 10,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1610,
+              "max": 246.322,
+              "janky": 128,
+              "over100ms": 5,
+              "over250ms": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "flingWarm",
+      "params": {},
+      "className": "md.spiral.benchmark.timeline.TimelineBenchmark",
+      "totalRunTimeNs": 640172897805,
+      "metrics": {
+        "frameCount": {
+          "minimum": 1410.0,
+          "maximum": 1721.0,
+          "median": 1638.5,
+          "coefficientOfVariation": 0.058362185766571095,
+          "runs": [
+            1541.0,
+            1662.0,
+            1410.0,
+            1523.0,
+            1618.0,
+            1667.0,
+            1581.0,
+            1721.0,
+            1683.0,
+            1659.0
+          ]
+        }
+      },
+      "warmupIterations": 0,
+      "repeatIterations": 10,
+      "thermalThrottleSleepSeconds": 0,
+      "profilerOutputs": [
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 0",
+          "filename": "TimelineBenchmark_flingWarm_iter000_2026-11-29-01-31-33.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 1",
+          "filename": "TimelineBenchmark_flingWarm_iter001_2026-11-29-01-32-31.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 2",
+          "filename": "TimelineBenchmark_flingWarm_iter002_2026-11-29-01-33-30.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 3",
+          "filename": "TimelineBenchmark_flingWarm_iter003_2026-11-29-01-34-28.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 4",
+          "filename": "TimelineBenchmark_flingWarm_iter004_2026-11-29-01-35-27.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 5",
+          "filename": "TimelineBenchmark_flingWarm_iter005_2026-11-29-01-36-26.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 6",
+          "filename": "TimelineBenchmark_flingWarm_iter006_2026-11-29-01-37-24.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 7",
+          "filename": "TimelineBenchmark_flingWarm_iter007_2026-11-29-01-38-22.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 8",
+          "filename": "TimelineBenchmark_flingWarm_iter008_2026-11-29-01-39-20.perfetto-trace"
+        },
+        {
+          "type": "PerfettoTrace",
+          "label": "Trace Iteration 9",
+          "filename": "TimelineBenchmark_flingWarm_iter009_2026-11-29-01-40-18.perfetto-trace"
+        }
+      ],
+      "sampledMetricsSummary": {
+        "frameDurationCpuMs": {
+          "P50": 3.028333,
+          "P90": 4.6632916,
+          "P95": 5.983292199999997,
+          "P99": 19.315533360000003,
+          "perIteration": [
+            {
+              "frames": 1541,
+              "max": 25.729
+            },
+            {
+              "frames": 1662,
+              "max": 61.57
+            },
+            {
+              "frames": 1410,
+              "max": 100.105
+            },
+            {
+              "frames": 1523,
+              "max": 96.564
+            },
+            {
+              "frames": 1618,
+              "max": 69.96
+            },
+            {
+              "frames": 1667,
+              "max": 56.358
+            },
+            {
+              "frames": 1581,
+              "max": 27.295
+            },
+            {
+              "frames": 1721,
+              "max": 39.616
+            },
+            {
+              "frames": 1683,
+              "max": 79.307
+            },
+            {
+              "frames": 1659,
+              "max": 51.856
+            }
+          ]
+        },
+        "frameOverrunMs": {
+          "P50": -11.818209,
+          "P90": -9.2688594,
+          "P95": -7.9724636,
+          "P99": 4.010807520000025,
+          "perIteration": [
+            {
+              "frames": 1541,
+              "max": 12.832,
+              "janky": 4,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1662,
+              "max": 125.248,
+              "janky": 19,
+              "over100ms": 1,
+              "over250ms": 0
+            },
+            {
+              "frames": 1410,
+              "max": 84.052,
+              "janky": 46,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1523,
+              "max": 80.367,
+              "janky": 54,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1618,
+              "max": 96.562,
+              "janky": 61,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1667,
+              "max": 40.222,
+              "janky": 89,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1581,
+              "max": 11.845,
+              "janky": 2,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1721,
+              "max": 25.585,
+              "janky": 141,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1683,
+              "max": 63.588,
+              "janky": 18,
+              "over100ms": 0,
+              "over250ms": 0
+            },
+            {
+              "frames": 1659,
+              "max": 38.799,
+              "janky": 25,
+              "over100ms": 0,
+              "over250ms": 0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "note": "Trimmed: per-frame arrays dropped; per iteration, frames, longest, and (overrun) frames over 0, 100 and 250 ms are kept."
+}

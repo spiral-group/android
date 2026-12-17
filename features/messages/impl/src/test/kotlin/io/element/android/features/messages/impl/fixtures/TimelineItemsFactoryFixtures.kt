@@ -8,7 +8,10 @@
 
 package io.element.android.features.messages.impl.fixtures
 
+import io.element.android.features.messages.api.timeline.TextPillificator
 import io.element.android.features.messages.impl.messagesummary.FakeMessageSummaryFormatter
+import io.element.android.features.messages.impl.spiral.content.SpiralContentFactory
+import io.element.android.features.messages.impl.spiral.rows.SpiralRows
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactory
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
 import io.element.android.features.messages.impl.timeline.factories.event.TimelineItemContentFactory
@@ -31,6 +34,7 @@ import io.element.android.features.messages.test.timeline.FakeTextPillificator
 import io.element.android.features.poll.test.pollcontent.FakePollContentStateFactory
 import io.element.android.libraries.androidutils.filesize.FakeFileSizeFormatter
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.eventformatter.api.TimelineEventFormatter
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.htmlrenderer.test.FakeHtmlMessageParser
@@ -38,6 +42,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.permalink.FakePermalinkParser
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.libraries.mediaviewer.test.util.FileExtensionExtractorWithoutValidation
 import io.element.android.services.toolbox.test.strings.FakeStringProvider
 import io.element.android.tests.testutils.testCoroutineDispatchers
@@ -54,13 +59,14 @@ internal fun TestScope.aTimelineItemsFactoryCreator(): TimelineItemsFactory.Crea
 internal fun aTimelineItemContentFactory(
     timelineEventFormatter: TimelineEventFormatter = aTimelineEventFormatter(),
     matrixClient: FakeMatrixClient = FakeMatrixClient(),
+    textPillificator: TextPillificator = FakeTextPillificator(), // AGENT-PLATFORM: counts the text contents built
 ): TimelineItemContentFactory = TimelineItemContentFactory(
     messageFactory = TimelineItemContentMessageFactory(
         fileSizeFormatter = FakeFileSizeFormatter(),
         fileExtensionExtractor = FileExtensionExtractorWithoutValidation(),
         htmlConverterProvider = FakeHtmlConverterProvider(),
         permalinkParser = FakePermalinkParser(),
-        textPillificator = FakeTextPillificator(),
+        textPillificator = textPillificator, // AGENT-PLATFORM
         htmlMessageParser = FakeHtmlMessageParser(),
         featureFlagService = FakeFeatureFlagService(),
     ),
@@ -79,10 +85,12 @@ internal fun aTimelineItemContentFactory(
     sessionId = matrixClient.sessionId,
     dateFormatter = FakeDateFormatter(),
     stringProvider = FakeStringProvider(),
+    spiralContentFactory = SpiralContentFactory(matrixClient.sessionId, aToolsRules(), aPostRules(), SpiralTemplateTitles.None), // AGENT-PLATFORM
 )
 
 internal fun TestScope.aTimelineItemsFactory(
     config: TimelineItemsFactoryConfig,
+    textPillificator: TextPillificator = FakeTextPillificator(), // AGENT-PLATFORM
 ): TimelineItemsFactory {
     val matrixClient = FakeMatrixClient()
     return TimelineItemsFactory(
@@ -92,6 +100,7 @@ internal fun TestScope.aTimelineItemsFactory(
                 return TimelineItemEventFactory(
                     contentFactory = aTimelineItemContentFactory(
                         matrixClient = matrixClient,
+                        textPillificator = textPillificator, // AGENT-PLATFORM
                     ),
                     matrixClient = matrixClient,
                     dateFormatter = FakeDateFormatter(),
@@ -107,6 +116,9 @@ internal fun TestScope.aTimelineItemsFactory(
             ),
         ),
         timelineItemGrouper = TimelineItemGrouper(),
+        spiralRows = SpiralRows(SpiralContentFactory(matrixClient.sessionId, aToolsRules(), aPostRules(), SpiralTemplateTitles.None)), // AGENT-PLATFORM
+        sessionId = matrixClient.sessionId, // AGENT-PLATFORM
+        dateFormatter = FakeDateFormatter(), // AGENT-PLATFORM
         config = config
     )
 }
@@ -118,3 +130,11 @@ internal fun aTimelineEventFormatter(): TimelineEventFormatter {
         }
     }
 }
+
+// AGENT-PLATFORM: the SDK's answers for a post's row, faked: every post square and playable
+private fun aPostRules() = FakeSpiralPostArtifacts(
+    displayAspectResult = { 1.0 },
+    isRuntimeSupportedResult = { true },
+    livePostMarkerBodyPrefixResult = { "📌 " },
+    livePostMarkerResult = { _, _ -> null },
+)

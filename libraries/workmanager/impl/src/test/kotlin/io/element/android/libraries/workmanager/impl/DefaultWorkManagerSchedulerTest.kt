@@ -51,6 +51,21 @@ class DefaultWorkManagerSchedulerTest {
         verify { workManager.cancelAllWorkByTag("notifications-$sessionId") }
     }
 
+    // AGENT-PLATFORM: a tap on an approval's notification is never sent for an account that signed out (W5 § 11.2)
+    @Test
+    fun `a sign-out cancels the session's approval actions by their tag`() = runTest {
+        val sessionId = "@session1:matrix.org"
+        val sessionObserver = FakeSessionObserver()
+        val workManager = spyk<WorkManager>()
+        DefaultWorkManagerScheduler(lazyWorkManager = lazy { workManager }, sessionObserver = sessionObserver)
+
+        sessionObserver.onSessionDeleted(sessionId)
+        runCurrent()
+
+        verify { workManager.cancelAllWorkByTag("spiral_approval_action-$sessionId") }
+        verify(exactly = 0) { workManager.cancelAllWorkByTag("spiral_approval_action-@other:matrix.org") }
+    }
+
     @Test
     fun `submit builds the request and enqueues it`() = runTest {
         val workManager = spyk<WorkManager>()

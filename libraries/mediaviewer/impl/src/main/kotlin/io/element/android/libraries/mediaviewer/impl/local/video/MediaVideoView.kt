@@ -61,6 +61,9 @@ import io.element.android.libraries.mediaviewer.impl.local.player.rememberExoPla
 import io.element.android.libraries.mediaviewer.impl.local.player.seekToEnsurePlaying
 import io.element.android.libraries.mediaviewer.impl.local.player.togglePlay
 import io.element.android.libraries.mediaviewer.impl.local.rememberLocalMediaViewState
+import io.element.android.libraries.mediaviewer.impl.viewer.spiral.BigPlayButton // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.viewer.spiral.LocalDoubleClickToZoom // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.viewer.spiral.VideoAutoplay // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 import kotlinx.coroutines.delay
@@ -234,6 +237,7 @@ private fun ExoPlayerMediaVideoView(
                     .fillMaxSize()
                     .zoomable(
                         state = localMediaViewState.zoomableState,
+                        onDoubleClick = LocalDoubleClickToZoom.current, // AGENT-PLATFORM: 2.5× in Spiral's viewer (W10 § 6.1)
                         onClick = {
                             autoHideController++
                             mediaPlayerControllerState = mediaPlayerControllerState.copy(
@@ -254,6 +258,16 @@ private fun ExoPlayerMediaVideoView(
                     playerView.player = null
                 },
             )
+        }
+        // AGENT-PLATFORM: the big ▶ before the first frame and after the end (W10 § 6.1)
+        if (localMedia != null &&
+            VideoAutoplay.showsBigPlay(
+                mediaPlayerControllerState.isPlaying,
+                mediaPlayerControllerState.progressInMillis,
+                mediaPlayerControllerState.durationInMillis,
+            )
+        ) {
+            BigPlayButton(onClick = { exoPlayer.togglePlay() }, modifier = Modifier.align(Alignment.Center))
         }
         if (localMedia != null) {
             MediaPlayerControllerView(
@@ -337,16 +351,15 @@ private fun ExoPlayerLifecycleHelper(
         }
     }
 
-    var needsAutoPlay by remember { mutableStateOf(autoplay) }
-    LaunchedEffect(needsAutoPlay, isDisplayed, mediaPlayerControllerState.isReady) {
-        val isReadyAndNotPlaying = mediaPlayerControllerState.isReady && !mediaPlayerControllerState.isPlaying
-        if (needsAutoPlay && isDisplayed && isReadyAndNotPlaying) {
-            // When displayed, start autoplaying
-            exoPlayer.play()
-            needsAutoPlay = false
-        } else if (!isDisplayed && mediaPlayerControllerState.isPlaying) {
-            // If not displayed, make sure to pause the video
-            exoPlayer.pause()
+    // AGENT-PLATFORM: a page that settles plays again each time, not only the first; a paused one stays paused (W10 § 6.1)
+    val videoAutoplay = remember { VideoAutoplay(autoplay) }
+    LaunchedEffect(isDisplayed) { videoAutoplay.onDisplayedChange(isDisplayed) } // AGENT-PLATFORM
+    LaunchedEffect(videoAutoplay.needsPlay, isDisplayed, mediaPlayerControllerState.isReady) {
+        // AGENT-PLATFORM
+        when (videoAutoplay.decide(isDisplayed, mediaPlayerControllerState.isReady, mediaPlayerControllerState.isPlaying)) {
+            VideoAutoplay.Action.Play -> exoPlayer.play()
+            VideoAutoplay.Action.Pause -> exoPlayer.pause()
+            VideoAutoplay.Action.None -> Unit
         }
     }
 

@@ -27,17 +27,20 @@ class InReplyToDetailTest {
     fun `map - with a not ready InReplyTo return expected object`() {
         assertThat(
             InReplyTo.Pending(AN_EVENT_ID).map(
-                permalinkParser = FakePermalinkParser()
+                permalinkParser = FakePermalinkParser(), // AGENT-PLATFORM
+                ownUserId = A_USER_ID, // AGENT-PLATFORM
             )
         ).isEqualTo(InReplyToDetails.Loading(AN_EVENT_ID))
         assertThat(
             InReplyTo.NotLoaded(AN_EVENT_ID).map(
-                permalinkParser = FakePermalinkParser()
+                permalinkParser = FakePermalinkParser(), // AGENT-PLATFORM
+                ownUserId = A_USER_ID, // AGENT-PLATFORM
             )
         ).isEqualTo(InReplyToDetails.Loading(AN_EVENT_ID))
         assertThat(
             InReplyTo.Error(AN_EVENT_ID, "a message").map(
-                permalinkParser = FakePermalinkParser()
+                permalinkParser = FakePermalinkParser(), // AGENT-PLATFORM
+                ownUserId = A_USER_ID, // AGENT-PLATFORM
             )
         ).isEqualTo(InReplyToDetails.Error(AN_EVENT_ID, "a message"))
     }
@@ -54,7 +57,8 @@ class InReplyToDetailTest {
             )
         )
         val inReplyToDetails = inReplyTo.map(
-            permalinkParser = FakePermalinkParser()
+            permalinkParser = FakePermalinkParser(), // AGENT-PLATFORM
+            ownUserId = A_USER_ID, // AGENT-PLATFORM
         )
         assertThat(inReplyToDetails).isNotNull()
         assertThat((inReplyToDetails as InReplyToDetails.Ready).textContent).isNull()
@@ -81,7 +85,7 @@ class InReplyToDetailTest {
             )
         )
         assertThat(
-            (inReplyTo.map(permalinkParser = FakePermalinkParser()) as InReplyToDetails.Ready).textContent
+            (inReplyTo.map(permalinkParser = FakePermalinkParser(), ownUserId = A_USER_ID) as InReplyToDetails.Ready).textContent // AGENT-PLATFORM
         ).isEqualTo("Hello!")
     }
 
@@ -103,7 +107,7 @@ class InReplyToDetailTest {
             )
         )
         assertThat(
-            (inReplyTo.map(permalinkParser = FakePermalinkParser()) as InReplyToDetails.Ready).textContent
+            (inReplyTo.map(permalinkParser = FakePermalinkParser(), ownUserId = A_USER_ID) as InReplyToDetails.Ready).textContent // AGENT-PLATFORM
         ).isEqualTo("**Hello!**")
     }
 }

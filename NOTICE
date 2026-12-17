@@ -1,0 +1,101 @@
+Spiral for Android
+Copyright 2026 the Spiral authors.
+
+"The Spiral authors" is Andrii Panasiuk, the individual developer who
+publishes Spiral and holds the copyright in Spiral's code. Spiral is the
+product's name, not a company.
+
+Source requests: support@spiral.md
+
+Whose code this is
+------------------
+
+This product is a modified version of Element X Android,
+Copyright 2025-2026 Element Creations Ltd.
+Copyright 2021-2026 New Vector Ltd.
+
+- Element's code is licensed under the GNU Affero General Public License
+  v3.0 only (LICENSE). That includes every Element file modified for
+  Spiral, and every file Spiral made from Element's code.
+  - An Element file modified in place keeps Element's header unchanged;
+    Spiral's changes in it are marked "AGENT-PLATFORM".
+  - A few Element files carry Element's own later fixes, taken from
+    Element's history ahead of the next update and unmarked because they
+    are Element's: RoomMemberMapper.kt and RustSyncService.kt in
+    libraries/matrix/impl, with their tests RoomMemberMapperTest.kt,
+    RustSyncServiceTest.kt and FakeFfiSyncService.kt (Element X Android
+    commits fe42018faf and 677490676d, in its v26.12.0).
+  - A file Spiral made from Element's code (renamed, copied, adapted or
+    generated from Element's files) keeps the header of the Element file
+    it came from and adds the line "Modified <year> by the Spiral
+    authors.". tools/spiral/element-derived-files.txt lists every file
+    that carries that line and the Element file each one came from.
+- Spiral's code is licensed under the GNU Affero General Public License
+  v3.0 or, at your option, any later version. It is every file whose
+  header reads "Copyright <year> the Spiral authors." with
+  "SPDX-License-Identifier: AGPL-3.0-or-later".
+- LICENSE-COMMERCIAL is Element's notice that Element also licenses its own
+  code commercially. It covers Element's code only and gives no rights in
+  Spiral's.
+- The app as a whole, Element's code and Spiral's combined, is distributed
+  under AGPL-3.0-only, the terms of Element's code.
+
+Additional permission under section 7 of the AGPL
+-------------------------------------------------
+
+As the holders of the copyright in Spiral's code, the Spiral authors give
+you permission to convey a work that contains Spiral's code through Apple's
+App Store, or a similar app store whose terms restrict what recipients may
+do with the copy they receive (for example a device limit or a ban on
+redistribution), provided that you meet every other condition of the
+license, and in particular that the Corresponding Source of the version you
+convey is available to everyone who receives it, under the same license.
+This permission covers Spiral's code only. It gives no permission for
+Element's code or anyone else's; their own licenses apply to it. You may
+remove this permission from your copies, as section 7 allows.
+
+The corresponding source for every release, and how to build it, is listed
+in SOURCES.md and BUILDING.md.
+
+Generated files
+---------------
+
+Some of Spiral's files are generated from Spiral's design sources, which
+are not published: Spiral's colours (libraries/compound/src/main/kotlin/
+io/element/android/compound/tokens/spiral/generated), which
+tools/spiral/gen-spiral-android.mjs writes from them and from the
+compound-design-tokens fork, and the app's icon and marks
+(appicon/spiral, ic_notification and the spiral_logo drawables), which
+tools/spiral/gen-spiral-icon.mjs writes. For those files the generated
+output committed here is the preferred form for making changes, and so it
+is their source: edit them directly. The generators are published so you
+can see how the files were made; they need the design sources to run.
+The same icon generator converts the ic_spiral_* glyphs and the
+spiral_spark* and spiral_chat_background_{light,dark} pictures from the
+asset catalog of the published Spiral for iOS, and
+tools/spiral/strings/ios_to_android.py converts Spiral's strings
+(libraries/spiral-strings) from it.
+
+It includes software from:
+- matrix-rust-sdk and matrix-rust-components-kotlin (Apache-2.0), The
+  Matrix.org Foundation C.I.C. and contributors, modified by the Spiral
+  authors; the app links the Android library built from them;
+- LiveKit client-sdk-android (Apache-2.0), LiveKit, Inc., modified by the
+  Spiral authors;
+- compound-design-tokens (AGPL-3.0-only), Element, modified by the Spiral
+  authors; its generated colours are in libraries/compound;
+- spiral-app-shell (AGPL-3.0-or-later), the Spiral authors; the
+  Interactive Posts runtime the app serves to its posts;
+- the libraries pinned in gradle/libs.versions.toml, under their own
+  licenses. Settings > About > Open source licenses lists them with their
+  licences.
+
+Not Spiral's and not open source: the Google Play build (the gplay flavour)
+also contains libraries of Google's that Google licenses under its own
+terms, not an open-source licence (https://developer.android.com/studio/terms.html):
+Google Play services (play-services-base, -basement, -cloud-messaging,
+-location, -stats, -tasks), Firebase's firebase-iid-interop, the Play
+Install Referrer (installreferrer), and Play Age Signals (age-signals, with
+Play's core-common). Their source is not part of this
+product's source. The rest of Firebase Cloud Messaging is Apache-2.0. The
+fdroid flavour is built without these closed libraries (see BUILDING.md).

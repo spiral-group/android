@@ -9,8 +9,8 @@
 package io.element.android.compound.colors
 
 import io.element.android.compound.tokens.generated.SemanticColors
-import io.element.android.compound.tokens.generated.compoundColorsDark
-import io.element.android.compound.tokens.generated.compoundColorsLight
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsDark as compoundColorsDark // AGENT-PLATFORM: Spiral's palette
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsLight as compoundColorsLight // AGENT-PLATFORM: Spiral's palette
 
 data class SemanticColorsLightDark(
     val light: SemanticColors,

@@ -20,6 +20,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.ui.room.IdentityRoomMember
 import io.element.android.libraries.matrix.ui.room.RoomMemberIdentityStateChange
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.clickOn
@@ -46,7 +47,9 @@ class IdentityChangeStateViewTest : RobolectricTest() {
         onNodeWithText("@alice:localhost", substring = true).assertExists("should display user mxid")
         onNodeWithText("Alice", substring = true).assertExists("should display user displayname")
 
-        clickOn(res = CommonStrings.action_dismiss)
+        // AGENT-PLATFORM: the button says «Got it», not «Dismiss», which reads as rejecting the person
+        onNodeWithText("Dismiss").assertDoesNotExist()
+        clickOn(res = SpiralStrings.crypto_identity_change_pin_violation_got_it_spiral)
         eventsRecorder.assertSingle(IdentityChangeEvent.PinIdentity(UserId("@alice:localhost")))
     }
 

@@ -29,14 +29,14 @@ import dev.zacsweers.metro.ContributesBinding
 import io.element.android.compound.theme.AvatarColors
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.SemanticColors
-import io.element.android.compound.tokens.generated.compoundColorsDark
-import io.element.android.compound.tokens.generated.compoundColorsLight
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrixmedia.api.InitialsAvatarBitmapGenerator
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsDark as compoundColorsDark // AGENT-PLATFORM: Spiral's palette
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsLight as compoundColorsLight // AGENT-PLATFORM: Spiral's palette
 
 @ContributesBinding(AppScope::class)
 class DefaultInitialsAvatarBitmapGenerator : InitialsAvatarBitmapGenerator {

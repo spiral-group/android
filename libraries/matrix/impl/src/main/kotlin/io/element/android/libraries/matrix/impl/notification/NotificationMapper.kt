@@ -53,7 +53,9 @@ class NotificationMapper(
                     isEncrypted = item.roomInfo.isEncrypted.orFalse(),
                     isNoisy = item.isNoisy.orFalse(),
                     timestamp = timestamp,
-                    content = notificationContentMapper.map(item.event).getOrThrow(),
+                    // AGENT-PLATFORM: Spiral's own events first, from the raw event; then upstream's (A13 § 9.3)
+                    content = SpiralNotificationContent.of(item.rawEvent)
+                        ?: notificationContentMapper.map(item.event).getOrThrow(),
                     hasMention = item.hasMention.orFalse(),
                     roomJoinRule = item.roomInfo.joinRule?.map(),
                 )

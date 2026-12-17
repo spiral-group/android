@@ -41,7 +41,8 @@ class DefaultSessionObserverTest {
                 io = UnconfinedTestDispatcher(),
                 computation = UnconfinedTestDispatcher(),
                 main = UnconfinedTestDispatcher(),
-            )
+            ),
+            removalCleanups = emptySet(), // AGENT-PLATFORM
         )
     }
 

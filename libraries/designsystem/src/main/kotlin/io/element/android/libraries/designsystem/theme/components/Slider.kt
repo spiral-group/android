@@ -30,6 +30,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.libraries.designsystem.preview.ElementThemedPreview
 import io.element.android.libraries.designsystem.preview.PreviewGroup
 
@@ -47,7 +48,8 @@ fun Slider(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     useCustomLayout: Boolean = false,
 ) {
-    val thumbColor = ElementTheme.colors.iconOnSolidPrimary
+    // AGENT-PLATFORM: the dot on the iconPrimary thumb; Spiral's on-solid white vanishes on it in dark (SpiralInverseFill.kt)
+    val thumbColor = ElementTheme.colors.onInverseFill
     var isUserInteracting by remember { mutableStateOf(false) }
     LaunchedEffect(interactionSource) {
         interactionSource.interactions.collect { interaction ->

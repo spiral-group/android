@@ -30,6 +30,9 @@ import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.UserEventPermissions
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureEvent
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
+import io.element.android.features.messages.impl.spiral.rows.throttleLatest
+import io.element.android.features.messages.impl.spiral.seen.TimelineSeenController
+import io.element.android.features.messages.impl.spiral.ui.SpiralReadProgress
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactory
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
@@ -59,6 +62,9 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.core.asEventId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
+import io.element.android.libraries.matrix.api.room.RoomLeaveWork
+import io.element.android.libraries.matrix.api.room.RoomMembersState
+import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
 import io.element.android.libraries.matrix.api.room.roomMembers
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
@@ -66,6 +72,7 @@ import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemEventOrigin
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
+import io.element.android.libraries.spiralrules.people.SpiralAgentId
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction.DisplayFirstTimelineItems
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction.NotificationToMessage
@@ -73,22 +80,29 @@ import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.api.finishLongRunningTransaction
 import io.element.android.services.analyticsproviders.api.AnalyticsUserData
+import io.element.android.services.appnavstate.api.AppForegroundStateService
+import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import kotlin.time.Duration.Companion.milliseconds
 
 const val FOCUS_ON_PINNED_EVENT_DEBOUNCE_DURATION_IN_MILLIS = 200L
 
@@ -113,10 +127,13 @@ class TimelinePresenter(
     private val snackbarDispatcher: SnackbarDispatcher,
     private val analyticsService: AnalyticsService,
     private val liveLocationShareManager: ActiveLiveLocationShareManager,
-    private val markAsFullyRead: MarkAsFullyRead,
     private val timelineProtectionPresenter: Presenter<TimelineProtectionState>,
     private val clipboardHelper: ClipboardHelper,
     private val toastHelper: ToastHelper,
+    // AGENT-PLATFORM: what "New" and the receipts need (W3 § 3)
+    appForegroundStateService: AppForegroundStateService,
+    roomLeaveWork: RoomLeaveWork,
+    systemClock: SystemClock,
 ) : Presenter<TimelineState> {
     private val tag = "TimelinePresenter"
 
@@ -129,11 +146,24 @@ class TimelinePresenter(
     }
     private val timelineItemsFactory: TimelineItemsFactory = timelineItemsFactoryCreator.create(
         config = TimelineItemsFactoryConfig(
-            computeReadReceipts = true,
+            computeReadReceipts = false, // AGENT-PLATFORM: no readers' avatars in rows; ticks and Seen by come from the read progress (W3 § 4)
             computeReactions = true,
+            isDm = room.info().isDm, // AGENT-PLATFORM: the first build already hides what a DM hides
         )
     )
     private var timelineItems by mutableStateOf<ImmutableList<TimelineItem>>(persistentListOf())
+
+    /** AGENT-PLATFORM: "New", the receipts and the opening of the room's live timeline, for as long as the chat's node lives (W3 § 3). */
+    val seen = TimelineSeenController(
+        room = room,
+        timelineController = timelineController,
+        sessionPreferencesStore = sessionPreferencesStore,
+        foreground = appForegroundStateService,
+        roomLeaveWork = roomLeaveWork,
+        clock = systemClock,
+        sessionCoroutineScope = sessionCoroutineScope,
+        repass = { timelineItemsFactory.repass() },
+    ).also { timelineItemsFactory.seenPass = it }
 
     private var timelineItemsStructureVersion by mutableIntStateOf(0)
 
@@ -152,6 +182,7 @@ class TimelinePresenter(
         selectionState.value = SelectionState.Disabled
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class) // AGENT-PLATFORM: flatMapLatest
     @Composable
     override fun present(): TimelineState {
         LaunchedEffect(Unit) {
@@ -173,12 +204,6 @@ class TimelinePresenter(
         val messageShieldDialogData: MutableState<MessageShieldData?> = remember { mutableStateOf(null) }
         var sendFailureDialogState by remember { mutableStateOf<SendFailureDialogState>(SendFailureDialogState.Hidden) }
 
-        // Forces [JumpToUnreadState.Hidden] until the next RoomInfo push. Set after a
-        // [TimelineEvent.MarkAllAsRead] await completes so the FAB hides without waiting for
-        // the SDK to push a refreshed fully-read marker; the after-await ordering means any
-        // RoomInfo update racing the mark-as-read call has already landed and can't undo this.
-        val suppressJumpToUnread = remember { mutableStateOf(false) }
-
         val resolveVerifiedUserSendFailureState = resolveVerifiedUserSendFailurePresenter.present()
         val isLive by remember {
             timelineController.isLive()
@@ -195,10 +220,13 @@ class TimelinePresenter(
         }
 
         val timelineProtectionState = timelineProtectionPresenter.present()
+        val seenState by seen.state.collectAsState() // AGENT-PLATFORM
 
         fun handleEvent(event: TimelineEvent) {
             when (event) {
                 is TimelineEvent.LoadMore -> {
+                    // AGENT-PLATFORM: the opening loads its own pages
+                    if (event.direction == Timeline.PaginationDirection.BACKWARDS && seen.holdsBackPagination()) return
                     if (event.direction == Timeline.PaginationDirection.FORWARDS) {
                         if (timelineMode is Timeline.Mode.Thread) {
                             // Do not paginate forwards in thread mode, as it's not supported
@@ -217,6 +245,8 @@ class TimelinePresenter(
                         if (event.firstIndex == 0) {
                             newEventState.value = NewEventState.None
                         }
+                        // AGENT-PLATFORM: the room's live timeline sends what was seen (VisibleRows); a thread keeps upstream's receipts
+                        if (seen.isTracking) return
                         Timber.tag(tag).d("## sendReadReceiptIfNeeded firstVisibleIndex: ${event.firstIndex}")
                         sessionCoroutineScope.launch {
                             val sendPublicReadReceipts = sessionPreferencesStore.isSendPublicReadReceiptsEnabled().first()
@@ -258,22 +288,31 @@ class TimelinePresenter(
                 }
                 is TimelineEvent.FocusOnEvent -> room.roomCoroutineScope.launch {
                     focusRequestState.value = FocusRequestState.Requested(event.eventId, event.debounce)
+                    seen.onFocusRequested(event.eventId) // AGENT-PLATFORM: a link or a push comes before the first unread
                     delay(event.debounce)
                     Timber.tag(tag).d("Started focus on ${event.eventId}")
                     focusOnEvent(event.eventId, focusRequestState)
                 }.start()
                 is TimelineEvent.OnFocusEventRender -> {
+                    seen.onFocusFound() // AGENT-PLATFORM
                     // If there was a pending 'notification tap opens timeline' transaction, finish it now we're focused in the required event
                     analyticsService.finishLongRunningTransaction(NotificationToMessage)
 
                     focusRequestState.value = focusRequestState.value.onFocusEventRender()
                 }
                 is TimelineEvent.ClearFocusRequestState -> {
+                    seen.onFocusCleared() // AGENT-PLATFORM: a focus that is gone holds no receipts back
                     focusRequestState.value = FocusRequestState.None
                 }
                 is TimelineEvent.JumpToLive -> {
+                    seen.onFocusCleared() // AGENT-PLATFORM
                     timelineController.focusOnLive()
                 }
+                // AGENT-PLATFORM: what the screen tells "New" (W3 § 3)
+                is TimelineEvent.OnVisibleRows -> seen.onVisible(event.rows)
+                is TimelineEvent.OnAtEnd -> seen.onAtEnd(event.isAtEnd)
+                is TimelineEvent.OnOpeningPlaced -> seen.onOpeningPlaced(event.isAwayFromEnd)
+                TimelineEvent.OnPersonScrolled -> seen.onMoved()
                 is TimelineEvent.EnterSelectionMode -> {
                     selectionState.value = SelectionState.Active(event.action, persistentSetOf(event.eventId))
                 }
@@ -294,14 +333,6 @@ class TimelinePresenter(
                     exitSelectionMode()
                 }
                 TimelineEvent.HideShieldDialog -> messageShieldDialogData.value = null
-                TimelineEvent.MarkAllAsRead -> sessionCoroutineScope.launch {
-                    val latestEventId = room.liveTimeline.getLatestEventId().getOrElse {
-                        Timber.tag(tag).w(it, "Failed to get latest event id to mark as fully read")
-                        null
-                    } ?: return@launch
-                    markAsFullyRead(room.roomId, latestEventId)
-                    suppressJumpToUnread.value = true
-                }
                 is TimelineEvent.ShowShieldDialog -> messageShieldDialogData.value = event.messageShieldData
                 is TimelineEvent.ShowSendFailureDialog -> {
                     val (_, sendStateFailure) = event.event.pendingSend() ?: return
@@ -395,16 +426,49 @@ class TimelinePresenter(
                 .onEach { eventIdsToDeselect -> selectionState.value = selectionState.value.deselect(eventIdsToDeselect) }
                 .launchIn(this)
 
-            timelineController.timelineItems()
-                .onEach { items ->
+            // AGENT-PLATFORM: with whether the items are the live timeline's, for "New"
+            timelineController.activeTimelineFlow()
+                .flatMapLatest { timeline -> timeline.timelineItems.map { it to (timeline.mode == Timeline.Mode.Live) } }
+                .throttleLatest(REBUILD_WINDOW) // AGENT-PLATFORM: a burst of SDK updates lands together (W3 § 2.2)
+                .onEach { (items, isLiveItems) ->
                     val parent = analyticsService.getLongRunningTransaction(DisplayFirstTimelineItems)
                     val transaction = parent?.startChild("timelineItemsFactory.replaceWith", "Processing timeline items")
                     transaction?.putExtraData(AnalyticsUserData.TIMELINE_ITEM_COUNT, items.count().toString())
-                    timelineItemsFactory.replaceWith(timelineItems = items)
+                    timelineItemsFactory.replaceWith(timelineItems = items, isLive = isLiveItems) // AGENT-PLATFORM
                     transaction?.finish()
                 }
-                .onEach(redactedVoiceMessageManager::onEachMatrixTimelineItem)
+                .onEach { (items, _) -> redactedVoiceMessageManager.onEachMatrixTimelineItem(items) } // AGENT-PLATFORM
                 .flowOn(dispatchers.computation)
+                .launchIn(this)
+
+            // AGENT-PLATFORM: what the rows pass hides depends on whether the room is a DM, which may change under built rows
+            room.roomInfoFlow
+                .map { it.isDm }
+                .distinctUntilChanged()
+                .onEach { timelineItemsFactory.setIsDm(it) }
+                .launchIn(this)
+            // AGENT-PLATFORM: whose receipt an agent's doesn't stand for (W3 § 4)
+            room.roomInfoFlow
+                .map { info -> info.heroes.singleOrNull()?.userId?.value?.takeIf { info.isDm } }
+                .distinctUntilChanged()
+                .onEach { timelineItemsFactory.setDmUserId(it) }
+                .launchIn(this)
+            // AGENT-PLATFORM: an agent's «Not translated» marker counts only while it is a joined member (skipped-translation-marker.md § 5)
+            room.membersStateFlow
+                .map { state ->
+                    // Only our agents' count: a set of them, not the whole room
+                    state.roomMembers()
+                        ?.filter { it.membership == RoomMembershipState.JOIN && SpiralAgentId.isLocalAgent(it.userId.value, room.sessionId.value) }
+                        ?.mapTo(HashSet()) { it.userId.value }
+                }
+                .distinctUntilChanged()
+                .onEach { timelineItemsFactory.setJoinedMembers(it) }
+                .launchIn(this)
+            // AGENT-PLATFORM: members load on demand; a marker is worth it, once, from the cache first
+            timelineItemsFactory.hasSkipMarkers
+                .filter { it }
+                .take(1)
+                .onEach { if (room.membersStateFlow.value is RoomMembersState.Unknown) room.updateMembers() }
                 .launchIn(this)
         }
 
@@ -426,19 +490,14 @@ class TimelinePresenter(
         //  - Hidden: feature flag off, no marker, caught-up (marker loaded but no virtual item),
         //    or initial load (no items yet).
         val jumpToUnread = remember { mutableStateOf<JumpToUnreadState>(JumpToUnreadState.Hidden) }
-        // The SDK is authoritative again once it pushes a new fully-read marker, so drop the
-        // post-mark-as-read suppression and let the recompute below pick up the new value.
-        LaunchedEffect(roomInfo.fullyReadEventId) {
-            suppressJumpToUnread.value = false
-        }
         LaunchedEffect(
             timelineItemsStructureVersion,
             displayJumpToUnread,
             roomInfo.fullyReadEventId,
             roomInfo.numUnreadMessages,
-            suppressJumpToUnread.value,
         ) {
-            if (!displayJumpToUnread || suppressJumpToUnread.value) {
+            // AGENT-PLATFORM: no Mark all as read, so nothing suppresses it (W3 § 3.6)
+            if (!displayJumpToUnread) {
                 jumpToUnread.value = JumpToUnreadState.Hidden
                 return@LaunchedEffect
             }
@@ -491,7 +550,13 @@ class TimelinePresenter(
             perms.userEventPermissions()
         }
         val renderReadReceipts by sessionPreferencesStore.isRenderReadReceiptsEnabled().collectAsState(initial = true)
-        val timelineRoomInfo by remember(typingNotificationState, roomCallState, roomInfo, renderReadReceipts) {
+        // AGENT-PLATFORM: the room's live timeline draws its ticks and Seen by from the read progress (W3 § 4)
+        val readProgressState by timelineItemsFactory.readProgress.collectAsState()
+        val readProgress = remember(readProgressState, renderReadReceipts) {
+            SpiralReadProgress(readProgressState, isShown = renderReadReceipts, seenBy = timelineItemsFactory::seenBy).takeIf { seen.isTracking }
+        }
+        // AGENT-PLATFORM: typing is TimelineState's, so a typing change doesn't remake the room info every row takes (A15 § 10.2)
+        val timelineRoomInfo by remember(roomCallState, roomInfo, renderReadReceipts) {
             derivedStateOf {
                 TimelineRoomInfo(
                     currentUserId = room.sessionId,
@@ -502,7 +567,6 @@ class TimelinePresenter(
                     userHasPermissionToSendReaction = userEventPermissions.canSendReaction,
                     roomCallState = roomCallState,
                     pinnedEventIds = roomInfo.pinnedEventIds,
-                    typingNotificationState = typingNotificationState,
                     predecessorRoom = room.predecessorRoom(),
                 )
             }
@@ -527,6 +591,9 @@ class TimelinePresenter(
             jumpToUnread = jumpToUnread.value,
             selectionState = selectionState.value,
             useNewTimelineEventRenderer = useNewTimelineEventRenderer,
+            seen = seenState, // AGENT-PLATFORM
+            readProgress = readProgress, // AGENT-PLATFORM
+            typingNotificationState = typingNotificationState, // AGENT-PLATFORM
             eventSink = ::handleEvent,
         )
     }
@@ -538,6 +605,7 @@ class TimelinePresenter(
         if (timelineItemIndexer.isKnown(eventId)) {
             val index = timelineItemIndexer.indexOf(eventId)
             focusRequestState.value = FocusRequestState.Success(eventId = eventId, index = index)
+            seen.onFocusFound() // AGENT-PLATFORM: a drag may cancel the scroll to it, and its render with it
             return
         }
 
@@ -546,12 +614,14 @@ class TimelinePresenter(
 
         val threadId = room.threadRootIdForEvent(eventId).getOrElse {
             focusRequestState.value = FocusRequestState.Failure(it)
+            seen.onFocusCleared() // AGENT-PLATFORM: it will never appear
             return
         }
 
         if (timelineController.mainTimelineMode() is Timeline.Mode.Thread && threadId == null) {
             // We are in a thread timeline, and the event isn't part of a thread, we need to navigate back to the room
             focusRequestState.value = FocusRequestState.None
+            seen.onFocusCleared() // AGENT-PLATFORM
             navigator.navigateToRoom(room.roomId, eventId, calculateServerNamesForRoom(room))
         } else {
             Timber.tag(tag).d("Focusing on event $eventId - thread $threadId")
@@ -560,14 +630,17 @@ class TimelinePresenter(
                     when (result) {
                         is EventFocusResult.FocusedOnLive -> {
                             focusRequestState.value = FocusRequestState.Success(eventId = eventId)
+                            seen.onFocusFound() // AGENT-PLATFORM
                         }
                         is EventFocusResult.IsInThread -> {
                             val currentThreadId = (timelineController.mainTimelineMode() as? Timeline.Mode.Thread)?.threadRootId
                             if (currentThreadId == result.threadId) {
                                 // It's the same thread, we just focus on the event
                                 focusRequestState.value = FocusRequestState.Success(eventId = eventId)
+                                seen.onFocusFound() // AGENT-PLATFORM
                             } else {
                                 focusRequestState.value = FocusRequestState.Success(eventId = result.threadId.asEventId())
+                                seen.onFocusCleared() // AGENT-PLATFORM: the event is shown in its thread, not here
                                 // It's part of a thread we're not in, let's open it in another timeline
                                 navigator.navigateToThread(result.threadId, eventId)
                             }
@@ -576,6 +649,7 @@ class TimelinePresenter(
                 }
                 .onFailure {
                     focusRequestState.value = FocusRequestState.Failure(it)
+                    seen.onFocusCleared() // AGENT-PLATFORM: it will never appear
                 }
         }
     }
@@ -606,8 +680,9 @@ class TimelinePresenter(
             newMostRecentItemId != prevMostRecentItemIdValue
 
         if (hasNewEvent) {
-            // Scroll to bottom if the new event is from me, even if sent from another device
-            newEventState.value = if (newMostRecentItem.isMine) NewEventState.FromMe else NewEventState.FromOther
+            // AGENT-PLATFORM: to the end only for what this device sends; another device's is followed only at the end (W3 § 3.8)
+            val isSentHere = newMostRecentItem.isMine && newMostRecentItem.origin == TimelineItemEventOrigin.LOCAL
+            newEventState.value = if (isSentHere) NewEventState.FromMe else NewEventState.FromOther
         }
         prevMostRecentItemId.value = newMostRecentItemId
     }
@@ -678,3 +753,6 @@ private fun calculateServerNamesForRoom(room: JoinedRoom): List<String> {
         }
         .take(3)
 }
+
+// AGENT-PLATFORM: at most one rebuild of the rows per window, the newest state (W3 § 2.2)
+private val REBUILD_WINDOW = 50.milliseconds

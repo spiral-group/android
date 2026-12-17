@@ -12,6 +12,7 @@ import android.content.Context
 import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState // AGENT-PLATFORM
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -22,9 +23,15 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.features.messages.impl.actionlist.ActionListPresenter
+import io.element.android.features.messages.impl.actionlist.model.TimelineItemActionPostProcessor
+import io.element.android.features.messages.impl.spiral.drafts.SpiralPostHosts // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.posts.spiralPostTimeline // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.posts.underPostViewer // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.di.TimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.spiralpost.api.LocalSpiralPostTimeline // AGENT-PLATFORM
+import io.element.android.features.spiralpost.api.SpiralPostTimeline // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
 import io.element.android.libraries.androidutils.system.openUrlInExternalApp
 import io.element.android.libraries.androidutils.toast.ToastHelper
@@ -50,11 +57,15 @@ class PinnedMessagesListNode(
     presenterFactory: PinnedMessagesListPresenter.Factory,
     actionListPresenterFactory: ActionListPresenter.Factory,
     private val timelineItemPresenterFactories: TimelineItemPresenterFactories,
+    spiralPostTimelineFactory: SpiralPostTimeline.Factory, // AGENT-PLATFORM: the timeline's live posts (W9 § 4.1)
     private val permalinkParser: PermalinkParser,
     private val emojiPickerRenderer: EmojiPickerRenderer,
     private val clipboardHelper: ClipboardHelper,
     private val toastHelper: ToastHelper,
+    private val spiralPostHosts: SpiralPostHosts, // AGENT-PLATFORM: the room's line about refused moves of the list's posts
 ) : Node(buildContext, plugins = plugins), PinnedMessagesListNavigator {
+    private val spiralPosts = spiralPostTimeline(spiralPostTimelineFactory) // AGENT-PLATFORM
+
     interface Callback : Plugin {
         fun handleEventClick(event: TimelineItem.Event, canUseOverlay: Boolean)
         fun handleGalleryItemClick(event: TimelineItem.Event, galleryItemIndex: Int, canUseOverlay: Boolean)
@@ -70,7 +81,7 @@ class PinnedMessagesListNode(
     private val presenter = presenterFactory.create(
         navigator = this,
         actionListPresenter = actionListPresenterFactory.create(
-            postProcessor = PinnedMessagesListTimelineActionPostProcessor(),
+            postProcessor = TimelineItemActionPostProcessor.Default, // AGENT-PLATFORM: SpiralActionRules has the pinned list's rules
             timelineMode = Timeline.Mode.PinnedEvents,
         )
     )
@@ -113,6 +124,7 @@ class PinnedMessagesListNode(
         val canUseOverlay = !isTalkbackActive() && !hasExternalKeyboard()
         CompositionLocalProvider(
             LocalTimelineItemPresenterFactories provides timelineItemPresenterFactories,
+            LocalSpiralPostTimeline provides spiralPosts, // AGENT-PLATFORM
         ) {
             val context = LocalContext.current
             val view = LocalView.current
@@ -137,8 +149,10 @@ class PinnedMessagesListNode(
                     }
                 },
                 emojiPickerRenderer = emojiPickerRenderer,
-                modifier = modifier
+                modifier = modifier.underPostViewer(spiralPosts.isViewerOpen.collectAsState().value), // AGENT-PLATFORM
             )
+            // AGENT-PLATFORM: a post open full screen, over the whole list (W9 § 4.8); the line about refused moves over it, within its focus
+            spiralPosts.Viewer(over = { spiralPostHosts.PinnedListOverlays() })
         }
     }
 }

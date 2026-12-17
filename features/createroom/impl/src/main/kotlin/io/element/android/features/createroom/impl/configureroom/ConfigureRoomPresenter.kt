@@ -47,6 +47,7 @@ import io.element.android.libraries.matrix.ui.room.address.RoomAddressValidityEf
 import io.element.android.libraries.mediapickers.api.PickerProvider
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProvider
 import io.element.android.libraries.mediaupload.api.MediaPreProcessor
+import io.element.android.libraries.mediaupload.api.readBytesAndDelete
 import io.element.android.libraries.permissions.api.PermissionsEvent
 import io.element.android.libraries.permissions.api.PermissionsPresenter
 import io.element.android.services.analytics.api.AnalyticsService
@@ -311,7 +312,7 @@ class ConfigureRoomPresenter(
             deleteOriginal = false,
             mediaOptimizationConfig = mediaOptimizationConfigProvider.get(),
         ).getOrThrow()
-        val byteArray = preprocessed.file.readBytes()
+        val byteArray = preprocessed.readBytesAndDelete() // AGENT-PLATFORM: its own files, by path
         return matrixClient.uploadMedia(MimeTypes.Jpeg, byteArray).getOrThrow()
     }
 }

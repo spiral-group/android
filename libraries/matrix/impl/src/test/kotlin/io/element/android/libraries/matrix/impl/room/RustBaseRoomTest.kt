@@ -11,6 +11,9 @@ package io.element.android.libraries.matrix.impl.room
 import app.cash.turbine.TurbineTestContext
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import io.element.android.appconfig.SpiralEnvironment // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.core.EventId // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.core.RoomId // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.room.RoomMember
@@ -19,6 +22,7 @@ import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevels
 import io.element.android.libraries.matrix.api.timeline.item.event.MembershipChange
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoom
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListService
+import io.element.android.libraries.matrix.impl.permalink.NoSpiralLinkException // AGENT-PLATFORM
 import io.element.android.libraries.matrix.test.A_DEVICE_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
@@ -142,6 +146,32 @@ class RustBaseRoomTest {
         assertThat(result).isEqualTo(RoomMember.Role.Admin)
 
         rustBaseRoom.destroy()
+    }
+
+    // AGENT-PLATFORM: what is shared is a Spiral link, and nothing for another server's room (W2, § 8)
+    @Test
+    fun `a room's link is by its alias on our server, else by its id, and none of another server`() = runTest {
+        val ours = RoomId("!PGBmctdJNFwoAOHtvM:${SpiralEnvironment.SERVER_NAME}")
+        val byAlias = createRustBaseRoom(innerRoom = FakeFfiRoom(roomId = ours, canonicalAlias = "#general:${SpiralEnvironment.SERVER_NAME}"))
+        assertThat(byAlias.getPermalink().getOrNull()).isEqualTo("https://${SpiralEnvironment.SERVER_NAME}/c/general")
+        val byId = createRustBaseRoom(innerRoom = FakeFfiRoom(roomId = ours, canonicalAlias = "#general:matrix.org"))
+        assertThat(byId.getPermalink().getOrNull()).isEqualTo("https://${SpiralEnvironment.SERVER_NAME}/!PGBmctdJNFwoAOHtvM")
+        val foreign = createRustBaseRoom(innerRoom = FakeFfiRoom(roomId = RoomId("!abc:matrix.org")))
+        assertThat(foreign.getPermalink().exceptionOrNull()).isInstanceOf(NoSpiralLinkException::class.java)
+        listOf(byAlias, byId, foreign).forEach { it.destroy() }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `a message's link is by the room's id, and none of another server or an old event id`() = runTest {
+        val event = EventId("\$WUzJ-abZT4jooldYohZlI8ueLnHGrng5De38aiOg31M")
+        val ours = createRustBaseRoom(innerRoom = FakeFfiRoom(roomId = RoomId("!PGBmctdJNFwoAOHtvM:${SpiralEnvironment.SERVER_NAME}")))
+        assertThat(ours.getPermalinkFor(event).getOrNull())
+            .isEqualTo("https://${SpiralEnvironment.SERVER_NAME}/!PGBmctdJNFwoAOHtvM/${event.value}")
+        assertThat(ours.getPermalinkFor(EventId("\$old:server")).exceptionOrNull()).isInstanceOf(NoSpiralLinkException::class.java)
+        val foreign = createRustBaseRoom(innerRoom = FakeFfiRoom(roomId = RoomId("!abc:matrix.org")))
+        assertThat(foreign.getPermalinkFor(event).exceptionOrNull()).isInstanceOf(NoSpiralLinkException::class.java)
+        listOf(ours, foreign).forEach { it.destroy() }
     }
 
     private suspend fun TestScope.leaveRoomAndObserveMembershipChange(

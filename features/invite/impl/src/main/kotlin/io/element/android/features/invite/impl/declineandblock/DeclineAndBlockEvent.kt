@@ -13,5 +13,8 @@ sealed interface DeclineAndBlockEvent {
     data object ToggleReportRoom : DeclineAndBlockEvent
     data object ToggleBlockUser : DeclineAndBlockEvent
     data object Decline : DeclineAndBlockEvent
+
+    // AGENT-PLATFORM: the person read that the invite may be their own assistant's, and declines anyway
+    data object DeclineAfterWarning : DeclineAndBlockEvent
     data object ClearDeclineAction : DeclineAndBlockEvent
 }

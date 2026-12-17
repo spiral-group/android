@@ -1,0 +1,14 @@
+[
+ {"steps":["reg K1"],"answers":[204],"requests":["R K1 S"],"desired":"K1","stale":[],"work":false},
+ {"steps":["reg K1"],"answers":[500],"requests":["R K1 S"],"desired":"K1","stale":[],"work":true},
+ {"steps":["reg K1","work"],"answers":[500,204],"requests":["R K1 S","R K1 S"],"desired":"K1","stale":[],"work":false},
+ {"steps":["reg K1"],"answers":[400],"requests":["R K1 S"],"desired":"K1","stale":[],"work":false},
+ {"steps":["reg K1"],"answers":[401],"requests":["R K1 S"],"desired":"K1","stale":[],"work":false},
+ {"steps":["reg K1","reg K2","rem K1"],"answers":[204,204,204],"requests":["R K1 S","R K2 S","D K1"],"desired":"K2","stale":[],"work":false,"note":"rotation"},
+ {"steps":["reg K1","rem K1"],"answers":[204,"offline"],"requests":["R K1 S","D K1"],"desired":null,"stale":["K1"],"work":true,"note":"switch off, offline"},
+ {"steps":["reg K1","rem K1","reg K1"],"answers":[204,"offline",204],"requests":["R K1 S","D K1","R K1 S"],"desired":"K1","stale":[],"work":false,"note":"off and on"},
+ {"steps":["reg K1","end"],"answers":[204,204],"requests":["R K1 S","D K1"],"desired":null,"stale":[],"work":false},
+ {"steps":["reg K1","end"],"answers":[204,"slow 10s"],"requests":["R K1 S","D K1"],"desired":null,"stale":["K1"],"work":false,"note":"bounded; the key may still be on the server, nothing is confirmed there"},
+ {"steps":["reg K1","end","reg K1"],"answers":[204,204],"requests":["R K1 S","D K1"],"desired":null,"stale":[],"work":false,"note":"ended sessions don't register"},
+ {"steps":["reg U at unifiedpush"],"answers":[],"requests":[],"desired":null,"stale":[],"work":false}
+]

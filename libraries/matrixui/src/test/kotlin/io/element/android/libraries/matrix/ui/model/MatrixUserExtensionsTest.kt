@@ -83,7 +83,8 @@ class MatrixUserExtensionsTest : RobolectricTest() {
                 matrixUser.getFullName()
             }
         }.test {
-            assertThat(awaitItem()).isEqualTo("displayName (@alice:server.org)")
+            // AGENT-PLATFORM: the ID is isolated left to right, so it reads «@alice:server.org» in an RTL sentence
+            assertThat(awaitItem()).isEqualTo("displayName (\u2066@alice:server.org\u2069)")
         }
     }
 
@@ -96,7 +97,7 @@ class MatrixUserExtensionsTest : RobolectricTest() {
         moleculeFlow(RecompositionMode.Immediate) {
             matrixUser.getFullName()
         }.test {
-            assertThat(awaitItem()).isEqualTo(A_USER_ID.value)
+            assertThat(awaitItem()).isEqualTo("\u2066${A_USER_ID.value}\u2069") // AGENT-PLATFORM: isolated, as above
         }
     }
 }

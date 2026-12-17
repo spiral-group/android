@@ -21,7 +21,7 @@ import io.element.android.features.startchat.impl.userlist.aRecentDirectRoomList
 import io.element.android.features.startchat.impl.userlist.aUserListState
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.ui.model.getBestName
-import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
 import io.element.android.tests.testutils.EventsRecorder
@@ -74,7 +74,8 @@ class StartChatViewTest : RobolectricTest() {
                 ),
                 onInviteFriendsClick = it
             )
-            val text = activity!!.getString(CommonStrings.action_invite_friends_to_app, "test")
+            // AGENT-PLATFORM: the row is Invite to Spiral (A16-6)
+            val text = activity!!.getString(SpiralStrings.screen_invite_people_title)
             onNodeWithText(text).performClick()
         }
     }

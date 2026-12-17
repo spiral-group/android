@@ -1,0 +1,15 @@
+[
+ {"card":"generic","action":"approve","http":200,"delivery":"sent","ui":"close"},
+ {"card":"generic","action":"reject","http":200,"delivery":"not_sent","ui":"close"},
+ {"card":"generic","action":"approve","http":200,"delivery":"deferred","ui":"close"},
+ {"card":"generic","action":"edit","http":200,"delivery":"send_failed","ui":"alert:screen_approval_detail_send_failed_title","ok":"close"},
+ {"card":"block_request","action":"approve","http":200,"delivery":"applied","ui":"stay_blocked"},
+ {"card":"unknown","action":"approve","http":200,"delivery":"applied","ui":"close"},
+ {"card":"block_request","action":"approve","http":500,"ui":"alert:screen_approval_detail_block_failed_title","ok":"retry"},
+ {"card":"block_request","action":"reject","http":500,"ui":"alert:generic","ok":"stay"},
+ {"card":"first_contact","action":"approve","http":409,"type":"/errors/target-blocked","ui":"alert:screen_approval_detail_target_blocked_title","ok":"close"},
+ {"card":"first_contact","action":"approve","http":409,"type":"/errors/agent-paused","ui":"alert:screen_approval_detail_agent_paused_title","ok":"stay"},
+ {"card":"first_contact","action":"reject","http":409,"type":"/errors/conflict","ui":"alert:screen_approval_detail_already_closed_title","ok":"close"},
+ {"card":"first_contact","action":"approve","http":404,"type":"/errors/approval-not-found","ui":"alert:screen_approval_detail_not_found_title","ok":"close"},
+ {"card":"first_contact","action":"approve","http":404,"type":"/errors/not-found","ui":"alert:generic","ok":"stay"}
+]

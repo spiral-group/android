@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.messages.impl.R
+import io.element.android.features.messages.impl.spiral.ui.chatBackgroundChip // AGENT-PLATFORM
 import io.element.android.libraries.designsystem.atomic.molecules.ComposerAlertMolecule
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
@@ -64,6 +65,7 @@ fun TimelineItemRoomBeginningView(
                     stringResource(id = R.string.screen_room_timeline_beginning_of_room, roomName)
                 }
                 Text(
+                    modifier = Modifier.chatBackgroundChip(), // AGENT-PLATFORM: a chip on the picture (W3 § 6.1)
                     color = ElementTheme.colors.textSecondary,
                     style = ElementTheme.typography.fontBodyMdRegular,
                     text = text,

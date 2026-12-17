@@ -32,9 +32,13 @@ interface MediaPreProcessor {
     ): Result<MediaUploadInfo>
 
     /**
-     * Clean up any temporary files or resources used during the media processing.
+     * AGENT-PLATFORM: whoever sends deletes the files it got from [process], by path (MediaUploadInfo.allFiles); no caller empties the
+     * pre-processor's shared folders, which may hold another send's files. What a process death leaves goes here, at a session's start.
+     *
+     * Deletes the files [process] made that are older than [maxAgeMillis] at [nowMillis]: those nobody is sending any more.
+     * @return how many it deleted.
      */
-    fun cleanUp()
+    fun removeOrphans(nowMillis: Long, maxAgeMillis: Long): Int
 
     data class Failure(override val cause: Throwable?) : Exception(cause)
 }

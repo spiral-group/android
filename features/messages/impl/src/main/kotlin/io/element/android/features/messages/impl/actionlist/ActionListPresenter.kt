@@ -21,25 +21,11 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.features.messages.impl.UserEventPermissions
 import io.element.android.features.messages.impl.actionlist.model.TimelineItemAction
-import io.element.android.features.messages.impl.actionlist.model.TimelineItemActionComparator
 import io.element.android.features.messages.impl.actionlist.model.TimelineItemActionPostProcessor
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailureFactory
+import io.element.android.features.messages.impl.spiral.actions.SpiralActionRules
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
-import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContentWithAttachment
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemGalleryContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
-import io.element.android.features.messages.impl.timeline.model.event.canBeCopied
-import io.element.android.features.messages.impl.timeline.model.event.canBeForwarded
-import io.element.android.features.messages.impl.timeline.model.event.canReact
-import io.element.android.features.messages.impl.timeline.model.event.captionOrNull
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.dateformatter.api.DateFormatter
 import io.element.android.libraries.dateformatter.api.DateFormatterMode
@@ -57,6 +43,8 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private const val MAX_REACTIONS = 10 // AGENT-PLATFORM
 
 interface ActionListPresenter : Presenter<ActionListState> {
     interface Factory {
@@ -89,9 +77,8 @@ class DefaultActionListPresenter(
         ): DefaultActionListPresenter
     }
 
-    private val comparator = TimelineItemActionComparator()
-
-    private val suggestedEmojis = persistentListOf("👍️", "👎️", "🔥", "❤️", "👏")
+    // AGENT-PLATFORM: iOS's tapbacks, with the same keys, so that both apps' reactions group (W3 § 15.1, decision 335)
+    private val suggestedEmojis = persistentListOf("❤️", "👍️", "👎️", "😂", "‼️", "❓")
 
     @Composable
     override fun present(): ActionListState {
@@ -120,6 +107,7 @@ class DefaultActionListPresenter(
                     pinnedEventIds = pinnedEventIds,
                     target = target,
                     isThreadsEnabled = isThreadsEnabled.value,
+                    hasReaders = event.hasReaders, // AGENT-PLATFORM
                 )
             }
         }
@@ -137,6 +125,7 @@ class DefaultActionListPresenter(
         pinnedEventIds: ImmutableList<EventId>,
         target: MutableState<ActionListState.Target>,
         isThreadsEnabled: Boolean,
+        hasReaders: Boolean, // AGENT-PLATFORM
     ) = launch {
         target.value = ActionListState.Target.Loading(timelineItem)
 
@@ -146,10 +135,16 @@ class DefaultActionListPresenter(
             isDeveloperModeEnabled = isDeveloperModeEnabled,
             isEventPinned = pinnedEventIds.contains(timelineItem.eventId),
             isThreadsEnabled = isThreadsEnabled,
+            hasReaders = hasReaders, // AGENT-PLATFORM
         )
 
         val verifiedUserSendFailure = userSendFailureFactory.create(timelineItem.localSendState)
-        val displayEmojiReactions = usersEventPermissions.canSendReaction && timelineItem.content.canReact()
+        // AGENT-PLATFORM: none on a failed message, in the pinned list or on media screens (W3 § 15.1)
+        val displayEmojiReactions = SpiralActionRules.canReact(
+            item = timelineItem,
+            permissions = usersEventPermissions,
+            flags = actionFlags(isDeveloperModeEnabled, pinnedEventIds.contains(timelineItem.eventId), isThreadsEnabled),
+        )
 
         if (actions.isNotEmpty() || displayEmojiReactions || verifiedUserSendFailure != VerifiedUserSendFailure.None) {
             val recentEmojis = getRecentEmojis().getOrNull()?.toImmutableList() ?: persistentListOf()
@@ -163,9 +158,9 @@ class DefaultActionListPresenter(
                 displayEmojiReactions = displayEmojiReactions,
                 verifiedUserSendFailure = verifiedUserSendFailure,
                 actions = actions.toImmutableList(),
-                // Merge suggested and recent emojis, removing duplicates and returning at most 100
+                // Merge suggested and recent emojis, removing duplicates and returning at most 10
                 recentEmojis = (suggestedEmojis + recentEmojis).distinct()
-                    .take(100)
+                    .take(MAX_REACTIONS) // AGENT-PLATFORM: ten in all (W3 § 15.1)
                     .toImmutableList()
             )
         } else {
@@ -179,93 +174,18 @@ class DefaultActionListPresenter(
         isDeveloperModeEnabled: Boolean,
         isEventPinned: Boolean,
         isThreadsEnabled: Boolean,
+        hasReaders: Boolean, // AGENT-PLATFORM
     ): List<TimelineItemAction> {
-        val canRedact = timelineItem.isMine && usersEventPermissions.canRedactOwn || !timelineItem.isMine && usersEventPermissions.canRedactOther
-        return buildSet {
-            if (timelineItem.canBeRepliedTo && usersEventPermissions.canSendMessage) {
-                if (isThreadsEnabled && timelineMode !is Timeline.Mode.Thread && timelineItem.isRemote) {
-                    // If threads are enabled, we can reply in thread if the item is remote
-                    add(TimelineItemAction.ReplyInThread)
-                    add(TimelineItemAction.Reply)
-                } else {
-                    if (!isThreadsEnabled && timelineItem.threadInfo is TimelineItemThreadInfo.ThreadResponse) {
-                        // If threads are not enabled, we can reply in a thread if the item is already in the thread
-                        add(TimelineItemAction.ReplyInThread)
-                    } else {
-                        // Otherwise, we can only reply in the room
-                        add(TimelineItemAction.Reply)
-                    }
-                }
-            }
-            if (timelineItem.isRemote && timelineItem.content.canBeForwarded()) {
-                add(TimelineItemAction.Forward)
-            }
-            if (timelineItem.isEditable && usersEventPermissions.canSendMessage) {
-                if (timelineItem.content is TimelineItemEventContentWithAttachment ||
-                    timelineItem.content is TimelineItemGalleryContent ||
-                    timelineItem.content is TimelineItemAttachmentsContent) {
-                    // Caption
-                    val caption = timelineItem.content.captionOrNull()
-                    if (caption == null) {
-                        add(TimelineItemAction.AddCaption)
-                    } else {
-                        add(TimelineItemAction.EditCaption)
-                        add(TimelineItemAction.RemoveCaption)
-                    }
-                } else if (timelineItem.content is TimelineItemPollContent) {
-                    add(TimelineItemAction.EditPoll)
-                } else {
-                    add(TimelineItemAction.Edit)
-                }
-            }
-            if (canRedact && timelineItem.content is TimelineItemPollContent && !timelineItem.content.isEnded) {
-                add(TimelineItemAction.EndPoll)
-            }
-            val canPinUnpin = usersEventPermissions.canPinUnpin && timelineItem.isRemote
-            if (canPinUnpin) {
-                if (isEventPinned) {
-                    add(TimelineItemAction.Unpin)
-                } else {
-                    add(TimelineItemAction.Pin)
-                }
-            }
-            if (timelineItem.content.canBeCopied()) {
-                add(TimelineItemAction.CopyText)
-            } else if (timelineItem.content.captionOrNull().isNullOrBlank().not()) {
-                add(TimelineItemAction.CopyCaption)
-            }
-            if (timelineItem.isRemote) {
-                add(TimelineItemAction.CopyLink)
-            }
-            if (isDeveloperModeEnabled) {
-                add(TimelineItemAction.ViewSource)
-            }
-            if (!timelineItem.isMine) {
-                add(TimelineItemAction.ReportContent)
-            }
-            if (canRedact) {
-                add(TimelineItemAction.Redact)
-            }
-        }
-            .postFilter(timelineItem.content)
-            .sortedWith(comparator)
+        // AGENT-PLATFORM: the menu's rules are Spiral's, in one place (W3 § 15.1, A15 § 9.1)
+        return SpiralActionRules.actions(timelineItem, usersEventPermissions, actionFlags(isDeveloperModeEnabled, isEventPinned, isThreadsEnabled), hasReaders)
             .let(postProcessor::process)
     }
-}
 
-/**
- * Post filter the actions based on the content of the event.
- */
-private fun Iterable<TimelineItemAction>.postFilter(content: TimelineItemEventContent): Iterable<TimelineItemAction> {
-    return filter { action ->
-        when (content) {
-            is TimelineItemRtcNotificationContent,
-            is TimelineItemLegacyCallInviteContent,
-            is TimelineItemStateContent -> action == TimelineItemAction.ViewSource
-            is TimelineItemRedactedContent -> {
-                action == TimelineItemAction.ViewSource || action == TimelineItemAction.Unpin
-            }
-            else -> true
-        }
-    }
+    // AGENT-PLATFORM
+    private fun actionFlags(isDeveloperModeEnabled: Boolean, isEventPinned: Boolean, isThreadsEnabled: Boolean) = SpiralActionRules.Flags(
+        timelineMode = timelineMode,
+        isThreadsEnabled = isThreadsEnabled,
+        isDeveloperModeEnabled = isDeveloperModeEnabled,
+        isEventPinned = isEventPinned,
+    )
 }

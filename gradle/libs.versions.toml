@@ -31,6 +31,8 @@ accompanist = "0.37.3"
 
 # Test
 test_core = "1.7.0"
+# AGENT-PLATFORM: the timeline's macrobenchmarks (A15 B0; the operator, 2026-11-26)
+test_benchmark = "1.4.1"
 
 # Jetbrain
 datetime = "0.8.0"
@@ -63,8 +65,7 @@ detekt_compose_rules = "0.6.8"
 ktlint = "1.8.0"
 androidx-test-ext-junit = "1.3.0"
 kover = "0.9.11"
-# The native MatrixRTC call component, https://github.com/element-hq/element-call-android
-element_call = "0.1.1"
+# AGENT-PLATFORM: no element-call: Spiral's calls are features/spiralcall over LiveKit (K1-K3 § 6.2)
 
 [libraries]
 # Project
@@ -87,6 +88,10 @@ firebase_appdistribution_gradle = { module = "com.google.firebase:firebase-appdi
 autonomousapps_dependencyanalysis_plugin = { module = "com.autonomousapps:dependency-analysis-gradle-plugin", version.ref = "dependencyAnalysis" }
 ksp_plugin = { module = "com.google.devtools.ksp:symbol-processing-api", version.ref = "ksp" }
 google_tink = "com.google.crypto.tink:tink-android:1.24.0"
+# AGENT-PLATFORM: an invitation across the install, Play builds only (AD17, W2 § 11)
+google_installreferrer = "com.android.installreferrer:installreferrer:2.2"
+# AGENT-PLATFORM: the store's answer to the age check, Play builds only (age-signal-check.md)
+google_agesignals = "com.google.android.play:age-signals:0.0.6"
 jna = "net.java.dev.jna:jna:5.19.1"
 
 # AndroidX
@@ -165,6 +170,7 @@ test_corektx = { module = "androidx.test:core-ktx", version.ref = "test_core" }
 test_arch_core = "androidx.arch.core:core-testing:2.2.0"
 test_junit = "junit:junit:4.13.2"
 test_runner = "androidx.test:runner:1.7.0"
+test_benchmark_macro = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "test_benchmark" } # AGENT-PLATFORM
 test_mockk = "io.mockk:mockk:1.14.12"
 test_konsist = "com.github.jmartinesp:konsist:0.18.0"
 test_turbine = "app.cash.turbine:turbine:1.2.1"
@@ -182,7 +188,11 @@ test_detekt_test = { module = "dev.detekt:detekt-test", version.ref = "detekt" }
 # https://github.com/matrix-org/matrix-rust-components-kotlin/commits/main/sdk/sdk-android/src/main/kotlin/org/matrix/rustcomponents/sdk/matrix_sdk_ffi.kt
 # All new features should not be implemented in the pull request that upgrades the version, developers should
 # only fix API breaks and may add some TODOs.
-matrix_sdk = "org.matrix.rustcomponents:sdk-android:26.11.17"
+# AGENT-PLATFORM: Spiral's own SDK (A4), released as `<upstream>-spiral.N` by spiral-group/matrix-rust-components-kotlin
+# (settings.gradle.kts; its sha256 in gradle/verification-metadata.xml). `strictly`, because Gradle orders `26.11.17-spiral.3`
+# below `26.11.17`: a library that declares the upstream SDK as a plain `require` must neither drag this app onto upstream's
+# build nor resolve silently, but fail at configuration time naming both versions.
+matrix_sdk = { module = "org.matrix.rustcomponents:sdk-android", version = { strictly = "26.11.17-spiral.37" } }
 rustls_platform_verifier = "org.rustls:rustls-platform-verifier:0.2.0"
 
 # Others
@@ -235,13 +245,9 @@ sigpwned_emoji4j = "com.sigpwned:emoji4j-core:16.0.0"
 metro_runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
 
 # Element Call
-element_call_embedded = "io.element.android:element-call-embedded:0.28.2"
-# The native MatrixRTC call component. Versions come from the BOM, so every artifact moves together.
-element_call_bom = { module = "io.element.android:element-call-bom", version.ref = "element_call" }
-element_call_api = { module = "io.element.android:element-call-api" }
-element_call_impl = { module = "io.element.android:element-call" }
-element_call_ui = { module = "io.element.android:element-call-ui" }
-element_call_test = { module = "io.element.android:element-call-test" }
+# AGENT-PLATFORM: Spiral's one-commit fork of LiveKit Android (K1-K3 § 1), released as `<upstream>-spiral.N` by
+# spiral-group/client-sdk-android (settings.gradle.kts; its sha256 in gradle/verification-metadata.xml). `strictly`, as the SDK.
+livekit_android = { module = "io.livekit:livekit-android", version = { strictly = "2.31.0-spiral.7" } }
 
 # Auto services
 google_autoservice = { module = "com.google.auto.service:auto-service", version.ref = "autoservice" }

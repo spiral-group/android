@@ -22,11 +22,13 @@ import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
+import io.element.android.libraries.designsystem.text.isolatedLtr
 import io.element.android.libraries.designsystem.utils.CommonDrawables
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.ThreadId
+import io.element.android.libraries.matrix.api.spiral.posts.SPIRAL_ACTION_EVENT_TYPE
 import io.element.android.libraries.matrix.api.timeline.item.event.EventType
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.model.getAvatarData
@@ -45,6 +47,7 @@ import io.element.android.libraries.push.impl.notifications.model.InviteNotifiab
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.SimpleNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.shortcut.createShortcutId
+import io.element.android.libraries.spiralpush.api.SpiralChannels
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.appnavstate.api.ROOM_OPENED_FROM_NOTIFICATION
 import io.element.android.services.toolbox.api.strings.StringProvider
@@ -122,6 +125,14 @@ interface NotificationCreator {
         }
 
         private const val SEPARATOR = "|"
+
+        // AGENT-PLATFORM: «your move», one notification per post (A13 § 9.3)
+        const val SPIRAL_ACTION_EVENT_ID_EXTRA = "spiral_action_event_id"
+
+        /** The tag of a post's «your move», [postEventId] or, for one that names no post, the move's own [eventId]. */
+        fun spiralActionTag(roomId: RoomId, postOrEventId: String): String = "${spiralActionTagPrefix(roomId)}$postOrEventId"
+
+        fun spiralActionTagPrefix(roomId: RoomId): String = "$roomId${SEPARATOR}spiral.action$SEPARATOR"
     }
 }
 
@@ -215,7 +226,7 @@ class DefaultNotificationCreator(
             .configureWith(notificationAccountParams)
             // Only display the account information if the room is also joined by another account.
             // Always set it, since the builder may have been created from an existing notification.
-            .setSubText(roomInfo.sessionId.value.takeIf { roomInfo.showSessionId })
+            .setSubText(roomInfo.sessionId.value.isolatedLtr().takeIf { roomInfo.showSessionId }) // AGENT-PLATFORM: the account ID, left to right in RTL
             // ID of the corresponding shortcut, for conversation features under API 30+
             // Must match those created in the ShortcutInfoCompat.Builder()
             // for the notification to appear as a "Conversation":
@@ -301,6 +312,10 @@ class DefaultNotificationCreator(
         notificationAccountParams: NotificationAccountParams,
         simpleNotifiableEvent: SimpleNotifiableEvent,
     ): Notification {
+        // AGENT-PLATFORM: «your move» has its own channel, words and tap (A13 § 9.3)
+        if (simpleNotifiableEvent.type == SPIRAL_ACTION_EVENT_TYPE) {
+            return createSpiralActionNotification(notificationAccountParams, simpleNotifiableEvent)
+        }
         val channelId = notificationChannels.getChannelIdForMessage(
             sessionId = simpleNotifiableEvent.sessionId,
             noisy = simpleNotifiableEvent.noisy,
@@ -329,6 +344,37 @@ class DefaultNotificationCreator(
                     priority = NotificationCompat.PRIORITY_LOW
                 }
             }
+            .build()
+    }
+
+    // AGENT-PLATFORM: one per post on Your move; each new move alerts, the same move delivered again doesn't (W1 § 3.1, A13 § 9.3)
+    private fun createSpiralActionNotification(
+        notificationAccountParams: NotificationAccountParams,
+        event: SimpleNotifiableEvent,
+    ): Notification {
+        return NotificationCompat.Builder(context, SpiralChannels.YOUR_MOVE)
+            .setOnlyAlertOnce(event.isUpdated)
+            .setSilent(!event.noisy)
+            .setContentTitle(event.title)
+            .setContentText(event.description)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(event.description))
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            .configureWith(notificationAccountParams)
+            .apply { event.subText?.let(::setSubText) }
+            .setWhen(event.timestamp)
+            .setAutoCancel(true)
+            .addExtras(Bundle().apply { putString(NotificationCreator.SPIRAL_ACTION_EVENT_ID_EXTRA, event.eventId.value) })
+            .setContentIntent(
+                pendingIntentFactory.createOpenRoomPendingIntent(
+                    sessionId = event.sessionId,
+                    roomId = event.roomId,
+                    // The room on the post; the move itself is hidden
+                    eventId = event.postEventId,
+                    extras = Bundle().apply { putBoolean(ROOM_OPENED_FROM_NOTIFICATION, true) },
+                )
+            )
+            .setPriority(if (event.noisy) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .build()
     }
 
@@ -427,7 +473,7 @@ class DefaultNotificationCreator(
         val userId = notificationAccountParams.user.userId
         val text = stringProvider.getString(R.string.notification_error_unified_push_unregistered_android)
         return NotificationCompat.Builder(context, notificationChannels.getChannelIdForTest())
-            .setSubText(userId.value)
+            .setSubText(userId.value.isolatedLtr()) // AGENT-PLATFORM: the account ID, left to right in RTL
             // The text is long and can be truncated so use BigTextStyle.
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentTitle(stringProvider.getString(CommonStrings.dialog_title_warning))
@@ -554,7 +600,9 @@ class DefaultNotificationCreator(
     }
 
     private fun createConversationTitle(roomInfo: RoomEventGroupInfo, threadId: ThreadId?): String {
-        val title = if (threadId != null) {
+        val title = if (threadId != null && roomInfo.isDm) {
+            stringProvider.getString(CommonStrings.common_thread) // AGENT-PLATFORM: as iOS, a direct chat's thread is «Thread»
+        } else if (threadId != null) {
             stringProvider.getString(R.string.notification_thread_in_room, roomInfo.roomDisplayName)
         } else {
             roomInfo.roomDisplayName
@@ -562,7 +610,7 @@ class DefaultNotificationCreator(
         // The system displays the conversation title instead of the subText in the header of the notification,
         // so add the account information to the conversation title when it has to be displayed.
         return if (roomInfo.showSessionId) {
-            "${roomInfo.sessionId.value} · $title"
+            "${roomInfo.sessionId.value.isolatedLtr()} · $title" // AGENT-PLATFORM: the account ID, left to right in RTL
         } else {
             title
         }
@@ -579,7 +627,7 @@ private fun NotificationCompat.Builder.configureWith(notificationAccountParams: 
     setColor(notificationAccountParams.color)
     setGroup(notificationAccountParams.user.userId.value)
     if (notificationAccountParams.showSessionId) {
-        setSubText(notificationAccountParams.user.userId.value)
+        setSubText(notificationAccountParams.user.userId.value.isolatedLtr()) // AGENT-PLATFORM: the account ID, left to right in RTL
     }
 }
 

@@ -21,6 +21,8 @@ import io.element.android.features.joinroom.impl.di.CancelKnockRoom
 import io.element.android.features.joinroom.impl.di.ForgetRoom
 import io.element.android.features.joinroom.impl.di.KnockRoom
 import io.element.android.features.roomdirectory.api.RoomDescription
+import io.element.android.libraries.agents.api.AssistantInviteWatch // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAssistantInviteWatch // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.core.meta.BuildMeta
@@ -1232,6 +1234,7 @@ internal fun createJoinRoomPresenter(
     buildMeta: BuildMeta = aBuildMeta(applicationName = "AppName"),
     acceptDeclineInvitePresenter: Presenter<AcceptDeclineInviteState> = Presenter { anAcceptDeclineInviteState() },
     seenInvitesStore: SeenInvitesStore = InMemorySeenInvitesStore(),
+    assistantInviteWatch: AssistantInviteWatch = FakeAssistantInviteWatch(), // AGENT-PLATFORM
 ): JoinRoomPresenter {
     return JoinRoomPresenter(
         roomId = roomId,
@@ -1247,6 +1250,7 @@ internal fun createJoinRoomPresenter(
         buildMeta = buildMeta,
         acceptDeclineInvitePresenter = acceptDeclineInvitePresenter,
         seenInvitesStore = seenInvitesStore,
+        assistantInviteWatch = assistantInviteWatch, // AGENT-PLATFORM
     )
 }
 

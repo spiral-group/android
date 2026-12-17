@@ -82,6 +82,8 @@ import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
+import io.element.android.libraries.matrix.test.timeline.aMessageContent
+import io.element.android.libraries.matrix.test.timeline.aProfileDetails
 import io.element.android.libraries.matrix.ui.media.contentvalidation.InMemoryEventContentValidationCache
 import io.element.android.libraries.matrix.ui.messages.reply.InReplyToDetails
 import io.element.android.libraries.mediapickers.api.PickerProvider
@@ -114,6 +116,7 @@ import io.element.android.libraries.textcomposer.model.TextEditorState
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.awaitLastSequentialItem
+import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.lambda.any
 import io.element.android.tests.testutils.lambda.assert
 import io.element.android.tests.testutils.lambda.lambdaRecorder
@@ -432,6 +435,114 @@ class MessageComposerPresenterTest : RobolectricTest() {
                     messageType = Composer.MessageType.Text,
                 )
             )
+        }
+    }
+
+    // AGENT-PLATFORM: a message goes at most once, whatever the taps
+    @Test
+    fun `present - two taps on send send one message`() = runTest {
+        val permalinkBuilder = FakePermalinkBuilder(permalinkForUserLambda = { Result.success("") })
+        var sent = 0
+        val presenter = createPresenter(
+            isRichTextEditorEnabled = false,
+            room = FakeJoinedRoom(
+                liveTimeline = FakeTimeline().apply {
+                    sendMessageLambda = { _, _, _, _, _ ->
+                        sent++
+                        Result.success(Unit)
+                    }
+                },
+                typingNoticeResult = { Result.success(Unit) }
+            ),
+            slashCommandService = FakeSlashCommandService(
+                parseResult = { _, _, _ -> SlashCommand.NotACommand }
+            ),
+        )
+        moleculeFlow(RecompositionMode.Immediate) {
+            val state = presenter.present()
+            val messageMarkdown = state.textEditorState.messageMarkdown(permalinkBuilder)
+            remember(state, messageMarkdown) { state }
+        }.test {
+            val initialState = awaitFirstItem()
+            initialState.textEditorState.setMarkdown(A_MESSAGE)
+            val withMessageState = awaitItem()
+            withMessageState.eventSink(MessageComposerEvent.SendMessage)
+            withMessageState.eventSink(MessageComposerEvent.SendMessage)
+            advanceUntilIdle()
+            assertThat(sent).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: once the first send has taken its text, another message goes too, however slow the first one's sending is
+    @Test
+    fun `present - a different message sent while the first one is being sent goes too`() = runTest {
+        val permalinkBuilder = FakePermalinkBuilder(permalinkForUserLambda = { Result.success("") })
+        val sent = mutableListOf<String>()
+        val presenter = createPresenter(
+            isRichTextEditorEnabled = false,
+            room = FakeJoinedRoom(
+                liveTimeline = FakeTimeline().apply {
+                    sendMessageLambda = { body, _, _, _, _ ->
+                        sent += body
+                        Result.success(Unit)
+                    }
+                },
+                typingNoticeResult = { Result.success(Unit) }
+            ),
+            slashCommandService = FakeSlashCommandService(
+                parseResult = { _, _, _ -> SlashCommand.NotACommand }
+            ),
+        )
+        moleculeFlow(RecompositionMode.Immediate) {
+            val state = presenter.present()
+            val messageMarkdown = state.textEditorState.messageMarkdown(permalinkBuilder)
+            remember(state, messageMarkdown) { state }
+        }.test {
+            val initialState = awaitFirstItem()
+            initialState.textEditorState.setMarkdown("First")
+            awaitItem().eventSink(MessageComposerEvent.SendMessage)
+            // The composer is cleared while the first message is still being sent
+            val cleared = awaitItem()
+            assertThat(cleared.textEditorState.messageMarkdown(permalinkBuilder)).isEmpty()
+            assertThat(sent).isEmpty()
+            cleared.textEditorState.setMarkdown("Second")
+            awaitItem().eventSink(MessageComposerEvent.SendMessage)
+            advanceUntilIdle()
+            assertThat(sent).containsExactly("First", "Second").inOrder()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: a draft left in the room comes back there, and never into one of its threads (W3 § 15.4)
+    @Test
+    fun `present - a draft saved on leaving comes back in its room and not in a thread`() = runTest {
+        val drafts = mutableMapOf<Pair<ThreadId?, Boolean>, ComposerDraft>()
+        val draftService = FakeComposerDraftService().apply {
+            loadDraftLambda = { roomId, threadRoot, isVolatile -> drafts[threadRoot to isVolatile].takeIf { roomId == A_ROOM_ID } }
+            saveDraftLambda = { _, threadRoot, draft, isVolatile ->
+                if (draft == null) drafts.remove(threadRoot to isVolatile) else drafts[threadRoot to isVolatile] = draft
+            }
+        }
+        val permalinkBuilder = FakePermalinkBuilder()
+        // In the room: a draft, and the room is left
+        createPresenter(isRichTextEditorEnabled = false, draftService = draftService, permalinkBuilder = permalinkBuilder).test {
+            val initialState = awaitFirstItem()
+            initialState.textEditorState.setMarkdown(A_MESSAGE)
+            initialState.eventSink(MessageComposerEvent.SaveDraft)
+            advanceUntilIdle()
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(drafts.keys).containsExactly(null to false)
+        // A thread of that room has none
+        createPresenter(isRichTextEditorEnabled = false, draftService = draftService, permalinkBuilder = permalinkBuilder, threadRoot = A_THREAD_ID).test {
+            advanceUntilIdle()
+            assertThat(expectMostRecentItem().textEditorState.messageMarkdown(permalinkBuilder)).isEmpty()
+        }
+        // Back in the room: it is there
+        createPresenter(isRichTextEditorEnabled = false, draftService = draftService, permalinkBuilder = permalinkBuilder).test {
+            advanceUntilIdle()
+            assertThat(expectMostRecentItem().textEditorState.messageMarkdown(permalinkBuilder)).isEqualTo(A_MESSAGE)
         }
     }
 
@@ -1574,6 +1685,24 @@ class MessageComposerPresenterTest : RobolectricTest() {
                 .with(value(A_ROOM_ID), value(null), value(false))
 
             ensureAllEventsConsumed()
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `present - a restored reply's details carry the reader, so that a quoted notice can be worded (AD66)`() = runTest {
+        val composerDraftService = FakeComposerDraftService().apply {
+            this.loadDraftLambda = { _, _, _ -> ComposerDraft(plainText = A_MESSAGE, htmlText = null, draftType = ComposerDraftType.Reply(AN_EVENT_ID)) }
+        }
+        val timeline = FakeTimeline().apply {
+            this.loadReplyDetailsLambda = { InReplyTo.Ready(it, aMessageContent("quoted"), A_USER_ID_2, aProfileDetails()) }
+        }
+        val room = FakeJoinedRoom(liveTimeline = timeline, typingNoticeResult = { Result.success(Unit) })
+        val presenter = createPresenter(room = room, draftService = composerDraftService)
+        presenter.test {
+            val mode = consumeItemsUntilPredicate { it.mode is MessageComposerMode.Reply }.last().mode as MessageComposerMode.Reply
+            assertThat((mode.replyToDetails as InReplyToDetails.Ready).spiralOwnUserId).isEqualTo(room.sessionId)
+            cancelAndIgnoreRemainingEvents()
         }
     }
 

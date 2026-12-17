@@ -18,6 +18,8 @@ sealed interface CurrentCall {
 
     data class RoomCall(
         val roomId: RoomId,
+        // AGENT-PLATFORM: the call this device holds behind it, also its own: its room offers no Join (W7 § 8.4)
+        val heldRoomId: RoomId? = null,
     ) : CurrentCall
 
     data class ExternalUrl(

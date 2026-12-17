@@ -20,7 +20,7 @@ object NotificationConfig {
     /**
      * If set to true, the notification for invitation will have two actions to accept or decline the invite.
      */
-    const val SHOW_ACCEPT_AND_DECLINE_INVITE_ACTIONS = true
+    const val SHOW_ACCEPT_AND_DECLINE_INVITE_ACTIONS = false // AGENT-PLATFORM: Reject asks nothing; the own assistant's chat comes once
 
     /**
      * If set to true, the notification will have a "Quick reply" action, allow to compose and send a message to the room.
@@ -28,5 +28,5 @@ object NotificationConfig {
     const val SHOW_QUICK_REPLY_ACTION = true
 
     @ColorInt
-    val NOTIFICATION_ACCENT_COLOR: Int = "#FF0DBD8B".toColorInt()
+    val NOTIFICATION_ACCENT_COLOR: Int = "#FF2E6BE6".toColorInt() // AGENT-PLATFORM: Spiral's blue, for both themes
 }

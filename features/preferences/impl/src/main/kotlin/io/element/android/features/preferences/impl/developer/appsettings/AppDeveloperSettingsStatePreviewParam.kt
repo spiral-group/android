@@ -19,11 +19,7 @@ open class AppDeveloperSettingsStatePreviewParam : PreviewParameterProvider<AppD
     override val values: Sequence<AppDeveloperSettingsState>
         get() = sequenceOf(
             anAppDeveloperSettingsState(),
-            anAppDeveloperSettingsState(
-                customElementCallBaseUrlState = aCustomElementCallBaseUrlState(
-                    baseUrl = "https://call.element.ahoy",
-                )
-            ),
+            // AGENT-PLATFORM: no Element Call base URL to preview (K3-1)
             anAppDeveloperSettingsState(
                 isDeveloperModeEnabled = true,
             ),
@@ -32,25 +28,15 @@ open class AppDeveloperSettingsStatePreviewParam : PreviewParameterProvider<AppD
 
 fun anAppDeveloperSettingsState(
     isDeveloperModeEnabled: Boolean = false,
-    customElementCallBaseUrlState: CustomElementCallBaseUrlState = aCustomElementCallBaseUrlState(),
     traceLogPacks: List<TraceLogPack> = emptyList(),
     eventSink: (AppDeveloperSettingsEvent) -> Unit = {},
 ) = AppDeveloperSettingsState(
     isDeveloperModeEnabled = isDeveloperModeEnabled,
     features = aFeatureUiModelList(),
     rageshakeState = aRageshakePreferencesState(),
-    customElementCallBaseUrlState = customElementCallBaseUrlState,
     tracingLogLevel = AsyncData.Success(LogLevelItem.INFO),
     tracingLogPacks = traceLogPacks.toImmutableList(),
     gitBranch = "feature/awesome-feature",
     gitSha = "1234567890",
     eventSink = eventSink,
-)
-
-fun aCustomElementCallBaseUrlState(
-    baseUrl: String? = null,
-    validator: (String?) -> Boolean = { true },
-) = CustomElementCallBaseUrlState(
-    baseUrl = baseUrl,
-    validator = validator,
 )

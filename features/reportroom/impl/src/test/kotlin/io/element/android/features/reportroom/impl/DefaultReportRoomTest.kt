@@ -9,6 +9,7 @@
 package io.element.android.features.reportroom.impl
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
@@ -29,6 +30,21 @@ class DefaultReportRoomTest {
     private val failureReportRoomLambda =
         lambdaRecorder<String?, Result<Unit>> { _ -> Result.failure(Exception("Report room error")) }
 
+    @Test // AGENT-PLATFORM
+    fun `the own assistant's chat is reported but not left`() = runTest {
+        val leave = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        val report = lambdaRecorder<String?, Result<Unit>> { _ -> Result.success(Unit) }
+        val client = FakeMatrixClient().apply {
+            givenGetRoomResult(roomId, FakeBaseRoom(roomId = roomId, leaveRoomLambda = leave, reportRoomResult = report))
+        }
+        val guard = FakeAssistantChatGuard(result = { false })
+        val result = DefaultReportRoom(client = client, assistantChatGuard = guard)(roomId, shouldReport = true, reason = "", shouldLeave = true)
+        assertThat(result.exceptionOrNull()).isEqualTo(ReportRoom.Exception.LeftRoomFailed)
+        assert(report).isCalledOnce()
+        assert(leave).isNeverCalled()
+        assertThat(guard.checked).containsExactly(roomId)
+    }
+
     @Test
     fun `report room, leave=false, report=false, nothing is called`() = runTest {
         val room = FakeBaseRoom(
@@ -39,7 +55,7 @@ class DefaultReportRoomTest {
         val client = FakeMatrixClient().apply {
             givenGetRoomResult(roomId, room)
         }
-        val reportRoom = DefaultReportRoom(client = client)
+        val reportRoom = DefaultReportRoom(client = client, assistantChatGuard = FakeAssistantChatGuard()) // AGENT-PLATFORM
 
         val result = reportRoom(roomId, shouldReport = false, reason = "", shouldLeave = false)
 
@@ -58,7 +74,7 @@ class DefaultReportRoomTest {
         val client = FakeMatrixClient().apply {
             givenGetRoomResult(roomId, room)
         }
-        val reportRoom = DefaultReportRoom(client = client)
+        val reportRoom = DefaultReportRoom(client = client, assistantChatGuard = FakeAssistantChatGuard()) // AGENT-PLATFORM
 
         val result = reportRoom(roomId, shouldReport = true, reason = "Spam", shouldLeave = false)
 
@@ -79,7 +95,7 @@ class DefaultReportRoomTest {
         val client = FakeMatrixClient().apply {
             givenGetRoomResult(roomId, room)
         }
-        val reportRoom = DefaultReportRoom(client = client)
+        val reportRoom = DefaultReportRoom(client = client, assistantChatGuard = FakeAssistantChatGuard()) // AGENT-PLATFORM
 
         val result = reportRoom(roomId, shouldReport = false, reason = "", shouldLeave = true)
 
@@ -98,7 +114,7 @@ class DefaultReportRoomTest {
         val client = FakeMatrixClient().apply {
             givenGetRoomResult(roomId, room)
         }
-        val reportRoom = DefaultReportRoom(client = client)
+        val reportRoom = DefaultReportRoom(client = client, assistantChatGuard = FakeAssistantChatGuard()) // AGENT-PLATFORM
 
         val result = reportRoom(roomId, shouldReport = true, reason = "Spam", shouldLeave = true)
 
@@ -119,7 +135,7 @@ class DefaultReportRoomTest {
         val client = FakeMatrixClient().apply {
             givenGetRoomResult(roomId, room)
         }
-        val reportRoom = DefaultReportRoom(client = client)
+        val reportRoom = DefaultReportRoom(client = client, assistantChatGuard = FakeAssistantChatGuard()) // AGENT-PLATFORM
 
         val result = reportRoom(roomId, shouldReport = true, reason = "Spam", shouldLeave = true)
 
@@ -139,7 +155,7 @@ class DefaultReportRoomTest {
         val client = FakeMatrixClient().apply {
             givenGetRoomResult(roomId, room)
         }
-        val reportRoom = DefaultReportRoom(client = client)
+        val reportRoom = DefaultReportRoom(client = client, assistantChatGuard = FakeAssistantChatGuard()) // AGENT-PLATFORM
 
         val result = reportRoom(roomId, shouldReport = true, reason = "Spam", shouldLeave = true)
 

@@ -11,6 +11,8 @@ package io.element.android.features.home.impl.search
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,6 +20,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.model.aRoomListRoomSummary
 import io.element.android.libraries.architecture.AsyncData
@@ -28,11 +33,13 @@ import io.element.android.tests.testutils.EnsureCalledOnceWithTwoParams
 import io.element.android.tests.testutils.EnsureNeverCalledWithTwoParams
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.clickOn
+import io.element.android.tests.testutils.paragraphDirectionsOf
 import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.pressBackKey
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 class GlobalSearchViewTest : RobolectricTest() {
     @Test
@@ -309,5 +316,27 @@ class GlobalSearchViewTest : RobolectricTest() {
                 onSelectSearchResult = onSelectSearchResult,
             )
         }
+    }
+
+    /** AGENT-PLATFORM: A room whose name falls back to its alias: the result reads it left to right on an RTL screen. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a room named by its alias reads left to right on a right-to-left screen`() = runAndroidComposeUiTest<ComponentActivity> {
+        val roomId = RoomId("!aHistoryRoom:server.org")
+        val roomResult = SearchHistoryListItem.Room(roomId = roomId, roomInfo = aRoomInfo(id = roomId, name = "#garden:server.org"))
+        setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                GlobalSearchView(
+                    state = aGlobalSearchState(
+                        isSearchActive = true,
+                        queryState = TextFieldState(),
+                        results = AsyncData.Uninitialized,
+                        history = AsyncData.Success(persistentListOf(roomResult)),
+                    ),
+                    onSelectSearchResult = { _, _ -> },
+                )
+            }
+        }
+        assertThat(paragraphDirectionsOf("#garden:server.org")).containsExactly(ResolvedTextDirection.Ltr)
     }
 }

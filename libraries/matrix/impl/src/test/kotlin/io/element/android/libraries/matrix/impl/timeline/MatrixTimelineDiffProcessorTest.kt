@@ -12,7 +12,9 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiTimelineItem
 import io.element.android.libraries.matrix.impl.timeline.item.event.EventTimelineItemMapper
+import io.element.android.libraries.matrix.impl.timeline.item.event.StableEventProviders
 import io.element.android.libraries.matrix.impl.timeline.item.event.TimelineEventContentMapper
+import io.element.android.libraries.matrix.impl.timeline.item.event.rustEventProviders
 import io.element.android.libraries.matrix.impl.timeline.item.virtual.VirtualTimelineItemMapper
 import io.element.android.libraries.matrix.test.A_UNIQUE_ID
 import io.element.android.libraries.matrix.test.A_UNIQUE_ID_2
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.matrix.rustcomponents.sdk.LazyTimelineItemProvider
 import org.matrix.rustcomponents.sdk.TimelineDiff
 
 class MatrixTimelineDiffProcessorTest {
@@ -160,6 +163,7 @@ internal fun TestScope.createMatrixTimelineDiffProcessor(
     timelineItems: MutableSharedFlow<List<MatrixTimelineItem>> = MutableSharedFlow(),
     membershipChangeEventReceivedFlow: MutableSharedFlow<Unit> = MutableSharedFlow(),
     syncedEventReceivedFlow: MutableSharedFlow<Unit> = MutableSharedFlow(),
+    eventProviders: StableEventProviders<LazyTimelineItemProvider> = rustEventProviders(), // AGENT-PLATFORM
     ): MatrixTimelineDiffProcessor {
     val timelineEventContentMapper = TimelineEventContentMapper()
     val timelineItemFactory = MatrixTimelineItemMapper(
@@ -167,7 +171,8 @@ internal fun TestScope.createMatrixTimelineDiffProcessor(
         coroutineScope = this,
         virtualTimelineItemMapper = VirtualTimelineItemMapper(),
         eventTimelineItemMapper = EventTimelineItemMapper(
-            contentMapper = timelineEventContentMapper
+            contentMapper = timelineEventContentMapper,
+            eventProviders = eventProviders, // AGENT-PLATFORM
         )
     )
     return MatrixTimelineDiffProcessor(
@@ -175,5 +180,6 @@ internal fun TestScope.createMatrixTimelineDiffProcessor(
         membershipChangeEventReceivedFlow = membershipChangeEventReceivedFlow,
         syncedEventReceivedFlow = syncedEventReceivedFlow,
         timelineItemMapper = timelineItemFactory,
+        eventProviders = eventProviders, // AGENT-PLATFORM
     )
 }

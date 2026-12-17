@@ -28,7 +28,7 @@ enum class KoverVariant(val variantName: String) {
 val koverVariants = KoverVariant.entries.map { it.variantName }
 
 val localAarProjects = listOf(
-    ":libraries:rustsdk",
+    // AGENT-PLATFORM: no :libraries:rustsdk, upstream's local SDK route is gone (Spiral's Kotlin SDK is sha256-pinned, A4)
     ":libraries:textcomposer:lib"
 )
 

@@ -18,15 +18,10 @@ data class AppDeveloperSettingsState(
     val isDeveloperModeEnabled: Boolean,
     val features: ImmutableList<FeatureUiModel>,
     val rageshakeState: RageshakePreferencesState,
-    val customElementCallBaseUrlState: CustomElementCallBaseUrlState,
+    // AGENT-PLATFORM: no Element Call base URL (K3-1)
     val tracingLogLevel: AsyncData<LogLevelItem>,
     val tracingLogPacks: ImmutableList<TraceLogPack>,
     val gitBranch: String,
     val gitSha: String,
     val eventSink: (AppDeveloperSettingsEvent) -> Unit
-)
-
-data class CustomElementCallBaseUrlState(
-    val baseUrl: String?,
-    val validator: (String?) -> Boolean,
 )

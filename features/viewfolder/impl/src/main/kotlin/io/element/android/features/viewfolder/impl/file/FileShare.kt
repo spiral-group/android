@@ -14,6 +14,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.libraries.androidutils.system.createChooserWithoutSpiral
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.core.meta.BuildMeta
@@ -46,7 +47,7 @@ class DefaultFileShare(
                 .putExtra(Intent.EXTRA_STREAM, shareableUri)
                 .setTypeAndNormalize(MimeTypes.OctetStream)
             withContext(dispatchers.main) {
-                val intent = Intent.createChooser(shareMediaIntent, null)
+                val intent = createChooserWithoutSpiral(context, shareMediaIntent) // AGENT-PLATFORM: Spiral refuses its own files (F4)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
             }

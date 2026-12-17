@@ -13,6 +13,8 @@ import app.cash.molecule.moleculeFlow
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.leaveroom.api.LeaveRoomEvent
+import io.element.android.libraries.agents.api.AssistantChatGuard
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.test.A_ROOM_ID
@@ -25,6 +27,7 @@ import io.element.android.tests.testutils.lambda.assert
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.test.TestScope
@@ -201,6 +204,65 @@ class LeaveBaseRoomPresenterTest {
         }
     }
 
+    @Test // AGENT-PLATFORM
+    fun `present - the own assistant's chat is neither asked about nor left`() = runTest {
+        val leaveRoomLambda = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        val guard = FakeAssistantChatGuard(result = { false })
+        val presenter = createLeaveRoomPresenter(
+            client = FakeMatrixClient().apply {
+                givenGetRoomResult(roomId = A_ROOM_ID, result = FakeBaseRoom(leaveRoomLambda = leaveRoomLambda))
+            },
+            assistantChatGuard = guard,
+        )
+        presenter.stateFlow().test {
+            val initialState = awaitItem()
+            initialState.eventSink(LeaveRoomEvent.LeaveRoom(A_ROOM_ID, needsConfirmation = true))
+            val refused = awaitItem().leaveAction
+            assertThat((refused as AsyncAction.Failure).error).isInstanceOf(AssistantChatNotLeftException::class.java)
+            refused.let { initialState.eventSink(InternalLeaveRoomEvent.ResetState) }
+            awaitItem()
+            initialState.eventSink(LeaveRoomEvent.LeaveRoom(A_ROOM_ID, needsConfirmation = false))
+            skipItems(1) // Skip show progress state
+            assertThat((awaitItem().leaveAction as AsyncAction.Failure).error).isInstanceOf(AssistantChatNotLeftException::class.java)
+        }
+        assertThat(guard.checked).containsExactly(A_ROOM_ID, A_ROOM_ID)
+        leaveRoomLambda.assertions().isNeverCalled()
+    }
+
+    @Test // AGENT-PLATFORM
+    fun `present - a read of the agent spaces that takes a while shows the wait, a quick answer doesn't`() = runTest {
+        val presenter = createLeaveRoomPresenter(
+            client = FakeMatrixClient().apply { givenGetRoomResult(A_ROOM_ID, FakeBaseRoom().apply { givenRoomInfo(aRoomInfo(isDm = true)) }) },
+            assistantChatGuard = FakeAssistantChatGuard(result = {
+                delay(1_000)
+                true
+            }),
+        )
+        presenter.stateFlow().test {
+            awaitItem().eventSink(LeaveRoomEvent.LeaveRoom(A_ROOM_ID, needsConfirmation = true))
+            assertThat(awaitItem().leaveAction).isEqualTo(AsyncAction.Loading)
+            assertThat(awaitItem().leaveAction).isEqualTo(Confirmation.Dm(A_ROOM_ID))
+        }
+    }
+
+    @Test // AGENT-PLATFORM
+    fun `present - a confirmed leave doesn't read the agent spaces a second time`() = runTest {
+        val guard = FakeAssistantChatGuard()
+        val presenter = createLeaveRoomPresenter(
+            client = FakeMatrixClient().apply {
+                givenGetRoomResult(A_ROOM_ID, FakeBaseRoom(leaveRoomLambda = { Result.success(Unit) }).apply { givenRoomInfo(aRoomInfo(isDm = true)) })
+            },
+            assistantChatGuard = guard,
+        )
+        presenter.stateFlow().test {
+            awaitItem().eventSink(LeaveRoomEvent.LeaveRoom(A_ROOM_ID, needsConfirmation = true))
+            awaitItem().eventSink(LeaveRoomEvent.LeaveRoom(A_ROOM_ID, needsConfirmation = false))
+            skipItems(1)
+            assertThat(awaitItem().leaveAction).isEqualTo(AsyncAction.Success(Unit))
+        }
+        assertThat(guard.readsAgain).containsExactly(true, false).inOrder()
+    }
+
     @Test
     fun `present - reset state after error`() = runTest {
         val presenter = createLeaveRoomPresenter(
@@ -234,8 +296,10 @@ class LeaveBaseRoomPresenterTest {
 
 private fun TestScope.createLeaveRoomPresenter(
     client: MatrixClient = FakeMatrixClient(),
+    assistantChatGuard: AssistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
 ): LeaveRoomPresenter = LeaveRoomPresenter(
     client = client,
     dispatchers = testCoroutineDispatchers(false),
     notificationConversationService = FakeNotificationConversationService(),
+    assistantChatGuard = assistantChatGuard, // AGENT-PLATFORM
 )

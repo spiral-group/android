@@ -10,6 +10,7 @@ package io.element.android.features.messages.impl.timeline
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.components.aCriticalShield
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.di.aFakeTimelineItemPresenterFactories
@@ -28,7 +29,7 @@ internal fun TimelineViewMessageShieldPreview() = ElementPreview {
     val messageShield = aCriticalShield()
     val items = listOf(
         (timelineItems.first() as TimelineItem.Event).copy(
-            messageShieldProvider = { messageShield },
+            messageShield = MessageShieldData(messageShield), // AGENT-PLATFORM
         )
     ) + timelineItems.drop(1)
     CompositionLocalProvider(

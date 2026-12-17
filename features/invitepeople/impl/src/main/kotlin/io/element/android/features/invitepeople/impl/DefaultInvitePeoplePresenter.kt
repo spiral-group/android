@@ -50,6 +50,7 @@ import io.element.android.libraries.matrix.api.room.join.JoinRule
 import io.element.android.libraries.matrix.api.room.recent.getRecentDirectRooms
 import io.element.android.libraries.matrix.api.roomdirectory.RoomVisibility
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.ui.spiral.isPerson // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.usersearch.api.UserRepository
 import io.element.android.services.apperror.api.AppErrorStateService
@@ -102,7 +103,8 @@ class DefaultInvitePeoplePresenter(
                     .mapTo(mutableSetOf()) { it.userId }
 
                 value = matrixClient.getRecentDirectRooms()
-                    .filterNot { it.matrixUser.userId in activeMemberIds }
+                    // AGENT-PLATFORM: people only
+                    .filterNot { it.matrixUser.userId in activeMemberIds || !matrixClient.isPerson(it.matrixUser.userId) }
                     .take(MAX_SUGGESTIONS_COUNT)
                     .toList()
             }

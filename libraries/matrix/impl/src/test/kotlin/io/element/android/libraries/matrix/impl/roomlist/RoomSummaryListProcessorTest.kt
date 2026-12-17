@@ -234,7 +234,7 @@ class RoomSummaryListProcessorTest {
         summaries,
         FakeFfiRoomListService(),
         coroutineContext = StandardTestDispatcher(testScheduler),
-        roomSummaryFactory = RoomSummaryFactory(),
+        roomSummaryFactory = RoomSummaryFactory(language = { "en" }), // AGENT-PLATFORM
         analyticsService = analyticsService,
     )
 }

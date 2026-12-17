@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.messages.impl.spiral.ui.chatBackgroundChip // AGENT-PLATFORM
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
@@ -85,7 +86,8 @@ fun GroupHeaderView(
         ) {
             Row(
                 modifier = Modifier
-                    .padding(8.dp),
+                    .padding(8.dp)
+                    .chatBackgroundChip(isElevated = false), // AGENT-PLATFORM: a chip on the picture (W3 § 6.1)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(

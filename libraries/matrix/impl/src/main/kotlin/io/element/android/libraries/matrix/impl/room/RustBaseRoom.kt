@@ -28,6 +28,9 @@ import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevelsV
 import io.element.android.libraries.matrix.api.room.tombstone.PredecessorRoom
 import io.element.android.libraries.matrix.api.roomdirectory.RoomVisibility
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
+import io.element.android.libraries.matrix.impl.permalink.eventLink // AGENT-PLATFORM
+import io.element.android.libraries.matrix.impl.permalink.roomLink // AGENT-PLATFORM
+import io.element.android.libraries.matrix.impl.permalink.spiralLinks // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.room.draft.into
 import io.element.android.libraries.matrix.impl.room.member.RoomMemberListFetcher
 import io.element.android.libraries.matrix.impl.room.member.RoomMemberMapper
@@ -35,6 +38,7 @@ import io.element.android.libraries.matrix.impl.room.powerlevels.RoomPowerLevels
 import io.element.android.libraries.matrix.impl.room.powerlevels.RustRoomPermissions
 import io.element.android.libraries.matrix.impl.room.tombstone.map
 import io.element.android.libraries.matrix.impl.roomdirectory.map
+import io.element.android.libraries.matrix.impl.spiral.RustSpiralRoom
 import io.element.android.libraries.matrix.impl.timeline.toRustReceiptType
 import io.element.android.libraries.matrix.impl.util.mxCallbackFlow
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +71,8 @@ class RustBaseRoom(
 
     // Create a dispatcher for all room methods...
     private val roomDispatcher = coroutineDispatchers.io.limitedParallelism(32)
+
+    override val spiral = RustSpiralRoom(innerRoom, roomDispatcher) // AGENT-PLATFORM
 
     // ...except getMember methods as it could quickly fill the roomDispatcher...
     private val roomMembersDispatcher = coroutineDispatchers.io.limitedParallelism(8)
@@ -217,13 +223,13 @@ class RustBaseRoom(
 
     override suspend fun getPermalink(): Result<String> = withContext(roomDispatcher) {
         runCatchingExceptions {
-            innerRoom.matrixToPermalink()
+            spiralLinks.roomLink(roomId.value, innerRoom.canonicalAlias()) // AGENT-PLATFORM: what is shared is a Spiral link (W2, § 8)
         }
     }
 
     override suspend fun getPermalinkFor(eventId: EventId): Result<String> = withContext(roomDispatcher) {
         runCatchingExceptions {
-            innerRoom.matrixToEventPermalink(eventId.value)
+            spiralLinks.eventLink(roomId.value, eventId.value) // AGENT-PLATFORM: what is shared is a Spiral link (W2, § 8)
         }
     }
 
@@ -288,6 +294,13 @@ class RustBaseRoom(
             innerRoom.loadOrFetchEvent(eventId.value).use {
                 it.threadRootEventId()?.let(::ThreadId)
             }
+        }
+    }
+
+    // AGENT-PLATFORM: the same lookup, for when the event was sent
+    override suspend fun eventTimestamp(eventId: EventId): Result<Long> = withContext(roomDispatcher) {
+        runCatchingExceptions {
+            innerRoom.loadOrFetchEvent(eventId.value).use { it.timestamp().toLong() }
         }
     }
 }

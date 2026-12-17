@@ -15,4 +15,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
  */
 interface LeaveRoomEvent {
     data class LeaveRoom(val roomId: RoomId, val needsConfirmation: Boolean) : LeaveRoomEvent
+
+    // AGENT-PLATFORM: a route from outside leaves no question and no error over where it leads. A room that is being left is left.
+    data object DismissDialog : LeaveRoomEvent
 }

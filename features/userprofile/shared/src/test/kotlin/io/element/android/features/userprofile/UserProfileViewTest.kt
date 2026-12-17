@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.features.userprofile.api.UserProfileEvent
@@ -85,6 +86,13 @@ class UserProfileViewTest : RobolectricTest() {
             )
             clickOn(CommonStrings.action_share)
         }
+    }
+
+    // AGENT-PLATFORM: W2, § 8
+    @Test
+    fun `without a link to share there is no Share`() = runAndroidComposeUiTest {
+        setUserProfileView(onShareUser = null)
+        onNodeWithText(activity!!.getString(CommonStrings.action_share)).assertDoesNotExist()
     }
 
     @Test
@@ -225,7 +233,7 @@ private fun AndroidComposeUiTest<ComponentActivity>.setUserProfileView(
     state: UserProfileState = aUserProfileState(
         eventSink = EventsRecorder(expectEvents = false),
     ),
-    onShareUser: () -> Unit = EnsureNeverCalled(),
+    onShareUser: (() -> Unit)? = EnsureNeverCalled(), // AGENT-PLATFORM
     onDmStarted: (RoomId) -> Unit = EnsureNeverCalledWithParam(),
     onStartCall: (RoomId, CallIntent) -> Unit = EnsureNeverCalledWithTwoParams(),
     onVerifyClick: (UserId) -> Unit = EnsureNeverCalledWithParam(),

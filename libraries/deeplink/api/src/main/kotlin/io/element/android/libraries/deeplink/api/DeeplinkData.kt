@@ -12,6 +12,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.ThreadId
+import io.element.android.libraries.spiralpush.api.SpiralTarget // AGENT-PLATFORM
 
 sealed interface DeeplinkData {
     /** Session id is common for all deep links. */
@@ -22,4 +23,10 @@ sealed interface DeeplinkData {
 
     /** The target is a room, with the given [sessionId], [roomId] and optionally a [threadId] and [eventId]. */
     data class Room(override val sessionId: SessionId, val roomId: RoomId, val threadId: ThreadId?, val eventId: EventId?) : DeeplinkData
+
+    // AGENT-PLATFORM: what one of the platform's direct notifications is about (A13 § 8); `null` opens the app as it was
+    data class Spiral(override val sessionId: SessionId, val target: SpiralTarget?) : DeeplinkData {
+        /** The kind only: it reaches upstream's "Navigating to" log line, which must name no account and no id. */
+        override fun toString(): String = "Spiral(${target?.javaClass?.simpleName ?: "app"})"
+    }
 }

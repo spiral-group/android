@@ -13,6 +13,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import io.element.android.services.appnavstate.api.AppForegroundStateService
 import kotlinx.coroutines.flow.MutableStateFlow
+import timber.log.Timber // AGENT-PLATFORM
 
 class DefaultAppForegroundStateService : AppForegroundStateService {
     override val isInForeground = MutableStateFlow(false)
@@ -36,8 +37,17 @@ class DefaultAppForegroundStateService : AppForegroundStateService {
         this.hasRingingCall.value = hasRingingCall
     }
 
+    // AGENT-PLATFORM: a holder count, not a flag: Spiral's sync for dropped pushes and the opportunistic sync on a push can overlap, and
+    // the first to end must not stop the other's sync. Every true is paired with one false.
+    private var notificationSyncHolders = 0
+
+    @Synchronized
     override fun updateIsSyncingNotificationEvent(isSyncingNotificationEvent: Boolean) {
-        this.isSyncingNotificationEvent.value = isSyncingNotificationEvent
+        if (!isSyncingNotificationEvent && notificationSyncHolders == 0) {
+            Timber.w("The notification sync was let go with no hold taken")
+        }
+        notificationSyncHolders = if (isSyncingNotificationEvent) notificationSyncHolders + 1 else (notificationSyncHolders - 1).coerceAtLeast(0)
+        this.isSyncingNotificationEvent.value = notificationSyncHolders > 0
     }
 
     override fun updateIsSharingLiveLocation(isSharingLiveLocation: Boolean) {

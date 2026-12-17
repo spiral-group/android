@@ -30,7 +30,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val developerModeKey = booleanPreferencesKey("developerMode")
-private val customElementCallBaseUrlKey = stringPreferencesKey("elementCallBaseUrl")
+
+// AGENT-PLATFORM: no "elementCallBaseUrl": Element Call is gone (K3-1); a value a dev build stored is never read
 private val themeKey = stringPreferencesKey("theme")
 private val hideInviteAvatarsKey = booleanPreferencesKey("hideInviteAvatars")
 private val otherAccountsExpandedKey = booleanPreferencesKey("otherAccountsExpanded")
@@ -67,22 +68,6 @@ class DefaultAppPreferencesStore(
         return store.data.map { prefs ->
             // disabled by default on release and nightly, enabled by default on debug
             prefs[developerModeKey] ?: (buildMeta.buildType == BuildType.DEBUG)
-        }
-    }
-
-    override suspend fun setCustomElementCallBaseUrl(string: String?) {
-        store.edit { prefs ->
-            if (string != null) {
-                prefs[customElementCallBaseUrlKey] = string
-            } else {
-                prefs.remove(customElementCallBaseUrlKey)
-            }
-        }
-    }
-
-    override fun getCustomElementCallBaseUrlFlow(): Flow<String?> {
-        return store.data.map { prefs ->
-            prefs[customElementCallBaseUrlKey]
         }
     }
 

@@ -21,6 +21,7 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.features.invite.api.InviteData
 import io.element.android.features.invite.impl.DeclineInvite
+import io.element.android.libraries.agents.api.AssistantInviteGuard // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
@@ -34,6 +35,7 @@ class DeclineAndBlockPresenter(
     @Assisted private val inviteData: InviteData,
     private val declineInvite: DeclineInvite,
     private val snackbarDispatcher: SnackbarDispatcher,
+    private val assistantInviteGuard: AssistantInviteGuard, // AGENT-PLATFORM
 ) : Presenter<DeclineAndBlockState> {
     @AssistedFactory
     fun interface Factory {
@@ -52,7 +54,16 @@ class DeclineAndBlockPresenter(
         fun handleEvent(event: DeclineAndBlockEvent) {
             when (event) {
                 DeclineAndBlockEvent.ClearDeclineAction -> declineAction.value = AsyncAction.Uninitialized
-                DeclineAndBlockEvent.Decline -> coroutineScope.decline(reportReason, blockUser, reportRoom, declineAction)
+                // AGENT-PLATFORM: an invite that may be the person's own assistant's is asked about first (W5 § 12 rule 6)
+                DeclineAndBlockEvent.Decline -> coroutineScope.launch {
+                    val assistantInvite = assistantInviteGuard.check(inviteData.roomId)
+                    when {
+                        !assistantInvite.allowsDecline -> declineAction.value = AsyncAction.Failure(DeclineInvite.Exception.MayBeOwnAssistants)
+                        assistantInvite.declineNeedsWarning -> declineAction.value = AsyncAction.ConfirmingNoParams
+                        else -> decline(reportReason, blockUser, reportRoom, declineAction)
+                    }
+                }
+                DeclineAndBlockEvent.DeclineAfterWarning -> coroutineScope.decline(reportReason, blockUser, reportRoom, declineAction) // AGENT-PLATFORM
                 DeclineAndBlockEvent.ToggleBlockUser -> blockUser = !blockUser
                 DeclineAndBlockEvent.ToggleReportRoom -> reportRoom = !reportRoom
                 is DeclineAndBlockEvent.UpdateReportReason -> reportReason = event.reason
@@ -83,7 +94,7 @@ class DeclineAndBlockPresenter(
         ).onSuccess {
             action.value = AsyncAction.Success(Unit)
         }.onFailure { error ->
-            if (error is DeclineInvite.Exception.DeclineInviteFailed) {
+            if (error is DeclineInvite.Exception.DeclineInviteFailed || error is DeclineInvite.Exception.MayBeOwnAssistants) { // AGENT-PLATFORM
                 action.value = AsyncAction.Failure(error)
             } else {
                 action.value = AsyncAction.Uninitialized

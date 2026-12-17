@@ -12,9 +12,12 @@ import android.app.Notification
 import coil3.ImageLoader
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.ThreadId
+import io.element.android.libraries.matrix.api.spiral.posts.SPIRAL_ACTION_EVENT_TYPE
+import io.element.android.libraries.push.api.notifications.NotificationIdProvider
 import io.element.android.libraries.push.impl.notifications.factories.NotificationAccountParams
 import io.element.android.libraries.push.impl.notifications.factories.NotificationCreator
 import io.element.android.libraries.push.impl.notifications.model.FallbackNotifiableEvent
@@ -123,14 +126,30 @@ class DefaultNotificationDataFactory(
         simpleEvents: List<SimpleNotifiableEvent>,
         notificationAccountParams: NotificationAccountParams,
     ): List<OneShotNotification> {
-        return simpleEvents.map { event ->
+        return simpleEvents.map { simpleEvent ->
+            // AGENT-PLATFORM: «your move» is tagged by its post, and the same move delivered again is an update that doesn't alert
+            val isSpiralAction = simpleEvent.type == SPIRAL_ACTION_EVENT_TYPE
+            val tag = if (isSpiralAction) {
+                NotificationCreator.spiralActionTag(simpleEvent.roomId, (simpleEvent.postEventId ?: simpleEvent.eventId).value)
+            } else {
+                simpleEvent.eventId.value
+            }
+            val isShownAlready = isSpiralAction && isShown(notificationAccountParams.user.userId, tag, simpleEvent.eventId)
+            val event = if (isShownAlready) simpleEvent.copy(isUpdated = true) else simpleEvent
             OneShotNotification(
-                tag = event.eventId.value,
+                tag = tag, // AGENT-PLATFORM
                 notification = notificationCreator.createSimpleEventNotification(notificationAccountParams, event),
                 isNoisy = event.noisy,
                 timestamp = event.timestamp
             )
         }
+    }
+
+    // AGENT-PLATFORM: a move already in the shade under [tag]
+    private fun isShown(sessionId: SessionId, tag: String, eventId: EventId): Boolean {
+        val id = NotificationIdProvider.getRoomEventNotificationId(sessionId)
+        return activeNotificationsProvider.getNotificationsForSession(sessionId)
+            .any { it.id == id && it.tag == tag && it.notification.extras?.getString(NotificationCreator.SPIRAL_ACTION_EVENT_ID_EXTRA) == eventId.value }
     }
 
     @JvmName("toNotificationFallbackEvents")

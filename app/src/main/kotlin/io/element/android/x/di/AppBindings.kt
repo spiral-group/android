@@ -11,7 +11,6 @@ package io.element.android.x.di
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
-import io.element.android.features.callnative.api.NativeCallScreenHost
 import io.element.android.features.enterprise.api.AppStartupHook
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.lockscreen.api.LockScreenEntryPoint
@@ -53,8 +52,7 @@ interface AppBindings {
 
     fun buildMeta(): BuildMeta
 
-    /** For `ElementXApplication`, which the native call screen asks for its host. */
-    fun nativeCallScreenHost(): NativeCallScreenHost
+    // AGENT-PLATFORM: no element-call screen host (K1-K3 § 6.2)
 
     fun sentrySdkDsn(): SentrySdkDsn?
 

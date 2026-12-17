@@ -84,7 +84,8 @@ class DefaultBaseRoomGroupMessageCreatorTest : RobolectricTest() {
             existingNotification = null,
             threadId = null,
         )
-        assertThat(result.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString()).isEqualTo(matrixUser.userId.value)
+        // AGENT-PLATFORM: the account ID is isolated left to right
+        assertThat(result.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString()).isEqualTo("\u2066${matrixUser.userId.value}\u2069")
         assertThat(NotificationCompat.getShortcutId(result)).isNull()
     }
 

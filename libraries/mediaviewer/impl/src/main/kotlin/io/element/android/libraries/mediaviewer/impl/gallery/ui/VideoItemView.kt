@@ -40,12 +40,15 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.ThumbnailKind // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.thumbnailDescription // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.impl.model.MediaItem
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
 fun VideoItemView(
     video: MediaItem.Video,
+    position: Int?, // AGENT-PLATFORM: its place in the gallery, for its label
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -69,7 +72,8 @@ fun VideoItemView(
             model = video.thumbnailMediaRequestData,
             contentScale = ContentScale.Crop,
             alignment = Alignment.Center,
-            contentDescription = null,
+            // AGENT-PLATFORM: a thumbnail tells a screen reader what it is, its place and its name; upstream left it unlabeled (A1)
+            contentDescription = thumbnailDescription(ThumbnailKind.Video, position, video.mediaInfo.filename),
             onState = { isLoaded = it is AsyncImagePainter.State.Success },
         )
         VideoInfoRow(
@@ -121,6 +125,7 @@ internal fun VideoItemViewPreview(
 ) = ElementPreview {
     VideoItemView(
         video = video,
+        position = 1, // AGENT-PLATFORM
         onClick = {},
         onLongClick = {},
     )

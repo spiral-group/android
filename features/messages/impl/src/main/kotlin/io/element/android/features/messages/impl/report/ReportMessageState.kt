@@ -13,6 +13,8 @@ import io.element.android.libraries.architecture.AsyncAction
 data class ReportMessageState(
     val reason: String,
     val blockUser: Boolean,
+    // AGENT-PLATFORM: W10 § 7.4, the person's own agents aren't blocked; `null` while whose the sender is is read
+    val offersBlockUser: Boolean?,
     val result: AsyncAction<Unit>,
     val eventSink: (ReportMessageEvent) -> Unit
 )

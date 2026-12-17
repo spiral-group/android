@@ -51,6 +51,8 @@ import io.element.android.libraries.matrix.impl.room.location.timedByExpiry
 import io.element.android.libraries.matrix.impl.room.member.RoomMemberListFetcher
 import io.element.android.libraries.matrix.impl.room.threads.RustThreadsListService
 import io.element.android.libraries.matrix.impl.roomdirectory.map
+import io.element.android.libraries.matrix.impl.spiral.grantSpiralAgentState
+import io.element.android.libraries.matrix.impl.spiral.refreshMembersOnServiceMemberChange // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.timeline.RustTimeline
 import io.element.android.libraries.matrix.impl.timeline.item.event.TimelineEventContentMapper
 import io.element.android.libraries.matrix.impl.user.map
@@ -105,6 +107,7 @@ class JoinedRustRoom(
     private val systemClock: SystemClock,
     private val roomContentForwarder: RoomContentForwarder,
     private val featureFlagService: FeatureFlagService,
+    private val timelineEventFilterFactory: TimelineEventFilterFactory, // AGENT-PLATFORM
 ) : JoinedRoom, BaseRoom by baseRoom {
     // Create a dispatcher for all room methods...
     private val roomDispatcher = coroutineDispatchers.io.limitedParallelism(32)
@@ -188,6 +191,11 @@ class JoinedRustRoom(
             .invokeOnCompletion {
                 Timber.d("Observing membership changes for room $roomId stopped, reason: $it")
             }
+        // AGENT-PLATFORM: and when the member hint changes, so an agent it names just after joining stops counting as a person
+        innerRoom.refreshMembersOnServiceMemberChange(coroutineDispatchers, roomCoroutineScope) {
+            // After a read under way, not skipped: that read may have begun before the hint changed
+            baseRoom.roomMemberListFetcher.fetchRoomMembers(source = RoomMemberListFetcher.Source.CACHE, afterCurrent = true)
+        }
     }
 
     override suspend fun createTimeline(
@@ -227,7 +235,7 @@ class JoinedRustRoom(
             is CreateTimelineParams.Focused,
             CreateTimelineParams.PinnedOnly,
             is CreateTimelineParams.Threaded -> {
-                RustTimelineEventFilterFactory().create(
+                timelineEventFilterFactory.create( // AGENT-PLATFORM: the injected one, as in the live timeline
                     joinRule = roomInfoFlow.value.joinRule,
                     isEncrypted = roomInfoFlow.value.isEncrypted,
                     excludedStateTypes = TimelineConfig.excludedEvents,
@@ -315,6 +323,7 @@ class JoinedRustRoom(
 
     override suspend fun inviteUserById(id: UserId): Result<Unit> = withContext(roomDispatcher) {
         runCatchingExceptions {
+            innerRoom.grantSpiralAgentState(id, sessionId) // AGENT-PLATFORM: in the room's invite, as on iOS
             innerRoom.inviteUserById(id.value)
         }
     }

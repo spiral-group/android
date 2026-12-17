@@ -132,6 +132,8 @@ class RustMatrixAuthenticationService(
 
     override suspend fun setHomeserver(homeserver: String): Result<MatrixHomeServerDetails> =
         withContext(coroutineDispatchers.io) {
+            // AGENT-PLATFORM: the client of an earlier attempt is released before its session paths are deleted and it is replaced.
+            clear()
             val emptySessionPath = rotateSessionPath()
             runCatchingExceptions {
                 val client = makeClient(sessionPaths = emptySessionPath) {
@@ -157,7 +159,7 @@ class RustMatrixAuthenticationService(
                 client.login(
                     username = username,
                     password = password,
-                    initialDeviceName = "Element X Android",
+                    initialDeviceName = "Spiral Android", // AGENT-PLATFORM
                     deviceId = null,
                 )
                 // Ensure that the user is not already logged in with the same account
@@ -177,6 +179,10 @@ class RustMatrixAuthenticationService(
             }
         }
 
+    // AGENT-PLATFORM: parsing a bundle needs the native library, which a JVM test can't load; a test replaces this.
+    internal var parseSecretsBundle: (userId: String, bundle: String, backupInfo: String) -> SecretsBundleWithUserId =
+        { userId, bundle, backupInfo -> SecretsBundleWithUserId.fromStr(userId = userId, bundle = bundle, backupInfo = backupInfo) }
+
     private suspend fun tryToImportSecretForElementClassicSession(client: Client) {
         elementClassicSession
             ?.takeIf {
@@ -191,12 +197,12 @@ class RustMatrixAuthenticationService(
                 } else {
                     Timber.d("Trying to import secrets for Element Classic session ${it.userId}")
                     runCatchingExceptions {
-                        SecretsBundleWithUserId.fromStr(
-                            userId = it.userId.value,
-                            bundle = secrets,
-                            backupInfo = roomKeysVersion,
+                        parseSecretsBundle( // AGENT-PLATFORM: was SecretsBundleWithUserId.fromStr, see parseSecretsBundle
+                            it.userId.value,
+                            secrets,
+                            roomKeysVersion,
                         ).use { secretsBundle ->
-                            client.encryption().importSecretsBundle(secretsBundle)
+                            client.importSecretsBundleAndRelease(secretsBundle) // AGENT-PLATFORM: see finalizeClientCreation
                         }
                     }.onFailure { failure ->
                         Timber.e(failure, "Failed to import secrets for Element Classic session ${it.userId}")
@@ -325,6 +331,7 @@ class RustMatrixAuthenticationService(
     override suspend fun loginWithQrCode(qrCodeData: MatrixQrCodeLoginData, progress: (QrCodeLoginStep) -> Unit) =
         withContext(coroutineDispatchers.io) {
             val sdkQrCodeLoginData = (qrCodeData as SdkQrCodeLoginData).rustQrCodeData
+            clear() // AGENT-PLATFORM: as in setHomeserver, the client of an earlier attempt goes before its paths do
             val emptySessionPaths = rotateSessionPath()
             val oAuthConfiguration = oAuthConfigurationProvider.get()
             val progressListener = object : QrLoginProgressListener {
@@ -385,7 +392,8 @@ class RustMatrixAuthenticationService(
         // This is a workaround for using 2 clients, one for login and another one for session restoration: when we drop the login client,
         // the encryption of the session may not fully initialized yet, and the final client will override the encryption state, causing
         // duplicate one-time keys to be generated.
-        currentClient?.encryption()?.waitForE2eeInitializationTasks()
+        // AGENT-PLATFORM: an Encryption holds its Client in Rust; left open, it kept the login client and its Olm machine alive beside the final one.
+        currentClient?.encryption()?.use { it.waitForE2eeInitializationTasks() }
 
         // Close the client which was used to perform the login before creating the final client.
         // Both use the same session paths, so their SQLite stores must never be opened at the same time.
@@ -480,3 +488,10 @@ class RustMatrixAuthenticationService(
         } ?: Timber.w("Timed out waiting for a known verification status")
     }
 }
+
+/**
+ * Imports [secretsBundle] through an Encryption that is closed at once: an open one holds its Client in Rust, and kept the login
+ * client alive beside the client of the session (see finalizeClientCreation). AGENT-PLATFORM.
+ */
+internal suspend fun Client.importSecretsBundleAndRelease(secretsBundle: SecretsBundleWithUserId) =
+    encryption().use { it.importSecretsBundle(secretsBundle) }

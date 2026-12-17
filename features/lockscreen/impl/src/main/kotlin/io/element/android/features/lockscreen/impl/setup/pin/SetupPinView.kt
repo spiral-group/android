@@ -38,6 +38,7 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.utils.SecureScreen
 
 @Composable
 fun SetupPinView(
@@ -45,6 +46,7 @@ fun SetupPinView(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    SecureScreen() // AGENT-PLATFORM: the PIN is kept out of screenshots, recordings and recents (security baseline F8)
     Scaffold(
         modifier = modifier,
         topBar = {

@@ -13,7 +13,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,10 +24,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape // AGENT-PLATFORM
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
-import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
 import io.element.android.features.messages.impl.timeline.components.ATimelineItemEventRow
@@ -49,6 +48,7 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.LocalEvent
 import io.element.android.libraries.matrix.ui.media.contentvalidation.NoopContentValidationState
 import io.element.android.libraries.matrix.ui.media.contentvalidation.NoopEventContentValidationCache
 import io.element.android.libraries.matrix.ui.media.contentvalidation.collectOverallState
+import io.element.android.libraries.spiral.timeline.MediaFrame // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 
@@ -65,7 +65,7 @@ fun TimelineItemImageView(
     val a11yLabel = stringResource(CommonStrings.common_image)
     val description = content.caption?.let { "$a11yLabel: $it" } ?: a11yLabel
     Column(modifier = modifier.wrapContentWidth(Alignment.CenterHorizontally)) {
-        val containerShape = if (content.showCaption) RoundedCornerShape(10.dp) else null
+        val containerShape: Shape? = null // AGENT-PLATFORM: the picture reaches the bubble's edges, caption or not (W3 § 6.1)
         val containerModifier = if (containerShape != null) {
             Modifier.clip(containerShape)
         } else {
@@ -74,11 +74,14 @@ fun TimelineItemImageView(
 
         val eventContentValidation by contentValidationState.collectOverallState()
         val isContentBeingValidated = !eventContentValidation.isValidated()
+        // AGENT-PLATFORM: never drawn higher than it is, a square of 100 without a size (W3 § 8.3)
+        val frame = MediaFrame.of(coerceRatioWhenHidingContent(content.aspectRatio, hideMediaContent), content.height)
         TimelineItemAspectRatioBox(
             modifier = containerModifier
                 .blurHashBackground(content.blurhash, alpha = 0.9f)
                 .align(Alignment.CenterHorizontally),
-            aspectRatio = coerceRatioWhenHidingContent(content.aspectRatio, hideMediaContent),
+            aspectRatio = frame.aspectRatio, // AGENT-PLATFORM
+            maxHeight = frame.maxHeight, // AGENT-PLATFORM
         ) {
             if (isContentBeingValidated) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))

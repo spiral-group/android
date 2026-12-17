@@ -27,11 +27,13 @@ import io.element.android.libraries.matrix.api.timeline.item.event.EmoteMessageT
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseMessageLikeContent
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseStateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.FileMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.FormattedBody // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryItemType
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.LegacyCallInviteContent
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.MessageFormat // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherState
@@ -56,6 +58,7 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.NoopConten
 import io.element.android.libraries.matrix.ui.media.contentvalidation.NoopEventContentValidationCache
 import io.element.android.libraries.mediaviewer.api.MediaInfo
 import io.element.android.libraries.mediaviewer.impl.model.MediaItem
+import io.element.android.libraries.mediaviewer.impl.model.mediaInfo // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.test.util.FileExtensionExtractorWithoutValidation
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -178,6 +181,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = null,
                 ),
@@ -231,6 +235,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = null,
                 ),
@@ -282,6 +287,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = null,
                 ),
@@ -336,6 +342,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = "2:03",
                 ),
@@ -391,6 +398,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = listOf(1f, 2f).toImmutableList(),
                     duration = "7:36",
                 ),
@@ -452,6 +460,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = null,
                 ),
@@ -461,6 +470,38 @@ class EventItemFactoryTest {
                 validationState = noopValidationState,
             )
         )
+    }
+
+    // AGENT-PLATFORM: an album's one caption shows on each of its pages (W10 § 6.2)
+    @Test
+    fun `create for GalleryMessageType gives the album's caption to items without one`() {
+        val image = { url: String ->
+            GalleryItemType.Image(
+                content = ImageMessageType(
+                    filename = "image.jpg",
+                    caption = null,
+                    formattedCaption = null,
+                    source = MediaSource(url),
+                    info = null,
+                )
+            )
+        }
+        val result = createEventItemFactory().create(
+            MatrixTimelineItem.Event(
+                uniqueId = A_UNIQUE_ID,
+                event = anEventTimelineItem(
+                    content = aMessageContent(
+                        messageType = GalleryMessageType(
+                            body = "Sunset from the pier  ",
+                            formatted = FormattedBody(format = MessageFormat.HTML, body = "Sunset from the <b>pier</b>"),
+                            items = listOf(image("first"), image("second")),
+                        )
+                    )
+                )
+            )
+        )
+        assertThat(result.map { it.mediaInfo().caption }).containsExactly("Sunset from the pier", "Sunset from the pier")
+        assertThat(result.map { it.mediaInfo().htmlCaption }).containsExactly("Sunset from the <b>pier</b>", "Sunset from the <b>pier</b>")
     }
 
     @Test
@@ -516,6 +557,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = "2:03",
                 ),
@@ -575,6 +617,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = null,
                 ),
@@ -633,6 +676,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = null,
                 ),
@@ -769,6 +813,7 @@ class EventItemFactoryTest {
                     senderAvatar = null,
                     dateSent = "0 Day false",
                     dateSentFull = "0 Full false",
+                    sentTimeMillis = 0L, // AGENT-PLATFORM
                     waveform = null,
                     duration = null,
                 ),

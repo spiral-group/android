@@ -48,10 +48,10 @@ class DefaultSyncOnNotifiableEvent(
 
         val start = Instant.fromEpochMilliseconds(systemClock.epochMillis())
         val syncJobs = mutableListOf<Job>()
+        // AGENT-PLATFORM: taken before the try, so the finally never lets go of a hold this sync didn't take (it is a holder count)
+        appForegroundStateService.updateIsSyncingNotificationEvent(true)
         try {
             val requestsBySessionId = requests.groupBy { it.sessionId }
-
-            appForegroundStateService.updateIsSyncingNotificationEvent(true)
 
             if (!appForegroundStateService.isInForeground.value) {
                 for ((sessionId, requests) in requestsBySessionId) {

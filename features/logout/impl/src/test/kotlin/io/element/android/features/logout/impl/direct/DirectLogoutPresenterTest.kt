@@ -13,6 +13,7 @@ import app.cash.molecule.moleculeFlow
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.logout.api.BeforeSignOutSteps
 import io.element.android.features.logout.api.direct.DirectLogoutEvent
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -51,6 +52,22 @@ class DirectLogoutPresenterTest {
             initialState.eventSink.invoke(DirectLogoutEvent.CloseDialogs)
             val finalState = awaitItem()
             assertThat(finalState.logoutAction).isEqualTo(AsyncAction.Uninitialized)
+        }
+    }
+
+    // AGENT-PLATFORM: A16-A17-A20 § 2.3
+    @Test
+    fun `present - the steps before a sign-out run before the server is asked`() = runTest {
+        val calls = mutableListOf<String>()
+        val matrixClient = FakeMatrixClient().apply { logoutLambda = { _, _ -> calls += "logout" } }
+        val presenter = createDirectLogoutPresenter(matrixClient = matrixClient, beforeSignOut = { calls += "before" })
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            awaitFirstItem().eventSink(DirectLogoutEvent.Logout(ignoreSdkError = false, skipConfirmation = true))
+            assertThat(awaitItem().logoutAction).isInstanceOf(AsyncAction.Loading::class.java)
+            assertThat(awaitItem().logoutAction).isInstanceOf(AsyncAction.Success::class.java)
+            assertThat(calls).containsExactly("before", "logout").inOrder()
         }
     }
 
@@ -172,7 +189,9 @@ class DirectLogoutPresenterTest {
 
     private fun createDirectLogoutPresenter(
         matrixClient: MatrixClient = FakeMatrixClient(),
+        beforeSignOut: BeforeSignOutSteps = BeforeSignOutSteps { }, // AGENT-PLATFORM
     ): DirectLogoutPresenter = DirectLogoutPresenter(
         matrixClient = matrixClient,
+        beforeSignOut = beforeSignOut, // AGENT-PLATFORM
     )
 }

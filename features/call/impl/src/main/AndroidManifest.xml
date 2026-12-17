@@ -28,14 +28,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application>
-        <activity
-            android:name=".ui.ElementCallActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode"
-            android:label="@string/element_call"
-            android:launchMode="singleTask"
-            android:supportsPictureInPicture="true"
-            android:taskAffinity="io.element.android.features.call" />
-
+        <!-- AGENT-PLATFORM: no ElementCallActivity and no CallForegroundService: Spiral's calls are features/spiralcall (K1-K3 § 6.2) -->
         <activity
             android:name=".ui.IncomingCallActivity"
             android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode"
@@ -43,12 +36,6 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="io.element.android.features.call" />
-
-        <service
-            android:name=".services.CallForegroundService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
 
         <receiver
             android:name=".receivers.DeclineCallBroadcastReceiver"

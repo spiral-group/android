@@ -10,7 +10,6 @@ package io.element.android.features.messages.impl.timeline
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,13 +20,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -38,13 +34,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -59,9 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -72,16 +65,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureView
+import io.element.android.features.messages.impl.spiral.seen.OwnScrolls
+import io.element.android.features.messages.impl.spiral.seen.TimelineSeenEffects
+import io.element.android.features.messages.impl.spiral.seen.isAtEnd
+import io.element.android.features.messages.impl.spiral.seen.rememberOwnScrolls
+import io.element.android.features.messages.impl.spiral.ui.LocalSpiralReadProgress
+import io.element.android.features.messages.impl.spiral.ui.SpiralChatBackground // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.stableCallback // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.stableCallback2 // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.components.FloatingDateBadgeOverlay
 import io.element.android.features.messages.impl.timeline.components.TimelineItemRow
 import io.element.android.features.messages.impl.timeline.components.toText
@@ -101,16 +96,17 @@ import io.element.android.libraries.designsystem.components.dialogs.AlertDialog
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
-import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.utils.animateScrollToItemCenter
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.spiral.timeline.TimelineJump
 import io.element.android.libraries.testtags.TestTag
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.wysiwyg.link.Link
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.delay
@@ -162,10 +158,6 @@ fun TimelineView(
         state.eventSink(TimelineEvent.JumpToLive)
     }
 
-    fun onMarkAllAsRead() {
-        state.eventSink(TimelineEvent.MarkAllAsRead)
-    }
-
     fun onFocusOnEvent(eventId: EventId) {
         state.eventSink(TimelineEvent.FocusOnEvent(eventId))
     }
@@ -186,6 +178,7 @@ fun TimelineView(
         state.eventSink(TimelineEvent.LoadMore(Timeline.PaginationDirection.BACKWARDS))
     }
 
+    val ownScrolls = rememberOwnScrolls() // AGENT-PLATFORM: the timeline's own scrolls aren't the person's
     val isSelectionModeActive = state.isSelectionModeActive
     // Animate once here (shared by every row) rather than per-row: the value is identical for all
     // rows since it only depends on the timeline-wide selection mode.
@@ -201,6 +194,28 @@ fun TimelineView(
         state.eventSink(TimelineEvent.ToggleSelection(eventId))
     }
 
+    // AGENT-PLATFORM: the rows' callbacks stay the same objects whatever the state, and the read progress is read only by the ticks, so a
+    // receipt or a typing change recomposes no row (A15 § 10.2, gate G7)
+    val rowOnUserDataClick = stableCallback(onUserDataClick)
+    val rowOnLinkClick = stableCallback(onLinkClick)
+    val rowOnLinkLongClick = stableCallback(::onLinkLongClick)
+    val rowOnContentClick = stableCallback { event: TimelineItem.Event ->
+        if (state.canSelect(event)) onToggleSelection(event) else onContentClick(event)
+    }
+    val rowOnGalleryItemClick = stableCallback2(onGalleryItemClick)
+    val rowOnLongClick = stableCallback { event: TimelineItem.Event ->
+        if (state.canSelect(event)) onToggleSelection(event) else onMessageLongClick(event)
+    }
+    val rowInReplyToClick = stableCallback(::inReplyToClick)
+    val rowOnReactionClick = stableCallback2(onReactionClick)
+    val rowOnReactionLongClick = stableCallback2(onReactionLongClick)
+    val rowOnMoreReactionsClick = stableCallback(onMoreReactionsClick)
+    val rowOnReadReceiptClick = stableCallback(onReadReceiptClick)
+    val rowOnSwipeToReply = stableCallback(onSwipeToReply)
+    val rowOnJoinCallClick = stableCallback(onJoinCallClick)
+    val rowEventSink = stableCallback<TimelineEvent.TimelineItemEvent>(state.eventSink)
+    val readProgress = rememberUpdatedState(state.readProgress)
+
     // Animate alpha when timeline is first displayed, to avoid flashes or glitching when viewing rooms
     AnimatedVisibility(visible = true, enter = fadeIn()) {
         val composeLocalTimelineEventRendererConfig = remember(state.useNewTimelineEventRenderer, state.timelineRoomInfo.currentUserId) {
@@ -209,16 +224,22 @@ fun TimelineView(
                 currentUserId = state.timelineRoomInfo.currentUserId,
             )
         }
-        CompositionLocalProvider(LocalTimelineEventRendererConfig provides composeLocalTimelineEventRendererConfig) {
-            Box(modifier) {
+        CompositionLocalProvider(
+            LocalTimelineEventRendererConfig provides composeLocalTimelineEventRendererConfig,
+            LocalSpiralReadProgress provides readProgress, // AGENT-PLATFORM
+        ) {
+            SpiralChatBackground(modifier) {
+                // AGENT-PLATFORM: the room's background picture and the bubbles' inks (W3 § 6.1)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
+                        .alpha(if (state.seen.isListHidden) 0f else 1f) // AGENT-PLATFORM: hidden until it stands where it opens (W3 § 3.7)
                         .nestedScroll(nestedScrollConnection)
                         .testTag(TestTags.timeline),
                     state = lazyListState,
                     reverseLayout = true,
-                    contentPadding = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues() + PaddingValues(top = 64.dp, bottom = 8.dp),
+                    contentPadding = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues() +
+                        PaddingValues(top = TIMELINE_TOP_PADDING, bottom = 8.dp), // AGENT-PLATFORM: named, the opening reads it
                 ) {
                     items(
                         items = state.timelineItems,
@@ -239,24 +260,21 @@ fun TimelineView(
                                 isSelected = state.isSelected(timelineItem),
                                 canBeSelected = state.canSelect(timelineItem),
                             ),
-                            onUserDataClick = onUserDataClick,
-                            onLinkClick = onLinkClick,
-                            onLinkLongClick = ::onLinkLongClick,
-                            onContentClick = { event ->
-                                if (state.canSelect(event)) onToggleSelection(event) else onContentClick(event)
-                            },
-                            onGalleryItemClick = onGalleryItemClick,
-                            onLongClick = { event ->
-                                if (state.canSelect(event)) onToggleSelection(event) else onMessageLongClick(event)
-                            },
-                            inReplyToClick = ::inReplyToClick,
-                            onReactionClick = onReactionClick,
-                            onReactionLongClick = onReactionLongClick,
-                            onMoreReactionsClick = onMoreReactionsClick,
-                            onReadReceiptClick = onReadReceiptClick,
-                            onSwipeToReply = onSwipeToReply,
-                            onJoinCallClick = onJoinCallClick,
-                            eventSink = state.eventSink,
+                            // AGENT-PLATFORM: stable callbacks (A15 § 10.2)
+                            onUserDataClick = rowOnUserDataClick,
+                            onLinkClick = rowOnLinkClick,
+                            onLinkLongClick = rowOnLinkLongClick,
+                            onContentClick = rowOnContentClick,
+                            onGalleryItemClick = rowOnGalleryItemClick,
+                            onLongClick = rowOnLongClick,
+                            inReplyToClick = rowInReplyToClick,
+                            onReactionClick = rowOnReactionClick,
+                            onReactionLongClick = rowOnReactionLongClick,
+                            onMoreReactionsClick = rowOnMoreReactionsClick,
+                            onReadReceiptClick = rowOnReadReceiptClick,
+                            onSwipeToReply = rowOnSwipeToReply,
+                            onJoinCallClick = rowOnJoinCallClick,
+                            eventSink = rowEventSink,
                         )
                     }
                 }
@@ -265,6 +283,19 @@ fun TimelineView(
                     focusRequestState = state.focusRequestState,
                     onClearFocusRequestState = ::clearFocusRequestState
                 )
+
+                // AGENT-PLATFORM: what the screen tells "New" (W3 § 3)
+                if (state.seen.isTracking) {
+                    TimelineSeenEffects(
+                        seen = state.seen,
+                        timelineItems = state.timelineItems,
+                        lazyListState = lazyListState,
+                        isLive = state.isLive,
+                        topPaddingPx = with(LocalDensity.current) { TIMELINE_TOP_PADDING.roundToPx() },
+                        ownScrolls = ownScrolls,
+                        eventSink = state.eventSink,
+                    )
+                }
 
                 TimelinePrefetchingHelper(
                     lazyListState = lazyListState,
@@ -279,12 +310,14 @@ fun TimelineView(
                     newEventState = state.newEventState,
                     isLive = state.isLive,
                     focusRequestState = state.focusRequestState,
-                    displayJumpToUnread = state.displayJumpToUnread,
                     jumpToUnread = state.jumpToUnread,
+                    hasNewBelow = state.seen.hasNewBelow, // AGENT-PLATFORM
+                    ownScrolls = ownScrolls, // AGENT-PLATFORM
+                    followsOnlyAtEnd = state.seen.isTracking, // AGENT-PLATFORM
+                    timelineItems = state.timelineItems, // AGENT-PLATFORM
                     onScrollFinishAt = ::onScrollFinishAt,
                     onJumpToLive = ::onJumpToLive,
                     onFocusEventRender = ::onFocusEventRender,
-                    onMarkAllAsRead = ::onMarkAllAsRead,
                     onFocusOnEvent = ::onFocusOnEvent,
                 )
 
@@ -293,6 +326,7 @@ fun TimelineView(
                     timelineItems = state.timelineItems,
                     isLive = state.isLive,
                     topOffset = floatingDateTopOffset,
+                    ownScrolls = ownScrolls, // AGENT-PLATFORM
                 )
             }
         }
@@ -370,19 +404,30 @@ private fun BoxScope.TimelineScrollHelper(
     forceJumpToBottomVisibility: Boolean,
     forceJumpToReadMarkerVisibility: Boolean,
     focusRequestState: FocusRequestState,
-    displayJumpToUnread: Boolean,
     jumpToUnread: JumpToUnreadState,
+    hasNewBelow: Boolean, // AGENT-PLATFORM: the dot (W3 § 3.8)
+    ownScrolls: OwnScrolls, // AGENT-PLATFORM: what isn't the person's scroll
+    followsOnlyAtEnd: Boolean, // AGENT-PLATFORM: a row from others is followed only at the end (W3 § 3.8)
+    timelineItems: ImmutableList<TimelineItem>, // AGENT-PLATFORM
     onScrollFinishAt: (Int) -> Unit,
     onJumpToLive: () -> Unit,
     onFocusEventRender: () -> Unit,
-    onMarkAllAsRead: () -> Unit,
     onFocusOnEvent: (EventId) -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val isScrollFinished by remember { derivedStateOf { !lazyListState.isScrollInProgress } }
+    // AGENT-PLATFORM: in the room's live timeline, only at the end: the button shows whenever it isn't (W3 § 3.8)
+    val latestFollowsOnlyAtEnd by rememberUpdatedState(followsOnlyAtEnd)
+    val latestTimelineItems by rememberUpdatedState(timelineItems)
+    val latestIsLive by rememberUpdatedState(isLive)
+    val endTolerancePx = with(LocalDensity.current) { 1.dp.toPx() }
     val canAutoScroll by remember {
         derivedStateOf {
-            lazyListState.firstVisibleItemIndex < 3 && isLive
+            if (latestFollowsOnlyAtEnd) {
+                latestIsLive && lazyListState.isAtEnd(latestTimelineItems, endTolerancePx)
+            } else {
+                lazyListState.firstVisibleItemIndex < 3 && isLive
+            }
         }
     }
     val isJumpToUnreadVisible by remember(jumpToUnread, forceJumpToReadMarkerVisibility) {
@@ -410,10 +455,15 @@ private fun BoxScope.TimelineScrollHelper(
      */
     fun scrollToBottom(force: Boolean) {
         coroutineScope.launch {
-            if (lazyListState.firstVisibleItemIndex > 10) {
-                lazyListState.scrollToItem(0)
-            } else if (force || lazyListState.firstVisibleItemIndex != 0) {
-                lazyListState.animateScrollToItem(0)
+            // AGENT-PLATFORM: not the person's scroll
+            ownScrolls.run {
+                // AGENT-PLATFORM: a far jump cuts to a little short of the end, then animates (W3 § 3.8)
+                val shown = lazyListState.layoutInfo.visibleItemsInfo.let { (it.firstOrNull()?.index ?: 0)..(it.lastOrNull()?.index ?: 0) }
+                val cut = TimelineJump.cutTo(shown, target = 0)
+                if (cut != null) lazyListState.scrollToItem(cut)
+                if (force || cut != null || lazyListState.firstVisibleItemIndex != 0) {
+                    lazyListState.animateScrollToItem(0)
+                }
             }
         }
     }
@@ -431,7 +481,7 @@ private fun BoxScope.TimelineScrollHelper(
         when (val jtu = jumpToUnread) {
             JumpToUnreadState.Hidden -> Unit
             is JumpToUnreadState.InWindow -> coroutineScope.launch {
-                lazyListState.animateScrollToItemCenter(jtu.index)
+                ownScrolls.run { lazyListState.animateScrollToItemCenter(jtu.index) } // AGENT-PLATFORM
             }
             is JumpToUnreadState.OutOfWindow -> onFocusOnEvent(jtu.eventId)
         }
@@ -439,7 +489,7 @@ private fun BoxScope.TimelineScrollHelper(
 
     LaunchedEffect(jumpToLiveHandled, isLive) {
         if (!jumpToLiveHandled && isLive) {
-            lazyListState.scrollToItem(0)
+            ownScrolls.run { lazyListState.scrollToItem(0) } // AGENT-PLATFORM
             jumpToLiveHandled = true
         }
     }
@@ -447,7 +497,12 @@ private fun BoxScope.TimelineScrollHelper(
     val latestOnFocusEventRender by rememberUpdatedState(onFocusEventRender)
     LaunchedEffect(focusRequestState) {
         if (focusRequestState is FocusRequestState.Success && focusRequestState.isIndexed && !focusRequestState.rendered) {
-            lazyListState.animateScrollToItemCenter(focusRequestState.index)
+            // AGENT-PLATFORM: a far jump cuts first (W3 § 3.8)
+            val shown = lazyListState.layoutInfo.visibleItemsInfo.let { (it.firstOrNull()?.index ?: 0)..(it.lastOrNull()?.index ?: 0) }
+            ownScrolls.run {
+                TimelineJump.cutTo(shown, focusRequestState.index)?.let { lazyListState.scrollToItem(it) }
+                lazyListState.animateScrollToItemCenter(focusRequestState.index)
+            }
             latestOnFocusEventRender()
         }
     }
@@ -483,19 +538,20 @@ private fun BoxScope.TimelineScrollHelper(
             isVisible = isJumpToUnreadVisible,
             hasUnread = true,
             onClick = ::jumpToReadMarker,
-            onMarkAsRead = onMarkAllAsRead,
             testTag = TestTags.jumpToUnreadButton,
         )
         // Reserves space for the jump to bottom button so the jump to unread button above
         // stays in the same position regardless of whether the jump to bottom button is visible.
         Box(modifier = Modifier.size(36.dp)) {
+            // AGENT-PLATFORM: the dot is "New" below, said with the button (W3 § 3.8)
+            val jumpToBottom = stringResource(id = CommonStrings.a11y_jump_to_bottom)
+            val newMessages = stringResource(id = CommonStrings.a11y_notifications_new_messages)
             JumpToPositionButton(
                 icon = CompoundIcons.ChevronDown(),
-                contentDescription = stringResource(id = CommonStrings.a11y_jump_to_bottom),
+                contentDescription = if (hasNewBelow) "$jumpToBottom, $newMessages" else jumpToBottom, // AGENT-PLATFORM
                 isVisible = isJumpToBottomVisible,
-                hasUnread = displayJumpToUnread && newEventState is NewEventState.FromOther,
+                hasUnread = hasNewBelow, // AGENT-PLATFORM
                 onClick = ::jumpToBottom,
-                onMarkAsRead = onMarkAllAsRead,
                 testTag = TestTags.jumpToBottomButton,
                 dotAlignment = Alignment.BottomCenter,
             )
@@ -510,7 +566,6 @@ private fun JumpToPositionButton(
     isVisible: Boolean,
     hasUnread: Boolean,
     onClick: () -> Unit,
-    onMarkAsRead: () -> Unit,
     testTag: TestTag,
     modifier: Modifier = Modifier,
     dotAlignment: Alignment = Alignment.TopCenter,
@@ -521,7 +576,6 @@ private fun JumpToPositionButton(
         enter = scaleIn(animationSpec = tween(220), initialScale = 0.8f) + fadeIn(animationSpec = tween(220)),
         exit = scaleOut(animationSpec = tween(180), targetScale = 0.8f) + fadeOut(animationSpec = tween(180)),
     ) {
-        var menuExpanded by remember { mutableStateOf(false) }
         Box {
             Box(
                 modifier = Modifier
@@ -529,12 +583,11 @@ private fun JumpToPositionButton(
                     .background(color = ElementTheme.colors.bgCanvasDefault, shape = CircleShape)
                     .clip(CircleShape)
                     .border(1.dp, ElementTheme.colors.borderDisabled, CircleShape)
-                    .combinedClickable(
+                    // AGENT-PLATFORM: no "Mark as read" on a long press (W3 § 3.8): m.fully_read follows what was seen
+                    .clickable(
                         interactionSource = null,
                         indication = ripple(focusRingShape = CircleShape),
                         onClick = onClick,
-                        onLongClick = { menuExpanded = true },
-                        onLongClickLabel = stringResource(CommonStrings.action_open_context_menu),
                     )
                     .testTag(testTag),
                 contentAlignment = Alignment.Center,
@@ -545,65 +598,6 @@ private fun JumpToPositionButton(
                     contentDescription = contentDescription,
                     tint = ElementTheme.colors.iconSecondary,
                 )
-                val menuTransitionState = remember { MutableTransitionState(false) }
-                    .apply { targetState = menuExpanded }
-                if (menuTransitionState.currentState || menuTransitionState.targetState) {
-                    val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
-                    val positionProvider = remember(gapPx) { CenterStartOfAnchorPositionProvider(gapPx) }
-                    Popup(
-                        popupPositionProvider = positionProvider,
-                        onDismissRequest = { menuExpanded = false },
-                        properties = PopupProperties(focusable = true),
-                    ) {
-                        // Anchor the scale to the right-center edge so the menu visually grows
-                        // outward from the FAB it's attached to.
-                        val transformOrigin = TransformOrigin(pivotFractionX = 1f, pivotFractionY = 0.5f)
-                        AnimatedVisibility(
-                            visibleState = menuTransitionState,
-                            enter = scaleIn(
-                                animationSpec = tween(180),
-                                initialScale = 0.9f,
-                                transformOrigin = transformOrigin,
-                            ) + fadeIn(animationSpec = tween(180)),
-                            exit = scaleOut(
-                                animationSpec = tween(140),
-                                targetScale = 0.9f,
-                                transformOrigin = transformOrigin,
-                            ) + fadeOut(animationSpec = tween(140)),
-                        ) {
-                            // Hand-rolled instead of DropdownMenuItem: padding here is tighter
-                            // than DropdownMenuItem's 12.dp default to match the Figma spec.
-                            Row(
-                                modifier = Modifier
-                                    .shadow(elevation = 1.dp, shape = RoundedCornerShape(8.dp))
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(ElementTheme.colors.bgCanvasDefaultLevel1)
-                                    .border(1.dp, ElementTheme.colors.borderDisabled, RoundedCornerShape(8.dp))
-                                    .clickable(
-                                        interactionSource = null,
-                                        indication = ripple(focusRingShape = RoundedCornerShape(8.dp)),
-                                    ) {
-                                        menuExpanded = false
-                                        onMarkAsRead()
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = CompoundIcons.MarkAsRead(),
-                                    contentDescription = null,
-                                    tint = ElementTheme.colors.iconTertiary,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(id = CommonStrings.action_mark_as_read),
-                                    color = ElementTheme.colors.textPrimary,
-                                    style = ElementTheme.typography.fontBodyLgRegular,
-                                )
-                            }
-                        }
-                    }
-                }
             }
             val dotYOffset = if (dotAlignment == Alignment.BottomCenter) 4.dp else (-4).dp
             if (hasUnread) {
@@ -745,25 +739,5 @@ internal fun TimelineViewWithReadMarkerBothIndicatorsPreview() = ElementPreview 
     TimelineViewWithReadMarker(hasUnreadAbove = true, hasUnreadBelow = true)
 }
 
-/**
- * Anchors the popup so its right edge sits [gapPx] to the left of the anchor and its vertical
- * center matches the anchor's. Adapts to localized menu widths and FAB size; coerced to stay
- * on-screen.
- */
-private class CenterStartOfAnchorPositionProvider(
-    private val gapPx: Int,
-) : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val x = anchorBounds.left - popupContentSize.width - gapPx
-        val y = anchorBounds.top + (anchorBounds.height - popupContentSize.height) / 2
-        return IntOffset(
-            x = x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
-            y = y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)),
-        )
-    }
-}
+// AGENT-PLATFORM: the room under the header
+private val TIMELINE_TOP_PADDING = 64.dp

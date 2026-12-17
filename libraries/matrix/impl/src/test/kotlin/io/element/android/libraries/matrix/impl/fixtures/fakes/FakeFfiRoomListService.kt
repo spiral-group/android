@@ -9,6 +9,7 @@
 package io.element.android.libraries.matrix.impl.fixtures.fakes
 
 import org.matrix.rustcomponents.sdk.NoHandle
+import org.matrix.rustcomponents.sdk.Room // AGENT-PLATFORM
 import org.matrix.rustcomponents.sdk.RoomList
 import org.matrix.rustcomponents.sdk.RoomListService
 import org.matrix.rustcomponents.sdk.RoomListServiceStateListener
@@ -16,7 +17,12 @@ import org.matrix.rustcomponents.sdk.RoomListServiceSyncIndicator
 import org.matrix.rustcomponents.sdk.RoomListServiceSyncIndicatorListener
 import org.matrix.rustcomponents.sdk.TaskHandle
 
-class FakeFfiRoomListService : RoomListService(NoHandle) {
+class FakeFfiRoomListService(
+    // AGENT-PLATFORM: a room by its id, for a test that rebuilds the summaries
+    private val roomResult: ((String) -> Room)? = null,
+) : RoomListService(NoHandle) {
+    override fun room(roomId: String): Room = roomResult?.invoke(roomId) ?: super.room(roomId) // AGENT-PLATFORM
+
     override suspend fun allRooms(): RoomList {
         return FakeFfiRoomList()
     }

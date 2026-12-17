@@ -1,0 +1,44 @@
+{
+  "time": {
+    "comment": "ageSeconds = now - date, before the clamp; expected unit and count shown. Up to 84600 measured on macOS Foundation; later ones are Android's rule.",
+    "cases": [
+      [-120, "s", 1], [0, "s", 1], [1, "s", 1], [29, "s", 29], [59, "s", 59],
+      [60, "min", 1], [89, "min", 1], [90, "min", 2], [119, "min", 2], [3569, "min", 59],
+      [3570, "h", 1], [3600, "h", 1], [5399, "h", 1], [5400, "h", 2], [84599, "h", 23],
+      [84600, "d", 1], [86400, "d", 1], [172799, "d", 1], [172800, "d", 2], [604799, "d", 6],
+      [604800, "w", 1], [1209599, "w", 1], [1209600, "w", 2], [2591999, "w", 4],
+      [2592000, "mo", 1], [5183999, "mo", 1], [5184000, "mo", 2], [31535999, "mo", 12],
+      [31536000, "y", 1], [63072000, "y", 2]
+    ]
+  },
+  "length": {
+    "comment": "server rule; code points",
+    "cases": [
+      ["", 0], ["   \n", 0], ["abc", 3], [" abc \n", 3], ["a\r\nb", 3], ["a\rb", 3],
+      ["\uFB01", 2], ["  \uFB01  ", 2], ["e\u0301", 1], ["👩\u200D💻", 3],
+      ["\u2460\u2461", 2], ["\u00A0a\u00A0", 1], ["\u00BD", 3], ["\u3000x", 1], ["a\u0007b", 2], ["\u200Ba", 2]
+    ]
+  },
+  "counter": {
+    "comment": "[kind, length, postable, shown]; shown: null, left n, over n",
+    "cases": [
+      ["post", 0, false, null], ["post", 1, true, null], ["post", 4499, true, null], ["post", 4500, true, ["left", 500]],
+      ["post", 5000, true, ["left", 0]], ["post", 5001, false, ["over", 1]],
+      ["comment", 899, true, null], ["comment", 900, true, ["left", 100]], ["comment", 1000, true, ["left", 0]], ["comment", 1001, false, ["over", 1]],
+      ["detail", 1001, false, ["over", 1]]
+    ]
+  },
+  "badge": [[0, null], [1, "1"], [99, "99"], [100, "99+"], [198, "99+"]],
+  "pill": [[0, null], [1, ["plural", 1]], [98, ["plural", 98]], [99, "many"], [150, "many"]],
+  "waitMinutes": [[0, 1], [1, 1], [60, 1], [61, 2], [3600, 60]],
+  "waitHours": [[null, null], [0, null], [1, 1], [3600, 1], [3601, 2], [86399, 24]],
+  "dailyCap": [[3600, false], [3601, true]],
+  "name": [
+    ["@ann:spiral.md", "Ann", false, "Ann"], ["@ann:spiral.md", "", false, "ann"], ["@ann:spiral.md", null, false, "ann"],
+    ["@ann:spiral.md", "Ann", true, "<screen_feed_author_withheld_name>"], ["ann", null, false, "ann"]
+  ],
+  "bridgeUsers": [
+    ["@telegram_12:spiral.md", true], ["@whatsapp_x:spiral.md", true], ["@instagram_x:spiral.md", true], ["@telegrambot:spiral.md", true],
+    ["@instagram-login-bot:spiral.md", true], ["@telegram:spiral.md", false], ["@ann:spiral.md", false], ["telegram_12:spiral.md", false]
+  ]
+}

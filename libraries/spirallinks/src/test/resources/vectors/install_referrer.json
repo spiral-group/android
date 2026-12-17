@@ -1,0 +1,14 @@
+[
+  {"referrer": "spiral_invite=Qz8Hf72Kd91", "click": 1763990000, "session": false, "existing": null, "out": "Qz8Hf72Kd91"},
+  {"referrer": "utm_source=x&spiral_invite=Qz8Hf72Kd91", "click": 1763990000, "session": false, "existing": null, "out": "Qz8Hf72Kd91"},
+  {"referrer": "utm_source=google-play&utm_medium=organic", "click": 0, "session": false, "existing": null, "out": null},
+  {"referrer": "spiral_invite=abc", "click": 1763990000, "session": false, "existing": null, "out": null},
+  {"referrer": "spiral_invite=has%20space", "click": 1763990000, "session": false, "existing": null, "out": null},
+  {"referrer": "", "click": 0, "session": false, "existing": null, "out": null},
+  {"referrer": "spiral_invite=Qz8Hf72Kd91", "click": 1763395201, "session": false, "existing": null, "out": "Qz8Hf72Kd91"},
+  {"referrer": "spiral_invite=Qz8Hf72Kd91", "click": 1763395200, "session": false, "existing": null, "out": null},
+  {"referrer": "spiral_invite=Qz8Hf72Kd91", "click": 1764003600, "session": false, "existing": null, "out": "Qz8Hf72Kd91"},
+  {"referrer": "spiral_invite=Qz8Hf72Kd91", "click": 0, "session": false, "existing": null, "out": "Qz8Hf72Kd91"},
+  {"referrer": "spiral_invite=Qz8Hf72Kd91", "click": 1763990000, "session": true, "existing": null, "out": null},
+  {"referrer": "spiral_invite=Qz8Hf72Kd91", "click": 1763990000, "session": false, "existing": "TESTFLIGHT", "out": null}
+]

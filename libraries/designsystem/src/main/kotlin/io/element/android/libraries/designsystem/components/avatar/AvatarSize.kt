@@ -17,7 +17,7 @@ enum class AvatarSize(val dp: Dp) {
     CurrentUserTopBar(32.dp),
     CurrentRoomTopBar(32.dp),
 
-    IncomingCall(140.dp),
+    IncomingCall(120.dp), // AGENT-PLATFORM: 140
     RoomDetailsHeader(96.dp),
     RoomListItem(52.dp),
     SearchRoomListItem(32.dp),
@@ -25,18 +25,18 @@ enum class AvatarSize(val dp: Dp) {
 
     SpaceListItem(52.dp),
 
-    RoomSelectRoomListItem(36.dp),
+    RoomSelectRoomListItem(32.dp), // AGENT-PLATFORM: 36
 
     UserPreference(52.dp),
 
     UserHeader(96.dp),
-    UserListItem(36.dp),
-    AccountInfoUser(36.dp),
+    UserListItem(32.dp), // AGENT-PLATFORM: 36
+    AccountInfoUser(32.dp), // AGENT-PLATFORM: 36
 
     SelectedUser(52.dp),
-    SelectedRoom(56.dp),
+    SelectedRoom(52.dp), // AGENT-PLATFORM: 56
 
-    DmCluster(75.dp),
+    DmCluster(96.dp), // AGENT-PLATFORM: 75
 
     TimelineRoom(32.dp),
     TimelineSender(32.dp),
@@ -52,15 +52,15 @@ enum class AvatarSize(val dp: Dp) {
     RoomInviteItem(52.dp),
     InviteSender(16.dp),
 
-    EditRoomDetails(64.dp),
+    EditRoomDetails(52.dp), // AGENT-PLATFORM: 64
     EditSpaceDetails(96.dp),
     RoomListManageUser(96.dp),
 
     NotificationsOptIn(32.dp),
 
-    CustomRoomNotificationSetting(36.dp),
+    CustomRoomNotificationSetting(32.dp), // AGENT-PLATFORM: 36
 
-    RoomDirectoryItem(36.dp),
+    RoomDirectoryItem(32.dp), // AGENT-PLATFORM: 36
 
     EditProfileDetails(96.dp),
 
@@ -71,12 +71,12 @@ enum class AvatarSize(val dp: Dp) {
 
     MediaSender(52.dp),
 
-    DmCreationConfirmation(64.dp),
+    DmCreationConfirmation(52.dp), // AGENT-PLATFORM: 64
 
-    OrganizationHeader(64.dp),
-    SpaceHeader(64.dp),
-    RoomPreviewHeader(64.dp),
-    RoomPreviewInviter(56.dp),
+    OrganizationHeader(52.dp), // AGENT-PLATFORM: 64
+    SpaceHeader(52.dp), // AGENT-PLATFORM: 64
+    RoomPreviewHeader(52.dp), // AGENT-PLATFORM: 64
+    RoomPreviewInviter(52.dp), // AGENT-PLATFORM: 56
     SpaceMember(24.dp),
     LeaveSpaceRoom(32.dp),
     SelectParentSpace(32.dp),

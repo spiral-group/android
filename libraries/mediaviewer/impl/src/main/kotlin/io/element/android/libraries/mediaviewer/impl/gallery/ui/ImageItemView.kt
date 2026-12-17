@@ -28,6 +28,8 @@ import coil3.compose.AsyncImagePainter
 import io.element.android.libraries.designsystem.modifiers.onKeyboardContextMenuAction
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.ThumbnailKind // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.thumbnailDescription // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.impl.model.MediaItem
 import io.element.android.libraries.mediaviewer.impl.model.aMediaItemImage
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -35,6 +37,7 @@ import io.element.android.libraries.ui.strings.CommonStrings
 @Composable
 fun ImageItemView(
     image: MediaItem.Image,
+    position: Int?, // AGENT-PLATFORM: its place in the gallery, for its label
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -57,7 +60,8 @@ fun ImageItemView(
             model = image.thumbnailMediaRequestData,
             contentScale = ContentScale.Crop,
             alignment = Alignment.Center,
-            contentDescription = null,
+            // AGENT-PLATFORM: a thumbnail tells a screen reader what it is, its place and its name; upstream left it unlabeled (A1)
+            contentDescription = thumbnailDescription(ThumbnailKind.Image, position, image.mediaInfo.filename),
             onState = { isLoaded = it is AsyncImagePainter.State.Success },
         )
     }
@@ -68,6 +72,7 @@ fun ImageItemView(
 internal fun ImageItemViewPreview() = ElementPreview {
     ImageItemView(
         image = aMediaItemImage(),
+        position = 1, // AGENT-PLATFORM
         onClick = {},
         onLongClick = {},
     )

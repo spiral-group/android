@@ -304,7 +304,8 @@ class RustEncryptionService(
 
     override suspend fun getUserIdentity(userId: UserId, fallbackToServer: Boolean): Result<IdentityState?> = withContext(dispatchers.io) {
         runCatchingExceptions {
-            val identity = getUserIdentityInternal(userId, fallbackToServer)
+            // AGENT-PLATFORM: no identity yet is an answer, not a failure (A12-3, the first run's identity gate)
+            val identity = service.userIdentity(userId.value, fallbackToServer) ?: return@runCatchingExceptions null
             val isVerified = identity.isVerified()
             when {
                 identity.hasVerificationViolation() -> IdentityState.VerificationViolation

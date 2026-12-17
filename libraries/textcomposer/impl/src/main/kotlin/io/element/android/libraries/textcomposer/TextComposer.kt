@@ -13,6 +13,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -57,6 +59,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.spiralColors
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.androidutils.ui.showKeyboard
 import io.element.android.libraries.designsystem.components.media.WaveFormSamples
@@ -210,7 +213,16 @@ fun TextComposer(
         is TextEditorState.Markdown -> {
             @Composable {
                 val style = ElementRichTextEditorStyle.composerStyle(hasFocus = state.hasFocus())
+                val view = LocalView.current // AGENT-PLATFORM: for the tap below
                 TextInputBox(
+                    // AGENT-PLATFORM: a tap anywhere in the field's row focuses it, not only on its one line of text (a11y sweep).
+                    // A gesture, not a click, so TalkBack meets the field alone; a tap the EditText takes doesn't arrive here.
+                    modifier = Modifier.pointerInput(state) {
+                        detectTapGestures {
+                            state.state.requestFocusAction()
+                            view.post { (view.findFocus() ?: view).showKeyboard() }
+                        }
+                    },
                     composerMode = composerMode,
                     onResetComposerMode = onResetComposerMode,
                     isTextEmpty = state.state.text.value().isEmpty(),
@@ -485,12 +497,19 @@ private fun StandardLayout(
                 is MessageComposerMode.EditCaption -> {
                     Spacer(modifier = Modifier.width(19.dp))
                 }
+                // AGENT-PLATFORM: an edit attaches nothing, so no "+", as on iOS; the field starts 8 from the edge (A15 § 9.3)
+                is MessageComposerMode.Edit -> {
+                    Spacer(modifier = Modifier.width(SpiralComposer.BAR_PADDING))
+                }
+                // AGENT-PLATFORM: a generation thread opened over a room attaches nothing, so no "+" there either (I6 § 2.2 step 7)
+                else if !LocalSpiralComposerAttaches.current -> Spacer(modifier = Modifier.width(SpiralComposer.BAR_PADDING))
                 else -> {
-                    val endPadding = if (voiceMessageState is VoiceMessageState.Idle) 0.dp else 3.dp
+                    // AGENT-PLATFORM: the disc 8 from the edge and 8 from the field, on the line's centre (A15 § 9.3)
                     // To avoid loosing keyboard focus, the IconButton has to be defined here and has to be always enabled.
                     IconButton(
                         modifier = Modifier
-                            .padding(top = 5.dp, bottom = 5.dp, start = 3.dp, end = endPadding)
+                            .padding(top = SpiralComposer.SIDE_BUTTON_VERTICAL_PADDING, bottom = SpiralComposer.SIDE_BUTTON_VERTICAL_PADDING)
+                            .padding(start = SpiralComposer.ADD_BUTTON_OUTER_PADDING, end = SpiralComposer.ADD_BUTTON_OUTER_PADDING)
                             .size(48.dp),
                         onClick = {
                             if (voiceMessageState is VoiceMessageState.Idle) {
@@ -508,11 +527,12 @@ private fun StandardLayout(
                     ) {
                         if (voiceMessageState is VoiceMessageState.Idle) {
                             Icon(
+                                // AGENT-PLATFORM: a 40 dp blue disc with a 24 dp "+" (A15 § 9.3)
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .size(30.dp)
-                                    .background(ElementTheme.colors.iconPrimary)
-                                    .padding(3.dp),
+                                    .size(SpiralComposer.ADD_DISC)
+                                    .background(ElementTheme.spiralColors.ownBubble)
+                                    .padding((SpiralComposer.ADD_DISC - SpiralComposer.ICON) / 2),
                                 imageVector = CompoundIcons.Plus(),
                                 contentDescription = stringResource(R.string.rich_text_editor_a11y_add_attachment),
                                 tint = ElementTheme.colors.iconOnSolidPrimary
@@ -530,7 +550,7 @@ private fun StandardLayout(
             }
             Box(
                 modifier = Modifier
-                    .padding(bottom = 8.dp, top = 8.dp)
+                    .padding(bottom = SpiralComposer.BAR_PADDING, top = SpiralComposer.BAR_PADDING) // AGENT-PLATFORM: A15 § 9.3
                     .weight(1f)
             ) {
                 val movableVoiceRecording = remember { movableContentOf { voiceRecording() } }
@@ -551,9 +571,11 @@ private fun StandardLayout(
             // To avoid loosing keyboard focus, the IconButton has to be defined here and has to be always enabled.
             val endButtonContentDescription = stringResource(endButtonParams.endButtonContentDescriptionResId)
             IconButton(
+                // AGENT-PLATFORM: 44 × 48 beside the field, 8 from it and from the edge (A15 § 9.3)
                 modifier = Modifier
-                    .padding(bottom = 5.dp, top = 5.dp, end = 6.dp, start = 6.dp)
-                    .size(48.dp)
+                    .padding(bottom = SpiralComposer.SIDE_BUTTON_VERTICAL_PADDING, top = SpiralComposer.SIDE_BUTTON_VERTICAL_PADDING)
+                    .padding(end = SpiralComposer.BAR_PADDING, start = SpiralComposer.BAR_PADDING)
+                    .size(width = SpiralComposer.END_BUTTON_WIDTH, height = 48.dp)
                     .clearAndSetSemantics {
                         contentDescription = endButtonContentDescription
                         onClick(null, null)
@@ -662,7 +684,7 @@ private fun TextInputBox(
             .clip(roundedCorners)
             .border(0.5.dp, borderColor, roundedCorners)
             .background(color = bgColor)
-            .requiredHeightIn(min = 42.dp)
+            .requiredHeightIn(min = SpiralComposer.FIELD_MIN_HEIGHT) // AGENT-PLATFORM: A15 § 9.3
             .fillMaxSize()
             .then(modifier),
     ) {
@@ -679,7 +701,13 @@ private fun TextInputBox(
         Row(verticalAlignment = Alignment.Bottom) {
             Box(
                 modifier = Modifier
-                    .padding(top = 1.dp, bottom = 4.dp, start = 12.dp, end = if (trailingContent != null) 0.dp else 12.dp)
+                    // AGENT-PLATFORM: 16 inside (A15 § 9.3)
+                    .padding(
+                        top = 1.dp,
+                        bottom = 4.dp,
+                        start = SpiralComposer.FIELD_INSET,
+                        end = if (trailingContent != null) 0.dp else SpiralComposer.FIELD_INSET,
+                    )
                     .weight(1f)
                     .then(Modifier.testTag(TestTags.textEditor)),
                 contentAlignment = Alignment.CenterStart,

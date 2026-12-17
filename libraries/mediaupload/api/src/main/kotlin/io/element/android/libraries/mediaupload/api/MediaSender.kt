@@ -48,7 +48,8 @@ fun interface MediaSenderRoomFactory {
  * Sends media to a room, taking care of the pre-processing the timeline API does not do: resizing, transcoding and stripping metadata.
  *
  * Sending is a two-step process, and the steps can be used separately so the UI can show a preview between them.
- * The temporary files produced by pre-processing are only released by [cleanUp].
+ * AGENT-PLATFORM: the files produced by pre-processing are deleted by their user, by path (MediaUploadInfo.allFiles), never by sweeping
+ * a shared folder; the send paths here delete theirs.
  */
 interface MediaSender {
     /**
@@ -127,7 +128,4 @@ interface MediaSender {
         formattedCaption: String?,
         inReplyToEventId: EventId?,
     ): Result<Unit>
-
-    /** Deletes the temporary files produced by pre-processing; must be called even when nothing was ultimately sent. */
-    fun cleanUp()
 }

@@ -60,8 +60,9 @@ class ThumbnailFactory(
     suspend fun createImageThumbnail(
         file: File,
         mimeType: String,
+        dir: File, // AGENT-PLATFORM: the pre-processing job's own folder
     ): ThumbnailResult? {
-        return createThumbnail(mimeType = mimeType) { cancellationSignal ->
+        return createThumbnail(mimeType = mimeType, dir = dir) { cancellationSignal ->
             try {
                 // This API works correctly with GIF
                 if (sdkIntProvider.isAtLeast(Build.VERSION_CODES.Q)) {
@@ -89,8 +90,8 @@ class ThumbnailFactory(
         }
     }
 
-    suspend fun createVideoThumbnail(file: File): ThumbnailResult? {
-        return createThumbnail(mimeType = MimeTypes.Jpeg) {
+    suspend fun createVideoThumbnail(file: File, dir: File): ThumbnailResult? { // AGENT-PLATFORM: dir, the job's own folder
+        return createThumbnail(mimeType = MimeTypes.Jpeg, dir = dir) {
             MediaMetadataRetriever().runAndRelease {
                 setDataSource(context, file.toUri())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -104,6 +105,7 @@ class ThumbnailFactory(
 
     private suspend fun createThumbnail(
         mimeType: String,
+        dir: File, // AGENT-PLATFORM
         bitmapFactory: (CancellationSignal) -> Bitmap?,
     ): ThumbnailResult? = suspendCancellableCoroutine { continuation ->
         val cancellationSignal = CancellationSignal()
@@ -117,7 +119,7 @@ class ThumbnailFactory(
         }
         val format = mimeTypeToCompressFormat(mimeType)
         val extension = mimeTypeToCompressFileExtension(mimeType)
-        val thumbnailFile = context.createTmpFile(extension = extension)
+        val thumbnailFile = context.createTmpFile(baseDir = dir, extension = extension) // AGENT-PLATFORM: in the job's folder
         thumbnailFile.outputStream().use { outputStream ->
             bitmapThumbnail.compress(format, 78, outputStream)
         }

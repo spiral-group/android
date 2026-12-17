@@ -24,6 +24,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.messages.impl.spiral.ui.SpiralGroupCallButton // AGENT-PLATFORM: a group's call menu
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.features.roomcall.api.RoomCallStatePreviewParam
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -66,6 +67,8 @@ private fun StandByCallMenuItem(
     onJoinCallClick: (isAudioCall: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // AGENT-PLATFORM: a group's one button opens a voice/video menu, as on iOS (operator, 2026-12-12)
+    if (!roomCallState.isDM) return SpiralGroupCallButton(roomCallState.canStartCall, onJoinCallClick, modifier)
     Row(modifier = modifier) {
         // Only show voice call in DMs
         if (roomCallState.isDM) {
@@ -85,7 +88,8 @@ private fun StandByCallMenuItem(
         ) {
             Icon(
                 imageVector = CompoundIcons.VideoCallSolid(),
-                contentDescription = stringResource(CommonStrings.a11y_start_call),
+                // AGENT-PLATFORM: says it starts a video call, beside «Start a voice call» (operator, 2026-12-04)
+                contentDescription = stringResource(CommonStrings.a11y_start_video_call),
             )
         }
     }

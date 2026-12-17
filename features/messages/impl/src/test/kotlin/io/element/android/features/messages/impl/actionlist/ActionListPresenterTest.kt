@@ -18,6 +18,8 @@ import io.element.android.features.messages.impl.fixtures.aMessageEvent
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
 import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
 import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
+import io.element.android.features.messages.impl.timeline.model.event.SpiralToolRowContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextContent
@@ -37,6 +39,7 @@ import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
+import io.element.android.libraries.matrix.api.timeline.item.event.UnableToDecryptContent
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_CAPTION
 import io.element.android.libraries.matrix.test.A_MESSAGE
@@ -58,7 +61,8 @@ class ActionListPresenterTest {
     @get:Rule
     val warmUpRule = WarmUpRule()
 
-    private val suggestedEmojis = persistentListOf("👍️", "👎️", "🔥", "❤️", "👏")
+    // AGENT-PLATFORM: iOS's tapbacks (W3 § 15.1)
+    private val suggestedEmojis = persistentListOf("❤️", "👍️", "👎️", "😂", "‼️", "❓")
 
     @Test
     fun `present - initial state`() = runTest {
@@ -66,6 +70,66 @@ class ActionListPresenterTest {
         presenter.test {
             val initialState = awaitItem()
             assertThat(initialState.target).isEqualTo(ActionListState.Target.None)
+        }
+    }
+
+    // AGENT-PLATFORM: Seen by for a message someone read, after copying (W3 § 4)
+    @Test
+    fun `present - a message someone read offers Seen by, one nobody read does not`() = runTest {
+        val presenter = createActionListPresenter(isDeveloperModeEnabled = false)
+        presenter.test {
+            val initialState = awaitItem()
+            val messageEvent = aMessageEvent(isMine = true)
+            val permissions = aUserEventPermissions(canRedactOwn = false, canSendMessage = false, canSendReaction = false, canPinUnpin = false)
+            initialState.eventSink(ActionListEvent.ComputeForMessage(event = messageEvent, userEventPermissions = permissions, hasReaders = true))
+            val read = awaitItem().target as ActionListState.Target.Success
+            assertThat(read.actions).containsExactly(
+                TimelineItemAction.Forward,
+                TimelineItemAction.CopyLink,
+                TimelineItemAction.CopyText,
+                TimelineItemAction.SeenBy,
+            ).inOrder()
+            initialState.eventSink(ActionListEvent.ComputeForMessage(event = messageEvent, userEventPermissions = permissions, hasReaders = false))
+            val unread = awaitItem().target as ActionListState.Target.Success
+            assertThat(unread.actions).doesNotContain(TimelineItemAction.SeenBy)
+            // AGENT-PLATFORM: someone else's message, and one that can't be decrypted, as on iOS
+            val undecryptable = aMessageEvent(isMine = false, content = TimelineItemEncryptedContent(UnableToDecryptContent.Data.Unknown))
+            initialState.eventSink(ActionListEvent.ComputeForMessage(event = undecryptable, userEventPermissions = permissions, hasReaders = true))
+            assertThat((awaitItem().target as ActionListState.Target.Success).actions).contains(TimelineItemAction.SeenBy)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: W3 § 15.1, § 6.2.1
+    @Test
+    fun `present - a message that failed to send offers no reactions and only copy, edit, remove`() = runTest {
+        val presenter = createActionListPresenter(isDeveloperModeEnabled = false)
+        presenter.test {
+            val initialState = awaitItem()
+            val messageEvent = aMessageEvent(
+                eventId = null,
+                transactionId = A_TRANSACTION_ID,
+                isMine = true,
+                canBeRepliedTo = false,
+                sendState = LocalEventSendState.Failed.Unknown("error"),
+            )
+            initialState.eventSink(ActionListEvent.ComputeForMessage(event = messageEvent, userEventPermissions = aUserEventPermissions(), hasReaders = true))
+            val target = awaitItem().target as ActionListState.Target.Success
+            assertThat(target.displayEmojiReactions).isFalse()
+            assertThat(target.actions).containsExactly(TimelineItemAction.Edit, TimelineItemAction.CopyText, TimelineItemAction.Redact).inOrder()
+        }
+    }
+
+    // AGENT-PLATFORM: W3 § 15.1
+    @Test
+    fun `present - the pinned list offers no reactions`() = runTest {
+        val presenter = createActionListPresenter(isDeveloperModeEnabled = false, timelineMode = Timeline.Mode.PinnedEvents)
+        presenter.test {
+            val initialState = awaitItem()
+            initialState.eventSink(ActionListEvent.ComputeForMessage(event = aMessageEvent(isMine = false), userEventPermissions = aUserEventPermissions()))
+            val target = awaitItem().target as ActionListState.Target.Success
+            assertThat(target.displayEmojiReactions).isFalse()
+            assertThat(target.actions).containsExactly(TimelineItemAction.ViewInTimeline, TimelineItemAction.Forward).inOrder()
         }
     }
 
@@ -818,8 +882,9 @@ class ActionListPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: upstream offered View source here
     @Test
-    fun `present - compute for a state item in debug build`() = runTest {
+    fun `present - a state item has no menu in debug build`() = runTest {
         val presenter = createActionListPresenter(isDeveloperModeEnabled = true)
         presenter.test {
             val initialState = awaitItem()
@@ -839,20 +904,7 @@ class ActionListPresenterTest {
                     )
                 )
             )
-            val successState = awaitItem()
-            assertThat(successState.target).isEqualTo(
-                ActionListState.Target.Success(
-                    event = stateEvent,
-                    sentTimeFull = "0 Full true",
-                    displayEmojiReactions = false,
-                    verifiedUserSendFailure = VerifiedUserSendFailure.None,
-                    actions = persistentListOf(
-                        TimelineItemAction.ViewSource,
-                    ),
-                    recentEmojis = suggestedEmojis,
-                )
-            )
-            initialState.eventSink.invoke(ActionListEvent.Clear)
+            // AGENT-PLATFORM: a state row has no menu, not even in developer mode (W3 § 15.1)
             assertThat(awaitItem().target).isEqualTo(ActionListState.Target.None)
         }
     }
@@ -879,6 +931,40 @@ class ActionListPresenterTest {
                 )
             )
             assertThat(awaitItem().target).isEqualTo(ActionListState.Target.None)
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `present - a tools row has no menu, in debug builds too`() = runTest {
+        val row = SpiralToolRowContent(
+            io.element.android.libraries.agents.api.tools.ToolsRow(
+                listOf(io.element.android.libraries.agents.api.tools.ToolsRowLine.Updated),
+                isByYou = false,
+            ),
+            agentName = "Nova",
+            isState = true,
+        )
+        for (isDeveloperModeEnabled in listOf(true, false)) {
+            val presenter = createActionListPresenter(isDeveloperModeEnabled = isDeveloperModeEnabled)
+            presenter.test {
+                val initialState = awaitItem()
+                val event = aTimelineItemEvent(isMine = false, content = row)
+                initialState.eventSink.invoke(
+                    ActionListEvent.ComputeForMessage(
+                        event = event,
+                        userEventPermissions = aUserEventPermissions(
+                            canRedactOwn = true,
+                            canRedactOther = true,
+                            canSendMessage = true,
+                            canSendReaction = true,
+                            canPinUnpin = true,
+                        )
+                    )
+                )
+                // AGENT-PLATFORM: no menu for state rows, notices and tiles (W3 § 15.1)
+                assertThat(awaitItem().target).isEqualTo(ActionListState.Target.None)
+            }
         }
     }
 
@@ -1302,19 +1388,8 @@ class ActionListPresenterTest {
                     )
                 )
             )
-            val successState = awaitItem()
-            assertThat(successState.target).isEqualTo(
-                ActionListState.Target.Success(
-                    event = messageEvent,
-                    sentTimeFull = "0 Full true",
-                    displayEmojiReactions = false,
-                    verifiedUserSendFailure = VerifiedUserSendFailure.None,
-                    actions = persistentListOf(
-                        TimelineItemAction.ViewSource
-                    ),
-                    recentEmojis = suggestedEmojis,
-                )
-            )
+            // AGENT-PLATFORM: a call tile has no menu (W3 § 15.1)
+            assertThat(awaitItem().target).isEqualTo(ActionListState.Target.None)
         }
     }
 
@@ -1549,7 +1624,6 @@ class ActionListPresenterTest {
 
     @Test
     fun `present - recentEmojis merges suggested and recent emojis`() = runTest {
-        val suggestedEmojis = persistentListOf("👍️", "👎️", "🔥", "❤️", "👏")
         val otherEmojis = (0..100).map { it.toString() }
 
         val presenter = createActionListPresenter(
@@ -1583,8 +1657,8 @@ class ActionListPresenterTest {
             val successState = awaitItem()
             assertThat(successState.target).isInstanceOf(ActionListState.Target.Success::class.java)
 
-            // Check items are deduplicated between suggested and recent emojis and we take at most 100 items
-            val expectedEmojis = (suggestedEmojis + persistentListOf(":)") + otherEmojis).take(100)
+            // Check items are deduplicated between suggested and recent emojis and we take at most 10 items (AGENT-PLATFORM: W3 § 15.1)
+            val expectedEmojis = (suggestedEmojis + persistentListOf(":)") + otherEmojis).take(10)
             assertThat((successState.target as ActionListState.Target.Success).recentEmojis)
                 .isEqualTo(expectedEmojis)
         }

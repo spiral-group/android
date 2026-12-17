@@ -93,7 +93,8 @@ fun CounterAtom(
     } else {
         contentPadding + PaddingValues(horizontal = 4.dp)
     }
-    val backgroundColor = containerColor ?: if (isCritical) ElementTheme.colors.iconCriticalPrimary else ElementTheme.colors.iconAccentPrimary
+    // AGENT-PLATFORM: the solid fills Spiral's white count reads on (4.5:1); its icon colours are lighter in dark (2.8:1 on the red)
+    val backgroundColor = containerColor ?: if (isCritical) ElementTheme.colors.bgCriticalPrimary else ElementTheme.colors.bgAccentRest
 
     Box(
         modifier = modifier

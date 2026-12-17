@@ -33,7 +33,12 @@ dependencies {
     implementation(projects.libraries.matrixmedia.api)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.core)
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM: others' presence in words
+    implementation(projects.services.appnavstate.api) // AGENT-PLATFORM: others' presence is asked in the foreground only
+    implementation(projects.libraries.eventformatter.api) // AGENT-PLATFORM: Spiral's messages in a quote
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.uiUtils) // AGENT-PLATFORM: a quote's text direction
     implementation(projects.libraries.testtags)
     implementation(libs.coil.compose)
     implementation(libs.matrix.richtexteditor)

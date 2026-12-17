@@ -510,6 +510,42 @@ class MediaGalleryPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: a failed first load offers Retry, which starts the media timeline again (W10 § 6.3)
+    @Test
+    fun `present - retry starts the data source again`() = runTest {
+        var restarts = 0
+        val presenter = createMediaGalleryPresenter(
+            mediaGalleryDataSource = FakeMediaGalleryDataSource(startLambda = { }, restartLambda = { restarts++ }),
+        )
+        presenter.test {
+            awaitFirstItem().eventSink(MediaGalleryEvent.Retry)
+            assertThat(restarts).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: a later page that failed is said, and a retry clears it (W10 § 6.3)
+    @Test
+    fun `present - a page that fails to load is marked for a retry row, and loading again clears it`() = runTest {
+        var fail = true
+        val presenter = createMediaGalleryPresenter(
+            mediaGalleryDataSource = FakeMediaGalleryDataSource(
+                startLambda = { },
+                loadMoreLambda = { },
+                loadMoreResult = { if (fail) Result.failure(IllegalStateException("offline")) else Result.success(Unit) },
+            ),
+        )
+        presenter.test {
+            awaitFirstItem().eventSink(MediaGalleryEvent.LoadMore(Timeline.PaginationDirection.BACKWARDS))
+            val failed = awaitItem()
+            assertThat(failed.loadMoreFailure).isEqualTo(Timeline.PaginationDirection.BACKWARDS)
+            fail = false
+            failed.eventSink(MediaGalleryEvent.LoadMore(Timeline.PaginationDirection.BACKWARDS))
+            assertThat(awaitItem().loadMoreFailure).isNull()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private suspend fun <T> ReceiveTurbine<T>.awaitFirstItem(): T {
         return awaitItem()
     }

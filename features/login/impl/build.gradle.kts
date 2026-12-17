@@ -1,4 +1,3 @@
-import config.BuildTimeConfig
 import extension.buildConfigFieldStr
 import extension.setupDependencyInjection
 import extension.testCommonDependencies
@@ -20,10 +19,7 @@ plugins {
 android {
     namespace = "io.element.android.features.login.impl"
 
-    defaultConfig {
-        // Must match the path of the Element mobile links intent filter in AndroidManifest.xml of the app module
-        buildConfigFieldStr("elementMobileLinkPath", BuildTimeConfig.ELEMENT_MOBILE_LINK_PATH)
-    }
+    // AGENT-PLATFORM: no Element mobile links, so no elementMobileLinkPath
 
     testOptions {
         unitTests {
@@ -60,7 +56,9 @@ setupDependencyInjection()
 
 dependencies {
     implementation(projects.appconfig)
+    implementation(projects.features.agecheck.api) // AGENT-PLATFORM
     implementation(projects.features.enterprise.api)
+    implementation(projects.features.links.api) // AGENT-PLATFORM: the invitation the start screen shows
     implementation(projects.features.preferences.api)
     implementation(projects.features.rageshake.api)
     implementation(projects.libraries.core)
@@ -77,15 +75,19 @@ dependencies {
     implementation(projects.libraries.oauth.api)
     implementation(projects.libraries.preferences.api)
     implementation(projects.libraries.uiUtils)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
     implementation(libs.androidx.browser)
-    implementation(libs.androidx.webkit)
+    // AGENT-PLATFORM: no androidx.webkit outside `:posts`' host (W9 § 8); upstream's web account creation is gone
     api(projects.features.login.api)
 
     testCommonDependencies(libs, true)
+    testImplementation(projects.features.agecheck.test) // AGENT-PLATFORM
     testImplementation(projects.features.enterprise.test)
+    testImplementation(projects.features.links.test) // AGENT-PLATFORM
     testImplementation(projects.features.preferences.test)
     testImplementation(projects.libraries.preferences.test)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.oauth.impl) // AGENT-PLATFORM
     testImplementation(projects.libraries.oauth.test)
     testImplementation(projects.libraries.permissions.test)
     testImplementation(projects.libraries.sessionStorage.test)

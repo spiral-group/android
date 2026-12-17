@@ -17,9 +17,13 @@ import io.element.android.libraries.matrix.impl.util.anonymizedTokens
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.services.analytics.api.AnalyticsService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers // AGENT-PLATFORM
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow // AGENT-PLATFORM
+import kotlinx.coroutines.flow.first // AGENT-PLATFORM
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull // AGENT-PLATFORM
 import org.matrix.rustcomponents.sdk.ClientDelegate
 import org.matrix.rustcomponents.sdk.ClientSessionDelegate
 import org.matrix.rustcomponents.sdk.Session
@@ -27,6 +31,8 @@ import timber.log.Timber
 import uniffi.matrix_sdk_common.BackgroundTaskFailureReason
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.CoroutineContext // AGENT-PLATFORM
+import kotlin.time.Duration // AGENT-PLATFORM
 import kotlin.time.Duration.Companion.milliseconds
 
 private val loggerTag = LoggerTag("RustClientSessionDelegate")
@@ -43,6 +49,8 @@ class RustClientSessionDelegate(
     private val sessionStore: SessionStore,
     private val appCoroutineScope: CoroutineScope,
     private val analyticsService: AnalyticsService,
+    // AGENT-PLATFORM: where a held auth error is replayed; its handling blocks on the session store
+    private val replayContext: CoroutineContext = Dispatchers.IO,
 ) : ClientSessionDelegate, ClientDelegate {
     // Used to ensure several calls to `didReceiveAuthError` don't trigger multiple logouts
     private val isLoggingOut = AtomicBoolean(false)
@@ -56,6 +64,55 @@ class RustClientSessionDelegate(
     fun bindClient(client: RustMatrixClient) {
         this.client = WeakReference(client)
     }
+
+    /**
+     * AGENT-PLATFORM: a sign-out asked for by the person holds auth errors back while the server is asked (ANDROID-PLAN A16).
+     *
+     * Holds back auth errors while a sign-out the person asked for waits for the server, so the server's own answer doesn't start a second
+     * teardown. False if a teardown already runs: the server ended the session first.
+     */
+    fun holdAuthErrors(): Boolean = synchronized(holdLock) {
+        val isFree = !isLoggingOut.getAndSet(true)
+        if (isFree) isHolding = true
+        isFree
+    }
+
+    /**
+     * After a sign-out the server refused: auth errors end the session again, and one that came meanwhile does it now, off the caller's
+     * thread. The SDK says so once per refused request, and a stopped sync may send none for a while.
+     */
+    fun releaseAuthErrors(endSession: Boolean = false) {
+        val held = synchronized(holdLock) {
+            isHolding = false
+            isLoggingOut.set(false)
+            // AGENT-PLATFORM: endSession, the account's credentials are known to be gone (A16-5): as the server's own sign-out
+            heldAuthErrorSignal.value = false
+            (heldAuthError ?: false.takeIf { endSession }).also { heldAuthError = null }
+        }
+        if (held != null) appCoroutineScope.launch(replayContext) { didReceiveAuthError(held) }
+    }
+
+    /** AGENT-PLATFORM: whether an auth error came while they are held (A16-5). */
+    fun hasHeldAuthError(): Boolean = synchronized(holdLock) { heldAuthError != null }
+
+    /**
+     * AGENT-PLATFORM: whether an auth error came while they are held, or comes within [timeout] (A16-5). The SDK says so from a task of its
+     * own, after the refused request has already returned to its caller.
+     */
+    suspend fun awaitHeldAuthError(timeout: Duration): Boolean =
+        hasHeldAuthError() || withTimeoutOrNull(timeout) { heldAuthErrorSignal.first { it } } != null
+
+    // AGENT-PLATFORM: true from the held auth error until the release, for awaitHeldAuthError
+    private val heldAuthErrorSignal = MutableStateFlow(false)
+
+    // AGENT-PLATFORM: holding, recording and releasing are one critical section, so no auth error falls between them
+    private val holdLock = Any()
+
+    /** Under [holdLock]. */
+    private var isHolding = false
+
+    /** Under [holdLock]: while [isHolding], the soft-logout flag of the auth error that came, to be replayed by [releaseAuthErrors]. */
+    private var heldAuthError: Boolean? = null
 
     /**
      * Clears the current client reference.
@@ -102,6 +159,18 @@ class RustClientSessionDelegate(
     override fun didReceiveAuthError(isSoftLogout: Boolean) {
         runCatchingExceptions {
             Timber.tag(loggerTag.value).w("didReceiveAuthError(isSoftLogout=$isSoftLogout)")
+            // AGENT-PLATFORM: held while a sign-out the person asked for waits for the server
+            val isHeld = synchronized(holdLock) {
+                if (isHolding) {
+                    heldAuthError = isSoftLogout
+                    heldAuthErrorSignal.value = true
+                }
+                isHolding
+            }
+            if (isHeld) {
+                Timber.tag(loggerTag.value).w("didReceiveAuthError -> held while the server is asked to sign out")
+                return
+            }
             if (isLoggingOut.getAndSet(true).not()) {
                 Timber.tag(loggerTag.value).v("didReceiveAuthError -> do the cleanup")
                 // TODO handle isSoftLogout parameter.
@@ -131,6 +200,8 @@ class RustClientSessionDelegate(
             }
         }.onFailure {
             Timber.tag(loggerTag.value).e(it, "Failed to remove session data.")
+            // AGENT-PLATFORM: nothing was started, so the next auth error, or a sign-out, can try again
+            isLoggingOut.set(false)
         }
     }
 

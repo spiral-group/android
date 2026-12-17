@@ -11,6 +11,7 @@ package io.element.android.appnav.room.joined
 import android.app.Activity
 import android.os.Parcelable
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
@@ -47,6 +48,7 @@ import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.room.JoinedRoom
+import io.element.android.libraries.matrix.api.room.RoomLeaveWork
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction.LoadJoinedRoomFlow
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.api.finishLongRunningTransaction
@@ -73,6 +75,7 @@ class JoinedRoomLoadedFlowNode(
     private val activeRoomsHolder: ActiveRoomsHolder,
     private val analyticsService: AnalyticsService,
     roomGraphFactory: RoomGraphFactory,
+    private val roomLeaveWork: RoomLeaveWork, // AGENT-PLATFORM
 ) : BaseFlowNode<JoinedRoomLoadedFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = initialElement(plugins),
@@ -92,6 +95,7 @@ class JoinedRoomLoadedFlowNode(
     data class Inputs(
         val room: JoinedRoom,
         val initialElement: RoomNavigationTarget,
+        val holderId: String, // AGENT-PLATFORM: the id of the chat flow above, which holds the room (JoinedRoomFlowNode)
     ) : NodeInputs
 
     private val inputs: Inputs = inputs()
@@ -101,14 +105,14 @@ class JoinedRoomLoadedFlowNode(
     private val sendMessageWatcher = (graph as? TimelineBindings)?.analyticsSendMessageWatcher
 
     // This is an ugly hack to check activity recreation
-    private var currentActivity: Activity? = null
+    @VisibleForTesting internal var currentActivity: Activity? = null // AGENT-PLATFORM: a test pins that a recreation keeps the room
 
     init {
         lifecycle.subscribe(
             onCreate = {
                 Timber.v("OnCreate => ${inputs.room.roomId}")
                 appNavigationStateService.onNavigateToRoom(id, inputs.room.roomId)
-                activeRoomsHolder.addRoom(inputs.room)
+                activeRoomsHolder.addRoom(inputs.holderId, inputs.room) // AGENT-PLATFORM: held by the flow, see Inputs
                 sendMessageWatcher?.start()
                 fetchRoomMembers()
                 trackVisitedRoom()
@@ -125,8 +129,8 @@ class JoinedRoomLoadedFlowNode(
                 // If we're just going through an activity recreation there's no need to destroy the Room object
                 // Destroying it would actually cause an issue where its methods can no longer be called
                 if (currentActivity?.isChangingConfigurations != true) {
-                    activeRoomsHolder.removeRoom(inputs.room.sessionId, inputs.room.roomId)
-                    inputs.room.destroy()
+                    activeRoomsHolder.removeRoom(inputs.holderId) // AGENT-PLATFORM: only the flow's own entry (a room open twice has two)
+                    roomLeaveWork.destroyAfterWork(inputs.room) // AGENT-PLATFORM: after the chat's receipts (W3 § 3.3)
                 }
                 appNavigationStateService.onLeavingRoom(id)
             }
@@ -266,7 +270,11 @@ class JoinedRoomLoadedFlowNode(
             }
         }
         val params = MessagesEntryPoint.Params(
-            MessagesEntryPoint.InitialTarget.Messages(navTarget.focusedEventId)
+            // AGENT-PLATFORM: a thread alone (I6 § 2.2 step 7)
+            navTarget.threadId?.let { MessagesEntryPoint.InitialTarget.Thread(it) }
+                // AGENT-PLATFORM: a catalogue link's room, the catalogue over it (I7 § 5 step 4)
+                ?: navTarget.catalogueTemplateId?.let { MessagesEntryPoint.InitialTarget.Catalogue(it) }
+                ?: MessagesEntryPoint.InitialTarget.Messages(navTarget.focusedEventId)
         )
         return messagesEntryPoint.createNode(
             parentNode = this,
@@ -283,6 +291,8 @@ class JoinedRoomLoadedFlowNode(
         @Parcelize
         data class Messages(
             val focusedEventId: EventId? = null,
+            val threadId: ThreadId? = null, // AGENT-PLATFORM: a thread alone (I6 § 2.2 step 7)
+            val catalogueTemplateId: String? = null, // AGENT-PLATFORM: the catalogue over the room, for a catalogue link (I7 § 5)
         ) : NavTarget
 
         @Parcelize
@@ -323,7 +333,11 @@ private fun initialElement(plugins: List<Plugin>): JoinedRoomLoadedFlowNode.NavT
             if (input.room.roomInfoFlow.value.isSpace) {
                 JoinedRoomLoadedFlowNode.NavTarget.Space
             } else {
-                JoinedRoomLoadedFlowNode.NavTarget.Messages(input.initialElement.eventId)
+                JoinedRoomLoadedFlowNode.NavTarget.Messages(
+                    input.initialElement.eventId,
+                    input.initialElement.threadId,
+                    input.initialElement.catalogueTemplateId,
+                ) // AGENT-PLATFORM
             }
         }
         RoomNavigationTarget.Details -> JoinedRoomLoadedFlowNode.NavTarget.RoomDetails

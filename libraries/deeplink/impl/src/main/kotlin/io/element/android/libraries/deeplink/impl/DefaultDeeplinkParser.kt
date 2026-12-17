@@ -16,6 +16,7 @@ import io.element.android.libraries.androidutils.text.urlDecoded
 import io.element.android.libraries.deeplink.api.DeeplinkData
 import io.element.android.libraries.deeplink.api.DeeplinkParser
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.ThreadId
@@ -31,16 +32,21 @@ class DefaultDeeplinkParser : DeeplinkParser {
 
     private fun Uri.toDeeplinkData(): DeeplinkData? {
         if (scheme != SCHEME) return null
+        if (host == SPIRAL_HOST) return toSpiralDeeplinkData() // AGENT-PLATFORM: a direct notification's tap (A13 § 8)
         if (host != HOST) return null
         val pathBits = encodedPath.orEmpty().split("/").drop(1).map { it.urlDecoded() }
-        val sessionId = pathBits.elementAtOrNull(0)?.let(::SessionId) ?: return null
+        // AGENT-PLATFORM: security baseline F5. MainActivity is exported, so any app can send this link: an id that isn't one drops the
+        // link in every build (upstream built them unchecked, and a debug build crashed on one).
+        val sessionId = pathBits.elementAtOrNull(0)?.takeIf(MatrixPatterns::isUserId)?.let(::SessionId) ?: return null
 
         return when (val screenPathComponent = pathBits.elementAtOrNull(1)) {
             null -> DeeplinkData.Root(sessionId)
             else -> {
-                val roomId = screenPathComponent.let(::RoomId)
-                val threadId = pathBits.elementAtOrNull(2)?.takeIf { it.isNotBlank() }?.let(::ThreadId)
-                val eventId = pathBits.elementAtOrNull(3)?.takeIf { it.isNotBlank() }?.let(::EventId)
+                val roomId = screenPathComponent.takeIf(MatrixPatterns::isRoomId)?.let(::RoomId) ?: return null // AGENT-PLATFORM: F5
+                val threadId = pathBits.elementAtOrNull(2)?.takeIf { it.isNotBlank() }
+                    ?.let { if (MatrixPatterns.isThreadId(it)) ThreadId(it) else return null } // AGENT-PLATFORM: F5
+                val eventId = pathBits.elementAtOrNull(3)?.takeIf { it.isNotBlank() }
+                    ?.let { if (MatrixPatterns.isEventId(it)) EventId(it) else return null } // AGENT-PLATFORM: F5
                 DeeplinkData.Room(sessionId, roomId, threadId, eventId)
             }
         }

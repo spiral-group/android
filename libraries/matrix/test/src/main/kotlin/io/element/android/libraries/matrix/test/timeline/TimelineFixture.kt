@@ -23,7 +23,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.EventTimeline
 import io.element.android.libraries.matrix.api.timeline.item.event.InReplyTo
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
-import io.element.android.libraries.matrix.api.timeline.item.event.MessageShieldProvider
+import io.element.android.libraries.matrix.api.timeline.item.event.MessageShield
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
@@ -61,7 +61,7 @@ fun anEventTimelineItem(
     timestamp: Long = 0L,
     content: EventContent = aProfileChangeMessageContent(),
     debugInfoProvider: TimelineItemDebugInfoProvider = TimelineItemDebugInfoProvider { aTimelineItemDebugInfo() },
-    messageShieldProvider: MessageShieldProvider = MessageShieldProvider { null },
+    messageShield: MessageShield? = null, // AGENT-PLATFORM
     sendHandleProvider: SendHandleProvider = SendHandleProvider { FakeSendHandle() }
 ) = EventTimelineItem(
     eventId = eventId,
@@ -81,7 +81,7 @@ fun anEventTimelineItem(
     content = content,
     origin = null,
     timelineItemDebugInfoProvider = debugInfoProvider,
-    messageShieldProvider = messageShieldProvider,
+    messageShield = messageShield, // AGENT-PLATFORM
     sendHandleProvider = sendHandleProvider,
     forwarder = null,
     forwarderProfile = null,

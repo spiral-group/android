@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
+import io.element.android.libraries.designsystem.spiral.agentBadge // AGENT-PLATFORM
 
 @Composable
 internal fun InitialOrImageAvatar(
@@ -22,6 +23,7 @@ internal fun InitialOrImageAvatar(
     avatarShape: Shape,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    showsAgentBadge: Boolean = true, // AGENT-PLATFORM
 ) {
     when {
         avatarData.url.isNullOrBlank() || hideAvatarImage -> InitialLetterAvatar(
@@ -35,7 +37,8 @@ internal fun InitialOrImageAvatar(
             avatarData = avatarData,
             avatarShape = avatarShape,
             forcedAvatarSize = forcedAvatarSize,
-            modifier = modifier,
+            // AGENT-PLATFORM: an agent's own picture has its badge
+            modifier = if (showsAgentBadge) modifier.agentBadge(avatarData.id, forcedAvatarSize ?: avatarData.size.dp) else modifier,
             contentDescription = contentDescription,
         )
     }

@@ -16,11 +16,15 @@ import io.element.android.features.userprofile.shared.R
 import io.element.android.libraries.designsystem.components.dialogs.ConfirmationDialog
 
 @Composable
-fun BlockUserDialogs(state: UserProfileState) {
+fun BlockUserDialogs(
+    state: UserProfileState,
+    extraMessage: (isBlocking: Boolean) -> String? = { null }, // AGENT-PLATFORM: what it changes for the person's agents
+) {
     when (state.displayConfirmationDialog) {
         null -> Unit
         UserProfileState.ConfirmationDialog.Block -> {
             BlockConfirmationDialog(
+                extraMessage = extraMessage(true), // AGENT-PLATFORM
                 onBlockAction = {
                     state.eventSink(
                         UserProfileEvent.BlockUser(
@@ -33,6 +37,7 @@ fun BlockUserDialogs(state: UserProfileState) {
         }
         UserProfileState.ConfirmationDialog.Unblock -> {
             UnblockConfirmationDialog(
+                extraMessage = extraMessage(false), // AGENT-PLATFORM
                 onUnblockAction = {
                     state.eventSink(
                         UserProfileEvent.UnblockUser(
@@ -48,12 +53,13 @@ fun BlockUserDialogs(state: UserProfileState) {
 
 @Composable
 private fun BlockConfirmationDialog(
+    extraMessage: String?, // AGENT-PLATFORM
     onBlockAction: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ConfirmationDialog(
         title = stringResource(R.string.screen_dm_details_block_user),
-        content = stringResource(R.string.screen_dm_details_block_alert_description),
+        content = listOfNotNull(stringResource(R.string.screen_dm_details_block_alert_description), extraMessage).joinToString(" "), // AGENT-PLATFORM
         submitText = stringResource(R.string.screen_dm_details_block_alert_action),
         onSubmitClick = onBlockAction,
         onDismiss = onDismiss
@@ -62,12 +68,13 @@ private fun BlockConfirmationDialog(
 
 @Composable
 private fun UnblockConfirmationDialog(
+    extraMessage: String?, // AGENT-PLATFORM
     onUnblockAction: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ConfirmationDialog(
         title = stringResource(R.string.screen_dm_details_unblock_user),
-        content = stringResource(R.string.screen_dm_details_unblock_alert_description),
+        content = listOfNotNull(stringResource(R.string.screen_dm_details_unblock_alert_description), extraMessage).joinToString(" "), // AGENT-PLATFORM
         submitText = stringResource(R.string.screen_dm_details_unblock_alert_action),
         onSubmitClick = onUnblockAction,
         onDismiss = onDismiss

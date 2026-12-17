@@ -36,6 +36,7 @@ fun BlockUserSection(
     modifier: Modifier = Modifier,
 ) {
     val isBlocked = state.isBlocked
+    if (state.offersBlock == false && isBlocked.dataOrNull() != true) return // AGENT-PLATFORM: one blocked before keeps Unblock
     PreferenceCategory(
         modifier = modifier,
         showTopDivider = false,
@@ -43,7 +44,8 @@ fun BlockUserSection(
         when (isBlocked) {
             is AsyncData.Failure -> PreferenceBlockUser(isBlocked = isBlocked.prevData, isLoading = false, eventSink = state.eventSink)
             is AsyncData.Loading -> PreferenceBlockUser(isBlocked = isBlocked.prevData, isLoading = true, eventSink = state.eventSink)
-            is AsyncData.Success -> PreferenceBlockUser(isBlocked = isBlocked.data, isLoading = false, eventSink = state.eventSink)
+            // AGENT-PLATFORM: drawn as loading while whose the agent is is read
+            is AsyncData.Success -> PreferenceBlockUser(isBlocked = isBlocked.data, isLoading = state.offersBlock == null, eventSink = state.eventSink)
             AsyncData.Uninitialized -> PreferenceBlockUser(isBlocked = null, isLoading = true, eventSink = state.eventSink)
         }
     }

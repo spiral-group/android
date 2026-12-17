@@ -65,6 +65,7 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.ElementPreviewDark
 import io.element.android.libraries.designsystem.preview.ElementPreviewLight
 import io.element.android.libraries.designsystem.preview.PreviewWithExtraLargeHeight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.CircularProgressIndicator
 import io.element.android.libraries.designsystem.theme.components.DropdownMenu
 import io.element.android.libraries.designsystem.theme.components.DropdownMenuItem
@@ -88,6 +89,7 @@ import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.matrix.api.room.getBestName
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.ui.components.forMatrixIdIfOne
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.toText
 import io.element.android.libraries.testtags.TestTags
@@ -506,7 +508,7 @@ private fun RoomHeaderSection(
             Text(
                 modifier = Modifier.niceClickable { onSubtitleClick(roomAlias.value) },
                 text = roomAlias.value,
-                style = ElementTheme.typography.fontBodyLgRegular,
+                style = ElementTheme.typography.fontBodyLgRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                 color = ElementTheme.colors.textSecondary,
                 textAlign = TextAlign.Center,
             )
@@ -554,7 +556,7 @@ private fun DmHeaderSection(
         Spacer(modifier = Modifier.height(24.dp))
         Text(
             text = roomName,
-            style = ElementTheme.typography.fontHeadingLgBold,
+            style = ElementTheme.typography.fontHeadingLgBold.forMatrixIdIfOne(roomName), // AGENT-PLATFORM: an ID stands in, left to right in RTL
             textAlign = TextAlign.Center,
         )
         val userStatus = otherMember.displayedStatus?.toText()
@@ -574,7 +576,7 @@ private fun DmHeaderSection(
         Text(
             modifier = Modifier.niceClickable { onSubtitleClick(otherMember.userId.value) },
             text = otherMember.userId.value,
-            style = ElementTheme.typography.fontBodyLgRegular,
+            style = ElementTheme.typography.fontBodyLgRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
             color = ElementTheme.colors.textSecondary,
             textAlign = TextAlign.Center,
         )

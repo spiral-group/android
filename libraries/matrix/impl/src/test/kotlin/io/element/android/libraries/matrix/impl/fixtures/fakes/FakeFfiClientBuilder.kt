@@ -22,7 +22,11 @@ import uniffi.matrix_sdk_crypto.CollectStrategy
 import uniffi.matrix_sdk_crypto.DecryptionSettings
 
 class FakeFfiClientBuilder(
-    val buildResult: () -> Client = { FakeFfiClient(withUtdHook = {}) }
+    // AGENT-PLATFORM: what the factory asked of threads; before buildResult, which callers pass as a trailing lambda
+    val threadsEnabledResult: (enabled: Boolean, threadSubscriptions: Boolean) -> Unit = { _, _ -> },
+    // AGENT-PLATFORM: the silent event types the builder was given
+    val silentEventTypesResult: (List<String>) -> Unit = {},
+    val buildResult: () -> Client = { FakeFfiClient(withUtdHook = {}) },
 ) : ClientBuilder(NoHandle) {
     override fun addRootCertificates(certificates: List<ByteArray>) = this
     override fun autoEnableBackups(autoEnableBackups: Boolean) = this
@@ -45,11 +49,12 @@ class FakeFfiClientBuilder(
     override fun userAgent(userAgent: String) = this
     override fun serverNameFromUserId(userId: String): ClientBuilder = this
     override fun enableShareHistoryOnInvite(enableShareHistoryOnInvite: Boolean): ClientBuilder = this
-    override fun threadsEnabled(enabled: Boolean, threadSubscriptions: Boolean): ClientBuilder = this
+    override fun threadsEnabled(enabled: Boolean, threadSubscriptions: Boolean) = also { threadsEnabledResult(enabled, threadSubscriptions) } // AGENT-PLATFORM
     override fun sqliteStore(config: SqliteStoreBuilder): ClientBuilder = this
     override fun inMemoryStore(): ClientBuilder = this
     override fun crossProcessLockConfig(crossProcessLockConfig: CrossProcessLockConfig): ClientBuilder = this
     override fun dmRoomDefinition(dmRoomDefinition: DmRoomDefinition): ClientBuilder = this
     override fun withSearchIndexStore(path: String, key: String?): ClientBuilder = this
+    override fun silentEventTypes(eventTypes: List<String>) = also { silentEventTypesResult(eventTypes) } // AGENT-PLATFORM
     override suspend fun build() = buildResult()
 }

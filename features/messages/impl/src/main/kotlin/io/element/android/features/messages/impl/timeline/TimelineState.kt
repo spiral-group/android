@@ -10,6 +10,8 @@ package io.element.android.features.messages.impl.timeline
 
 import androidx.compose.runtime.Immutable
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
+import io.element.android.features.messages.impl.spiral.seen.SeenState
+import io.element.android.features.messages.impl.spiral.ui.SpiralReadProgress
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.model.NewEventState
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
@@ -43,6 +45,10 @@ data class TimelineState(
     val selectionState: SelectionState,
     // When true, formatted message bodies are rendered with the native Compose renderer.
     val useNewTimelineEventRenderer: Boolean,
+    val seen: SeenState, // AGENT-PLATFORM: "New", the dot and the opening (W3 § 3)
+    val readProgress: SpiralReadProgress?, // AGENT-PLATFORM: ticks and Seen by (W3 § 4)
+    // AGENT-PLATFORM: here, not in TimelineRoomInfo, which every row takes: a typing change recomposes only the header (A15 § 10.2)
+    val typingNotificationState: TypingNotificationState,
     val eventSink: (TimelineEvent) -> Unit,
 ) {
     private val lastTimelineEvent = timelineItems.firstOrNull { it is TimelineItem.Event } as? TimelineItem.Event
@@ -90,7 +96,7 @@ data class TimelineRoomInfo(
     val userHasPermissionToSendReaction: Boolean,
     val roomCallState: RoomCallState,
     val pinnedEventIds: ImmutableList<EventId>,
-    val typingNotificationState: TypingNotificationState,
+    // AGENT-PLATFORM: typingNotificationState is TimelineState's (A15 § 10.2)
     val predecessorRoom: PredecessorRoom?,
 )
 

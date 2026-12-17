@@ -17,6 +17,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.signedout.impl.spiral.SpiralAccountDeletedView // AGENT-PLATFORM
 import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.architecture.inputs
 import io.element.android.libraries.matrix.api.core.SessionId
@@ -38,9 +39,16 @@ class SignedOutNode(
     @Composable
     override fun View(modifier: Modifier) {
         val state = presenter.present()
-        SignedOutView(
-            state = state,
-            modifier = modifier
-        )
+        SignedOutPage(state = state, modifier = modifier) // AGENT-PLATFORM: A16-5
+    }
+}
+
+// AGENT-PLATFORM: an account this device deleted says so, not "device removed" (A16-5); nothing while that is read
+@Composable
+internal fun SignedOutPage(state: SignedOutState, modifier: Modifier = Modifier) {
+    when (state.isAccountDeletion) {
+        true -> SpiralAccountDeletedView(state = state, modifier = modifier)
+        false -> SignedOutView(state = state, modifier = modifier)
+        null -> Unit
     }
 }

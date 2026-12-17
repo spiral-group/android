@@ -14,6 +14,7 @@ import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.auth.HomeServerLoginCompatibilityChecker
 import io.element.android.libraries.matrix.impl.ClientBuilderProvider
+import io.element.android.libraries.matrix.impl.spiralClientSettings // AGENT-PLATFORM
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -27,6 +28,8 @@ class RustHomeServerLoginCompatibilityChecker(
             clientBuilderProvider.provide()
                 .inMemoryStore()
                 .serverNameOrHomeserverUrl(url)
+                // AGENT-PLATFORM: as every client builder, see RustMatrixClientFactory.getBaseClientBuilder
+                .spiralClientSettings()
                 .build()
                 .use {
                     it.homeserverLoginDetails()

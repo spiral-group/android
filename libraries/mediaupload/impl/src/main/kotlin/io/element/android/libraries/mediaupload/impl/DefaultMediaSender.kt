@@ -29,6 +29,7 @@ import io.element.android.libraries.mediaupload.api.MediaSender
 import io.element.android.libraries.mediaupload.api.MediaSenderFactory
 import io.element.android.libraries.mediaupload.api.MediaSenderRoomFactory
 import io.element.android.libraries.mediaupload.api.MediaUploadInfo
+import io.element.android.libraries.mediaupload.api.deleteJob
 import io.element.android.libraries.mediaupload.api.toGalleryItemInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -139,6 +140,8 @@ class DefaultMediaSender(
                         inReplyToEventId = inReplyToEventId,
                     )
                 }
+                    // AGENT-PLATFORM: this send made the job, and deletes it whole once it has ended, sent or not
+                    .also { info.deleteJob() }
             }
             .handleSendResult(mediaId(uri))
     }
@@ -171,6 +174,8 @@ class DefaultMediaSender(
                         inReplyToEventId = inReplyToEventId,
                     )
                 }
+                    // AGENT-PLATFORM: this send made the job, and deletes it whole once it has ended, sent or not
+                    .also { info.deleteJob() }
             }
             .handleSendResult(mediaId(uri))
     }
@@ -295,11 +300,6 @@ class DefaultMediaSender(
             else -> block(room.liveTimeline)
         }
     }
-
-    /**
-     * Clean up any temporary files or resources used during the media processing.
-     */
-    override fun cleanUp() = preProcessor.cleanUp()
 }
 
 private fun mediaId(uri: Uri?): String = uri?.path.orEmpty().hash()

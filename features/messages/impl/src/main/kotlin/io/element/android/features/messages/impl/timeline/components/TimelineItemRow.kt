@@ -32,18 +32,30 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.messages.impl.spiral.ui.SpiralCallTileRow
+import io.element.android.features.messages.impl.spiral.ui.SpiralEventRow // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralGeneratingRow
+import io.element.android.features.messages.impl.spiral.ui.SpiralNoticeRow
+import io.element.android.features.messages.impl.spiral.ui.SpiralWelcomeRow
+import io.element.android.features.messages.impl.spiral.ui.isSpiralPostContainer // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.components.event.TimelineItemEventContentView
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.TimelineItemSelectionData
 import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
+import io.element.android.features.messages.impl.timeline.model.event.SpiralCallTileContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralGeneratingContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralNoticeContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralToolRowContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralWelcomeContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
+import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.libraries.designsystem.colors.gradientSubtleColors
 import io.element.android.libraries.designsystem.modifiers.onKeyboardContextMenuAction
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -104,12 +116,8 @@ internal fun TimelineItemRow(
     val isSelected = selectionData.isSelected
     val backgroundModifier = when {
         timelineItem.isEvent(focusedEventId) && !isSelectionModeActive -> {
-            val focusedEventOffset =
-                if ((timelineItem as? TimelineItem.Event)?.showSenderInformation == true) {
-                    14.dp
-                } else {
-                    2.dp
-                }
+            // AGENT-PLATFORM: the name is inside the bubble now, so the highlight starts at the row's own top (A15 § 7.3)
+            val focusedEventOffset = 2.dp
             Modifier.focusedEvent(focusedEventOffset)
         }
         else -> {
@@ -202,7 +210,24 @@ private fun TimelineItemRowContent(
             }
             is TimelineItem.Event -> {
                 when (timelineItem.content) {
-                    is TimelineItemStateContent, is TimelineItemLegacyCallInviteContent -> {
+                    is SpiralNoticeContent -> SpiralNoticeRow( // AGENT-PLATFORM: a card, not a message (W3 § 10.3)
+                        event = timelineItem,
+                        content = timelineItem.content,
+                        ownUserId = timelineRoomInfo.currentUserId,
+                        onOpenProfile = { onUserDataClick(MatrixUser(it)) },
+                    )
+                    is SpiralWelcomeContent -> SpiralWelcomeRow(event = timelineItem, content = timelineItem.content) // AGENT-PLATFORM
+                    is SpiralGeneratingContent -> SpiralGeneratingRow(event = timelineItem, content = timelineItem.content) // AGENT-PLATFORM
+                    is SpiralCallTileContent -> SpiralCallTileRow( // AGENT-PLATFORM: on the caller's side, not a message (W3 § 9)
+                        event = timelineItem,
+                        content = timelineItem.content,
+                        isDm = timelineRoomInfo.isDm,
+                        ownUserId = timelineRoomInfo.currentUserId,
+                        // Join hides by this device, not the account: my other device in the call is no reason to hide it here
+                        isInCallHere = (timelineRoomInfo.roomCallState as? RoomCallState.OnGoing)?.isUserLocallyInTheCall == true,
+                        onCall = onJoinCallClick,
+                    )
+                    is TimelineItemStateContent, is TimelineItemLegacyCallInviteContent, is SpiralToolRowContent -> { // AGENT-PLATFORM: a state row
                         TimelineItemStateEventRow(
                             event = timelineItem,
                             isLastOutgoingMessage = isLastOutgoingMessage,
@@ -240,9 +265,14 @@ private fun TimelineItemRowContent(
                     else -> {
                         val a11yVoiceMessage = stringResource(CommonStrings.a11y_voice_message)
                         val isSelectionToggle = selectionData.isSelectionModeActive && selectionData.canBeSelected
-                        TimelineItemEventRow(
+                        // AGENT-PLATFORM: a post's row is a container a screen reader enters (TalkBack inside a live post): not merged here,
+                        // its own stop and actions are SpiralEventRow's
+                        val isPostContainer = timelineItem.isSpiralPostContainer(isSelectionToggle)
+                        SpiralEventRow( // AGENT-PLATFORM: Spiral's bubble and row (W3 § 5, § 6)
                             modifier = Modifier
-                                .semantics(mergeDescendants = true) {
+                                .semantics(mergeDescendants = !isPostContainer) {
+                                    // AGENT-PLATFORM: a post's container is not merged; its stop is SpiralEventRow's
+                                    if (isPostContainer) return@semantics
                                     contentDescription = if (timelineItem.content is TimelineItemVoiceContent) {
                                         val voiceMessageText = String.format(a11yVoiceMessage, timelineItem.content.duration.toString(DurationUnit.MINUTES))
                                         "${timelineItem.safeSenderName}, $voiceMessageText"
@@ -261,7 +291,7 @@ private fun TimelineItemRowContent(
                                 // Custom clickable that applies over the whole item for accessibility
                                 .then(
                                     when {
-                                        !isTalkbackActive() -> Modifier
+                                        !isTalkbackActive() || isPostContainer -> Modifier // AGENT-PLATFORM: a post's container acts itself
                                         // While selecting, the row only toggles the selection. The context menu cannot be opened, so the long press
                                         // that opens it is neither offered nor advertised.
                                         isSelectionToggle -> Modifier.clickable { onContentClick(timelineItem) }
@@ -278,7 +308,6 @@ private fun TimelineItemRowContent(
                             timelineMode = timelineMode,
                             timelineRoomInfo = timelineRoomInfo,
                             timelineProtectionState = timelineProtectionState,
-                            isLastOutgoingMessage = isLastOutgoingMessage,
                             displayThreadSummaries = displayThreadSummaries,
                             onEventClick = { onContentClick(timelineItem) },
                             onLongClick = { onLongClick(timelineItem) },
@@ -289,7 +318,6 @@ private fun TimelineItemRowContent(
                             onReactionClick = onReactionClick,
                             onReactionLongClick = onReactionLongClick,
                             onMoreReactionsClick = onMoreReactionsClick,
-                            onReadReceiptClick = onReadReceiptClick,
                             onSwipeToReply = { onSwipeToReply(timelineItem) },
                             onGalleryItemClick = { index -> onGalleryItemClick(timelineItem, index) },
                             eventSink = eventSink,

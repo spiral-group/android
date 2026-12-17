@@ -10,11 +10,15 @@
 
 package io.element.android.features.preferences.impl.root
 
+import app.cash.turbine.Event
 import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
+import io.element.android.appconfig.SpiralEnvironment // AGENT-PLATFORM
 import io.element.android.compound.theme.Theme
 import io.element.android.features.location.api.LocationService
 import io.element.android.features.location.test.FakeLocationService
+import io.element.android.features.networkmonitor.api.NetworkStatus
+import io.element.android.features.networkmonitor.test.FakeNetworkMonitor
 import io.element.android.features.preferences.impl.account.aPreferencesAccountState
 import io.element.android.features.preferences.impl.userstatus.aUserStatusState
 import io.element.android.features.preferences.impl.utils.ShowDeveloperSettingsProvider
@@ -50,8 +54,10 @@ import io.element.android.tests.testutils.test
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.junit.Assume.assumeTrue // AGENT-PLATFORM
 import org.junit.Rule
 import org.junit.Test
 
@@ -109,6 +115,74 @@ class PreferencesRootPresenterTest {
         ).test {
             consumeItemsUntilPredicate { it.userStatusState == null }
             cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: user status on in 1.0.4 (DECISIONS 2026-11-30)
+    @Test
+    fun `present - the user status row holds its place while the support is asked`() = runTest {
+        createPreferencesRootPresenter().test {
+            val first = awaitItem()
+            assertThat(first.userStatusState).isNull()
+            assertThat(first.isUserStatusChecking).isTrue()
+            val answered = consumeItemsUntilPredicate { it.userStatusState != null }.last()
+            assertThat(answered.isUserStatusChecking).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a failed user status check hides the row, and a visit asks again with the row's place held`() = runTest {
+        val matrixClient = FakeMatrixClient().apply {
+            isUserStatusSupportedResult = Result.failure(AN_EXCEPTION)
+        }
+        createPreferencesRootPresenter(matrixClient = matrixClient).test {
+            val failed = consumeItemsUntilPredicate { !it.isUserStatusChecking }.last()
+            assertThat(failed.userStatusState).isNull()
+            matrixClient.isUserStatusSupportedResult = Result.success(true)
+            failed.eventSink(PreferencesRootEvent.Visit)
+            val asking = awaitItem()
+            assertThat(asking.isUserStatusChecking).isTrue()
+            assertThat(asking.userStatusState).isNull()
+            consumeItemsUntilPredicate { it.userStatusState != null }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a failed user status check is asked again when the network comes back`() = runTest {
+        val matrixClient = FakeMatrixClient().apply {
+            isUserStatusSupportedResult = Result.failure(AN_EXCEPTION)
+        }
+        val networkMonitor = FakeNetworkMonitor(NetworkStatus.Connected)
+        createPreferencesRootPresenter(matrixClient = matrixClient, networkMonitor = networkMonitor).test {
+            consumeItemsUntilPredicate { !it.isUserStatusChecking }
+            networkMonitor.connectivity.value = NetworkStatus.Disconnected
+            matrixClient.isUserStatusSupportedResult = Result.success(true)
+            networkMonitor.connectivity.value = NetworkStatus.Connected
+            val asking = consumeItemsUntilPredicate { it.isUserStatusChecking }.last()
+            assertThat(asking.userStatusState).isNull()
+            consumeItemsUntilPredicate { it.userStatusState != null }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - an unsupported answer is kept on a visit and on the network's return`() = runTest {
+        val matrixClient = FakeMatrixClient().apply {
+            isUserStatusSupportedResult = Result.success(false)
+        }
+        val networkMonitor = FakeNetworkMonitor(NetworkStatus.Connected)
+        createPreferencesRootPresenter(matrixClient = matrixClient, networkMonitor = networkMonitor).test {
+            val answered = consumeItemsUntilPredicate { !it.isUserStatusChecking }.last()
+            matrixClient.isUserStatusSupportedResult = Result.success(true)
+            answered.eventSink(PreferencesRootEvent.Visit)
+            networkMonitor.connectivity.value = NetworkStatus.Disconnected
+            networkMonitor.connectivity.value = NetworkStatus.Connected
+            // Whatever a new ask would do has had its time
+            delay(1_000)
+            val later = cancelAndConsumeRemainingEvents().mapNotNull { (it as? Event.Item)?.value }
+            assertThat(later.filter { it.userStatusState != null || it.isUserStatusChecking }).isEmpty()
         }
     }
 
@@ -172,6 +246,7 @@ class PreferencesRootPresenterTest {
 
     @Test
     fun `present - developer settings can be enabled in release builds`() = runTest {
+        assumeTrue(SpiralEnvironment.server == SpiralEnvironment.Server.DEV) // AGENT-PLATFORM: not for the other servers
         createPreferencesRootPresenter(
             showDeveloperSettingsProvider = ShowDeveloperSettingsProvider(aBuildMeta(BuildType.RELEASE))
         ).test {
@@ -389,6 +464,7 @@ class PreferencesRootPresenterTest {
         appPreferencesStore: AppPreferencesStore = InMemoryAppPreferencesStore(),
         locationService: LocationService = FakeLocationService(isServiceAvailable = true),
         matrixClientProvider: MatrixClientProvider = FakeMatrixClientProvider(),
+        networkMonitor: FakeNetworkMonitor = FakeNetworkMonitor(), // AGENT-PLATFORM
     ) = PreferencesRootPresenter(
         matrixClient = matrixClient,
         analyticsService = FakeAnalyticsService(),
@@ -402,6 +478,7 @@ class PreferencesRootPresenterTest {
         appPreferencesStore = appPreferencesStore,
         userStatusPresenter = { aUserStatusState() },
         preferencesAccountPresenter = { aPreferencesAccountState() },
+        networkMonitor = networkMonitor, // AGENT-PLATFORM
         sessionCoroutineScope = this,
     )
 }

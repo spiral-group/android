@@ -29,6 +29,7 @@ import io.element.android.features.messages.impl.actionlist.model.TimelineItemAc
 import io.element.android.features.messages.impl.link.LinkState
 import io.element.android.features.messages.impl.pinned.DefaultPinnedEventsTimelineProvider
 import io.element.android.features.messages.impl.pinned.keepDisplayablePinnedEvents
+import io.element.android.features.messages.impl.spiral.rows.TimelineRowsKind
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.components.customreaction.CustomReactionState
 import io.element.android.features.messages.impl.timeline.components.reactionsummary.ReactionSummaryState
@@ -36,7 +37,6 @@ import io.element.android.features.messages.impl.timeline.factories.TimelineItem
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
-import io.element.android.features.messages.impl.typing.TypingNotificationState
 import io.element.android.features.messages.impl.userEventPermissions
 import io.element.android.features.roomcall.api.aStandByCallState
 import io.element.android.libraries.architecture.AsyncData
@@ -92,6 +92,7 @@ class PinnedMessagesListPresenter(
         config = TimelineItemsFactoryConfig(
             computeReadReceipts = false,
             computeReactions = true,
+            rowsKind = TimelineRowsKind.Pinned, // AGENT-PLATFORM: every row alone
         )
     )
 
@@ -117,11 +118,7 @@ class PinnedMessagesListPresenter(
                     roomCallState = aStandByCallState(),
                     // don't compute this value or the pin icon will be shown
                     pinnedEventIds = persistentListOf(),
-                    typingNotificationState = TypingNotificationState(
-                        renderTypingNotifications = false,
-                        typingMembers = persistentListOf(),
-                        reserveSpace = false,
-                    ),
+                    // AGENT-PLATFORM: no typing here, it is TimelineState's (A15 § 10.2)
                     predecessorRoom = room.predecessorRoom(),
                 )
             }

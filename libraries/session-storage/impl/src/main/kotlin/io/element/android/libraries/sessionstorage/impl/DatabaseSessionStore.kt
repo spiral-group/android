@@ -15,9 +15,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
+import io.element.android.libraries.core.extensions.runCatchingExceptions // AGENT-PLATFORM
 import io.element.android.libraries.sessionstorage.api.LoggedInState
 import io.element.android.libraries.sessionstorage.api.SessionData
+import io.element.android.libraries.sessionstorage.api.SessionRemovalCleanup // AGENT-PLATFORM
 import io.element.android.libraries.sessionstorage.api.SessionStore
+import kotlinx.coroutines.NonCancellable // AGENT-PLATFORM
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -31,6 +34,7 @@ import timber.log.Timber
 class DatabaseSessionStore(
     private val database: SessionDatabase,
     private val dispatchers: CoroutineDispatchers,
+    private val removalCleanups: Set<SessionRemovalCleanup>, // AGENT-PLATFORM: Spiral's per-account files go with the session
 ) : SessionStore {
     private val sessionDataMutex = Mutex()
 
@@ -190,9 +194,15 @@ class DatabaseSessionStore(
     }
 
     override suspend fun removeSession(sessionId: String) {
-        withContext(dispatchers.io) {
+        // AGENT-PLATFORM: the row and what the session left go together, also when the caller's page closes as the row goes
+        withContext(dispatchers.io + NonCancellable) {
             sessionDataMutex.withLock {
                 database.sessionDataQueries.removeSession(sessionId)
+            }
+            // AGENT-PLATFORM: one failing cleanup stops neither the removal nor the others
+            removalCleanups.forEach { cleanup ->
+                runCatchingExceptions { cleanup.onSessionRemoved(sessionId) }
+                    .onFailure { Timber.w("A cleanup of a removed session failed: ${it.javaClass.simpleName}") }
             }
         }
     }

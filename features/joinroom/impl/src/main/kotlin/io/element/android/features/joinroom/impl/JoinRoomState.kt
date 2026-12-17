@@ -11,6 +11,7 @@ package io.element.android.features.joinroom.impl
 import androidx.compose.runtime.Immutable
 import io.element.android.features.invite.api.InviteData
 import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteState
+import io.element.android.libraries.agents.api.rules.AssistantInvite // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
@@ -37,6 +38,8 @@ data class JoinRoomState(
     val knockMessage: String,
     val hideInviteAvatars: Boolean,
     val canReportRoom: Boolean,
+    // AGENT-PLATFORM: what the invite is as far as the person's assistant goes; it decides Decline and the page (W5 § 12)
+    val assistantInvite: AssistantInvite,
     val eventSink: (JoinRoomEvent) -> Unit
 ) {
     val isJoinActionUnauthorized = joinAction is AsyncAction.Failure && joinAction.error is JoinRoom.Failures.UnauthorizedJoin

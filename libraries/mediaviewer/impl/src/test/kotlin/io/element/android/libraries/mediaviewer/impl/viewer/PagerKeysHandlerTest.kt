@@ -9,6 +9,7 @@
 package io.element.android.libraries.mediaviewer.impl.viewer
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.api.core.UniqueId // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
@@ -73,5 +74,18 @@ class PagerKeysHandlerTest {
         assertThat(sut.getKey(aForwardLoadingIndicator)).isEqualTo(2)
         sut.accept(listOf(image1))
         assertThat(sut.getKey(image1)).isEqualTo(1)
+    }
+
+    // AGENT-PLATFORM: a local echo becomes the sent event: same timeline id, new event id and url (A16 plan § 3.5)
+    @Test
+    fun `when a sent item's event id and url change, its key stays`() {
+        val sut = PagerKeysHandler()
+        val echo = aMediaItemImage(id = UniqueId("echo"), eventId = null, mediaSourceUrl = "file://local")
+        sut.accept(listOf(aForwardLoadingIndicator, echo, aBackwardLoadingIndicator))
+        val echoKey = sut.getKey(echo)
+        val sent = aMediaItemImage(id = UniqueId("echo"), eventId = AN_EVENT_ID_2, mediaSourceUrl = "mxc://sent")
+        // The newer loader went with the same update: the renamed item is the only one both lists share
+        sut.accept(listOf(sent, aBackwardLoadingIndicator))
+        assertThat(sut.getKey(sent)).isEqualTo(echoKey)
     }
 }

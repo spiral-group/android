@@ -19,7 +19,6 @@ import androidx.core.content.FileProvider
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.di.annotations.ApplicationContext
-import io.element.android.libraries.mediapickers.api.ComposePickerLauncher
 import io.element.android.libraries.mediapickers.api.NoOpPickerLauncher
 import io.element.android.libraries.mediapickers.api.PickerLauncher
 import io.element.android.libraries.mediapickers.api.PickerProvider
@@ -42,8 +41,10 @@ class DefaultPickerProvider(
             NoOpPickerLauncher { }
         } else {
             val contract = type.getContract()
-            val managedLauncher = rememberLauncherForActivityResult(contract = contract, onResult = onResult)
-            remember(type) { ComposePickerLauncher(managedLauncher, type.getDefaultRequest()) }
+            // AGENT-PLATFORM: the picker trip ends with its answer, so the lock screen lets it through (N9)
+            val managedLauncher = rememberLauncherForActivityResult(contract = contract, onResult = spiralEndingTrip(onResult))
+            // AGENT-PLATFORM: the launch records the picker trip for the lock screen (N9, SpiralPickerTrip)
+            remember(type) { SpiralPickerTripLauncher<Input, Output>({ managedLauncher.launch(it) }, type.getDefaultRequest()) }
         }
     }
 

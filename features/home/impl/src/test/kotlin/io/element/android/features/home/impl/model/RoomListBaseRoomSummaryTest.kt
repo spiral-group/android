@@ -89,6 +89,7 @@ internal fun createRoomListRoomSummary(
     isTombstoned: Boolean = false,
     isSpace: Boolean = false,
     dmUserStatus: DisplayedStatus? = null,
+    activeMembersCount: Long = 1, // AGENT-PLATFORM: as aRoomInfo
 ) = RoomListRoomSummary(
     id = A_ROOM_ID.value,
     roomId = A_ROOM_ID,
@@ -113,4 +114,5 @@ internal fun createRoomListRoomSummary(
     isTombstoned = isTombstoned,
     isSpace = isSpace,
     dmUserStatus = dmUserStatus,
+    activeMembersCount = activeMembersCount, // AGENT-PLATFORM
 )

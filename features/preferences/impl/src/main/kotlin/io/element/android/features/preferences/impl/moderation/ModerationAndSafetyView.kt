@@ -75,8 +75,9 @@ fun ModerationAndSafetyView(
     }
 }
 
+// AGENT-PLATFORM: also drawn by SpiralPrivacyView
 @Composable
-private fun BlockedUsersSection(
+internal fun BlockedUsersSection(
     numberOfBlockedUsers: Int,
     onOpenBlockedUsers: () -> Unit,
 ) {
@@ -112,8 +113,9 @@ private fun PresenceSection(state: ModerationAndSafetyState) {
     }
 }
 
+// AGENT-PLATFORM: also drawn by SpiralPrivacyView
 @Composable
-private fun InvitesSection(
+internal fun InvitesSection(
     state: ModerationAndSafetyState,
     modifier: Modifier = Modifier,
 ) {
@@ -132,8 +134,9 @@ private fun InvitesSection(
     }
 }
 
+// AGENT-PLATFORM: also drawn by SpiralPrivacyView
 @Composable
-private fun ColumnScope.MediaSection(
+internal fun ColumnScope.MediaSection(
     state: ModerationAndSafetyState,
 ) {
     ListSectionHeader(

@@ -455,7 +455,13 @@ class FakeTimeline(
         Result.success(false)
     }
 
-    override suspend fun paginate(direction: Timeline.PaginationDirection): Result<Boolean> = paginateLambda(direction)
+    /** AGENT-PLATFORM: the page sizes asked for, in order; null for the default. */
+    val paginatePageSizes = mutableListOf<Int?>()
+
+    override suspend fun paginate(direction: Timeline.PaginationDirection, pageSize: Int?): Result<Boolean> {
+        paginatePageSizes += pageSize
+        return paginateLambda(direction)
+    }
 
     var loadReplyDetailsLambda: (eventId: EventId) -> InReplyTo = {
         InReplyTo.NotLoaded(it)

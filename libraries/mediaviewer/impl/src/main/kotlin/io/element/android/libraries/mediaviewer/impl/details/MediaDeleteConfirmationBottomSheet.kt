@@ -24,6 +24,10 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue // AGENT-PLATFORM
+import androidx.compose.runtime.mutableStateOf // AGENT-PLATFORM
+import androidx.compose.runtime.saveable.rememberSaveable // AGENT-PLATFORM
+import androidx.compose.runtime.setValue // AGENT-PLATFORM
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -43,9 +47,11 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Button
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.TextButton
+import io.element.android.libraries.designsystem.theme.components.TextField // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
 import io.element.android.libraries.mediaviewer.impl.R
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.strings.Strings
 
@@ -59,7 +65,10 @@ fun MediaDeleteConfirmationBottomSheet(
     onDelete: (EventId) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    // AGENT-PLATFORM: Spiral's viewer asks for the removal's reason, as iOS does (TimelineMediaPreviewRedactConfirmationView)
+    onDeleteWithReason: ((EventId, String?) -> Unit)? = null,
 ) {
+    var reason by rememberSaveable { mutableStateOf("") } // AGENT-PLATFORM
     ModalBottomSheet(
         modifier = modifier,
         onDismissRequest = onDismiss,
@@ -90,13 +99,25 @@ fun MediaDeleteConfirmationBottomSheet(
                     .padding(horizontal = 8.dp),
                 state = state,
             )
+            if (onDeleteWithReason != null) { // AGENT-PLATFORM
+                TextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 24.dp),
+                    label = stringResource(SpiralStrings.spiral_screen_room_confirm_removal_reason_label),
+                    placeholder = stringResource(SpiralStrings.spiral_screen_room_confirm_removal_reason_placeholder),
+                )
+            }
             Button(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 40.dp),
                 text = stringResource(CommonStrings.action_remove),
                 onClick = {
-                    onDelete(state.eventId)
+                    // AGENT-PLATFORM: with the reason where it was asked; a blank one is none
+                    if (onDeleteWithReason != null) onDeleteWithReason(state.eventId, reason.takeIf { it.isNotBlank() }) else onDelete(state.eventId)
                 },
                 destructive = true,
             )

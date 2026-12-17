@@ -9,6 +9,7 @@
 package io.element.android.features.messages.impl.timeline.protection
 
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEmoteContent
@@ -61,7 +62,8 @@ fun TimelineItem.mustBeProtected(): Boolean {
                     is TimelineItemNoticeContent,
                     is TimelineItemTextContent,
                     TimelineItemUnknownContent,
-                    is TimelineItemVoiceContent -> false
+                    is TimelineItemVoiceContent,
+                    is SpiralContent -> false // AGENT-PLATFORM: nothing of a Spiral row is a picture
                 }
             }
         }

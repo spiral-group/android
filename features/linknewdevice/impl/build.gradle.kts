@@ -40,7 +40,7 @@ dependencies {
     implementation(projects.libraries.permissions.api)
     implementation(projects.libraries.qrcode)
     implementation(libs.androidx.browser)
-    implementation(libs.androidx.webkit)
+    // AGENT-PLATFORM: no androidx.webkit outside `:posts`' host (W9 § 8); nothing here uses it
     api(projects.features.linknewdevice.api)
 
     testCommonDependencies(libs, true)

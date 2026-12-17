@@ -30,11 +30,15 @@ setupDependencyInjection(generateNodeFactories = false)
 dependencies {
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)
+    implementation(projects.libraries.core) // AGENT-PLATFORM
+    implementation(projects.libraries.di) // AGENT-PLATFORM
     implementation(projects.libraries.matrix.api)
+    implementation(projects.libraries.sessionStorage.api) // AGENT-PLATFORM
     implementation(libs.androidx.browser)
     implementation(platform(libs.network.retrofit.bom))
     api(projects.libraries.oauth.api)
 
     testCommonDependencies(libs)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.sessionStorage.test) // AGENT-PLATFORM
 }

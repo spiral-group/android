@@ -36,6 +36,8 @@ fun Avatar(
     forcedAvatarSize: Dp? = null,
     // If true, will show initials even if avatarData.url is not null
     hideImage: Boolean = false,
+    // AGENT-PLATFORM: false in the chat list, whose names say who is an agent
+    showsAgentBadge: Boolean = true,
 ) {
     when (avatarType) {
         is AvatarType.Room -> RoomAvatar(
@@ -45,6 +47,7 @@ fun Avatar(
             hideAvatarImage = hideImage,
             forcedAvatarSize = forcedAvatarSize,
             contentDescription = contentDescription,
+            showsAgentBadge = showsAgentBadge, // AGENT-PLATFORM
         )
         AvatarType.User -> UserAvatar(
             avatarData = avatarData,
@@ -52,6 +55,7 @@ fun Avatar(
             contentDescription = contentDescription,
             forcedAvatarSize = forcedAvatarSize,
             hideImage = hideImage,
+            showsAgentBadge = showsAgentBadge, // AGENT-PLATFORM
         )
         is AvatarType.Space -> SpaceAvatar(
             avatarData = avatarData,

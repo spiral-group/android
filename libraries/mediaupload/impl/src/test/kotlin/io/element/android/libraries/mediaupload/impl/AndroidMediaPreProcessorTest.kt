@@ -15,7 +15,6 @@ import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
-import io.element.android.libraries.androidutils.file.TemporaryUriDeleter
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.libraries.matrix.api.media.AudioInfo
 import io.element.android.libraries.matrix.api.media.FileInfo
@@ -27,10 +26,10 @@ import io.element.android.libraries.mediaupload.api.MediaPreProcessor
 import io.element.android.libraries.mediaupload.api.MediaUploadInfo
 import io.element.android.libraries.preferences.api.store.VideoCompressionPreset
 import io.element.android.services.toolbox.test.sdk.FakeBuildVersionSdkIntProvider
-import io.element.android.tests.testutils.fake.FakeTemporaryUriDeleter
-import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.testCoroutineDispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Ignore
@@ -39,6 +38,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class AndroidMediaPreProcessorTest : RobolectricTest() {
     @Test
@@ -85,13 +85,15 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
         sdkIntVersion: Int = Build.VERSION_CODES.P,
         deleteOriginal: Boolean = false,
         mimeType: String = asset.mimeType,
+        videoCompressor: VideoCompressor? = null, // AGENT-PLATFORM
+        originalVideoReader: OriginalVideoReader = AndroidOriginalVideoReader(InstrumentationRegistry.getInstrumentation().context), // AGENT-PLATFORM
     ): MediaUploadInfo {
         val context = InstrumentationRegistry.getInstrumentation().context
-        val deleteCallback = lambdaRecorder<Uri?, Unit> {}
         val sut = createAndroidMediaPreProcessor(
             context = context,
             sdkIntVersion = sdkIntVersion,
-            temporaryUriDeleter = FakeTemporaryUriDeleter(deleteCallback),
+            videoCompressor = videoCompressor ?: VideoCompressor(context), // AGENT-PLATFORM
+            originalVideoReader = originalVideoReader, // AGENT-PLATFORM
         )
         val file = getFileFromAssets(context, asset.filename)
         val result = sut.process(
@@ -102,7 +104,8 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
         )
         val data = result.getOrThrow()
         assertThat(data.file.path).endsWith(asset.filename)
-        deleteCallback.assertions().isCalledExactly(if (deleteOriginal) 0 else 1)
+        // AGENT-PLATFORM: the pre-processor never deletes its caller's temporary source; the output is in the job's own folder
+        assertThat(data.file.parentFile?.parentFile?.name).isEqualTo("uploads")
         return data
     }
 
@@ -460,6 +463,87 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
         )
     }
 
+    // AGENT-PLATFORM: a video whose transcode fails goes as the original video, not as a typeless file
+    @Test
+    fun `a playable video whose transcode fails is sent as the original video with its own metadata`() = runTest {
+        val info = processWithFailingTranscode(
+            OriginalVideoMetadata(hasVideo = true, hasAudio = true, width = 1280, height = 720, duration = 5.seconds),
+        )
+            as MediaUploadInfo.Video
+        assertThat(info.videoInfo.mimetype).isEqualTo(MimeTypes.Mp4)
+        assertThat(info.videoInfo.size).isEqualTo(assetVideo.size)
+        assertThat(info.videoInfo.width).isEqualTo(1280)
+        assertThat(info.videoInfo.height).isEqualTo(720)
+        assertThat(info.videoInfo.duration).isEqualTo(5.seconds)
+    }
+
+    // AGENT-PLATFORM: what the file doesn't say is left out, never sent as 0
+    @Test
+    fun `an original video whose size and length are unknown has none`() = runTest {
+        val info = processWithFailingTranscode(
+            OriginalVideoMetadata(hasVideo = true, hasAudio = true, width = null, height = null, duration = null),
+        )
+            as MediaUploadInfo.Video
+        assertThat(info.videoInfo.width).isNull()
+        assertThat(info.videoInfo.height).isNull()
+        assertThat(info.videoInfo.duration).isNull()
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `a damaged video whose transcode fails stays a file`() = runTest {
+        val info = processWithFailingTranscode(metadata = null) as MediaUploadInfo.AnyFile
+        assertThat(info.fileInfo.mimetype).isEqualTo(MimeTypes.OctetStream)
+    }
+
+    // AGENT-PLATFORM: an MP4 with sound and no picture is no video
+    @Test
+    fun `an mp4 with no picture whose transcode fails is sent as audio`() = runTest {
+        val info = processWithFailingTranscode(
+            OriginalVideoMetadata(hasVideo = false, hasAudio = true, width = null, height = null, duration = 5.seconds),
+        )
+        assertThat(info).isInstanceOf(MediaUploadInfo.Audio::class.java)
+        assertThat((info as MediaUploadInfo.Audio).audioInfo.mimetype).isEqualTo("audio/mp4")
+    }
+
+    // AGENT-PLATFORM: neither picture nor sound is nothing to play
+    @Test
+    fun `an mp4 with neither picture nor sound whose transcode fails is sent as a file`() = runTest {
+        val info = processWithFailingTranscode(
+            OriginalVideoMetadata(hasVideo = false, hasAudio = false, width = null, height = null, duration = null),
+        )
+            as MediaUploadInfo.AnyFile
+        assertThat(info.fileInfo.mimetype).isEqualTo(MimeTypes.OctetStream)
+    }
+
+    // AGENT-PLATFORM: one the receivers may not play stays a file
+    @Test
+    fun `a video of a type not everyone can play whose transcode fails is sent as a file`() = runTest {
+        val info = processWithFailingTranscode(
+            OriginalVideoMetadata(hasVideo = true, hasAudio = true, width = 1280, height = 720, duration = 5.seconds),
+            mimeType = "video/webm",
+        ) as MediaUploadInfo.AnyFile
+        assertThat(info.fileInfo.mimetype).isEqualTo(MimeTypes.OctetStream)
+    }
+
+    // AGENT-PLATFORM
+    private suspend fun TestScope.processWithFailingTranscode(metadata: OriginalVideoMetadata?, mimeType: String = assetVideo.mimeType) = process(
+        asset = assetVideo,
+        mediaOptimizationConfig = MediaOptimizationConfig(
+            compressImages = true,
+            videoCompressionPreset = VideoCompressionPreset.STANDARD,
+        ),
+        mimeType = mimeType,
+        videoCompressor = failingVideoCompressor(),
+        originalVideoReader = { metadata },
+    )
+
+    // AGENT-PLATFORM
+    private fun failingVideoCompressor() = object : VideoCompressor(InstrumentationRegistry.getInstrumentation().context) {
+        override fun compress(uri: Uri, videoCompressionPreset: VideoCompressionPreset, dir: File): Flow<VideoTranscodingEvent> =
+            flow { throw IllegalStateException("No decoder for this video") }
+    }
+
     @Test
     fun `test processing svg`() = runTest {
         val mediaUploadInfo = process(
@@ -551,14 +635,15 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
     private fun TestScope.createAndroidMediaPreProcessor(
         context: Context,
         sdkIntVersion: Int = Build.VERSION_CODES.P,
-        temporaryUriDeleter: TemporaryUriDeleter = FakeTemporaryUriDeleter(),
+        videoCompressor: VideoCompressor = VideoCompressor(context), // AGENT-PLATFORM
+        originalVideoReader: OriginalVideoReader = AndroidOriginalVideoReader(context), // AGENT-PLATFORM
     ) = AndroidMediaPreProcessor(
         context = context,
         thumbnailFactory = ThumbnailFactory(context, FakeBuildVersionSdkIntProvider(sdkIntVersion)),
         imageCompressor = ImageCompressor(context, testCoroutineDispatchers()),
-        videoCompressor = VideoCompressor(context),
+        videoCompressor = videoCompressor, // AGENT-PLATFORM
         coroutineDispatchers = testCoroutineDispatchers(),
-        temporaryUriDeleter = temporaryUriDeleter,
+        originalVideoReader = originalVideoReader, // AGENT-PLATFORM
     )
 
     @Throws(IOException::class)

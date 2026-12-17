@@ -16,4 +16,10 @@ android {
 
 dependencies {
     implementation(projects.libraries.matrix.api)
+    // AGENT-PLATFORM: Spiral's messages in one line (SpiralPlainText)
+    implementation(projects.libraries.spiralStrings)
+    implementation(projects.libraries.spiralTimeline)
+    implementation(projects.libraries.spiralrules)
+    // AGENT-PLATFORM: a tools change in the room list, worded as the timeline's row
+    implementation(projects.libraries.agents.api)
 }

@@ -12,6 +12,7 @@ import io.element.android.appnav.session.FIRST_RESTART_DELAY
 import io.element.android.appnav.session.RESTART_BACKOFF_DELAYS
 import io.element.android.appnav.session.RESTART_BACKOFF_RESET_DELAY
 import io.element.android.appnav.session.SyncOrchestrator
+import io.element.android.features.agecheck.test.FakeAppClosed // AGENT-PLATFORM
 import io.element.android.features.networkmonitor.api.NetworkStatus
 import io.element.android.features.networkmonitor.test.FakeNetworkMonitor
 import io.element.android.libraries.matrix.api.sync.SyncState
@@ -553,5 +554,6 @@ class SyncOrchestratorTest {
         appForegroundStateService = appForegroundStateService,
         dispatchers = testCoroutineDispatchers(),
         analyticsService = FakeAnalyticsService(),
+        appClosed = FakeAppClosed(), // AGENT-PLATFORM
     )
 }

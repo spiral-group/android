@@ -10,6 +10,7 @@ package io.element.android.features.messages.impl.threads.list
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,11 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
@@ -47,7 +50,6 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
-import io.element.android.libraries.designsystem.preview.ROOM_NAME
 import io.element.android.libraries.designsystem.preview.USER_NAME_ALICE
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.Icon
@@ -56,7 +58,6 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.designsystem.utils.scaffoldScrollableContentInsets
-import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.asEventId
@@ -69,8 +70,6 @@ import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageTy
 import io.element.android.libraries.matrix.api.timeline.item.event.getAvatarUrl
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
 import io.element.android.libraries.ui.strings.CommonStrings
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 
 @Composable
@@ -105,6 +104,7 @@ fun ThreadsListView(
                                 size = AvatarSize.CurrentUserTopBar,
                             ),
                             avatarType = AvatarType.Room(
+                                isDm = state.isDm, // AGENT-PLATFORM
                                 heroes = state.heroes,
                                 isTombstoned = state.isRoomTombstoned,
                             ),
@@ -135,27 +135,52 @@ fun ThreadsListView(
             )
         }
     ) { padding ->
-        val lazyListState = rememberLazyListState()
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = padding + lazyColumnContentPadding,
-            state = lazyListState,
-        ) {
-            itemsIndexed(state.threads, key = { _, row -> row.item.threadId }) { index, row ->
-                ThreadListItemRow(
-                    threadItem = row,
-                    onClick = onThreadClick,
-                )
+        // AGENT-PLATFORM: the page was blank until it had a thread, whatever had happened (decision 357)
+        // Every page has the list's insets, so that nothing moves from one to the next
+        val contentPadding = padding + lazyColumnContentPadding
+        when (state.content) {
+            ThreadsListContent.Loading -> ThreadsListPlaceholders(contentPadding = contentPadding)
+            ThreadsListContent.Empty -> ThreadsListEmpty(contentPadding = contentPadding)
+            ThreadsListContent.Failed -> ThreadsListFailed(contentPadding = contentPadding, onRetry = { state.eventSink(ThreadsListEvent.Retry) })
+            ThreadsListContent.List -> ThreadsList(state = state, contentPadding = contentPadding, onThreadClick = onThreadClick)
+        }
+    }
+}
 
-                if (index < state.threads.size - 1) {
-                    HorizontalDivider()
-                }
+@Composable // AGENT-PLATFORM: the list page (decision 357)
+private fun ThreadsList(
+    state: ThreadsListState,
+    contentPadding: PaddingValues,
+    onThreadClick: (ThreadId) -> Unit,
+) {
+    val lazyListState = rememberLazyListState()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        state = lazyListState,
+    ) {
+        itemsIndexed(state.threads, key = { _, row -> row.item.threadId }) { index, row ->
+            ThreadListItemRow(
+                threadItem = row,
+                onClick = onThreadClick,
+            )
+
+            if (index < state.threads.size - 1) {
+                HorizontalDivider()
             }
         }
-
-        ScrollHelper(lazyListState) {
-            state.eventSink(ThreadsListEvent.Paginate)
+        // AGENT-PLATFORM: older threads that failed to load aren't the list's end (decision 357)
+        item(key = "foot") {
+            ThreadsListFoot(
+                hasFailedToLoad = state.hasFailedToLoad,
+                isPaginating = state.isPaginating,
+                onRetry = { state.eventSink(ThreadsListEvent.Retry) },
+            )
         }
+    }
+
+    ScrollHelper(lazyListState) {
+        state.eventSink(ThreadsListEvent.Paginate)
     }
 }
 
@@ -183,12 +208,13 @@ private fun ScrollHelper(
 }
 
 @Composable
-private fun ThreadListItemRow(
+internal fun ThreadListItemRow( // AGENT-PLATFORM: internal, measured against its placeholder
     threadItem: ThreadListRowItem,
     onClick: (ThreadId) -> Unit,
 ) {
     Row(
         modifier = Modifier
+            .testTag(ThreadsListTags.ROW) // AGENT-PLATFORM
             .clickable { onClick(threadItem.item.threadId) }
             .fillMaxWidth()
             .padding(top = 4.dp, bottom = 8.dp, start = 16.dp, end = 16.dp),
@@ -324,18 +350,10 @@ private fun ThreadListItemRow(
 
 @PreviewsDayNight
 @Composable
-internal fun ThreadsListViewPreview() {
+internal fun ThreadsListViewPreview(@PreviewParameter(ThreadsListStatePreviewParam::class) state: ThreadsListState) { // AGENT-PLATFORM: every page
     ElementPreview {
         ThreadsListView(
-            state = ThreadsListState(
-                roomId = RoomId("!room-id:server"),
-                roomName = ROOM_NAME,
-                roomAvatarUrl = null,
-                heroes = persistentListOf(),
-                threads = List(10) { aThreadListRowItem(threadId = ThreadId("\$thread-$it")) }.toImmutableList(),
-                isRoomTombstoned = false,
-                eventSink = {},
-            ),
+            state = state,
             onThreadClick = {},
             onBackClick = {},
         )

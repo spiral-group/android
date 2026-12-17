@@ -30,6 +30,7 @@ import io.element.android.libraries.matrix.ui.components.aMatrixUser
 import io.element.android.libraries.matrixmedia.test.FakeImageLoader
 import io.element.android.libraries.matrixmedia.test.FakeInitialsAvatarBitmapGenerator
 import io.element.android.libraries.push.api.notifications.NotificationBitmapLoader
+import io.element.android.libraries.push.impl.intent.IntentProvider
 import io.element.android.libraries.push.impl.notifications.DefaultNotificationBitmapLoader
 import io.element.android.libraries.push.impl.notifications.NotificationActionIds
 import io.element.android.libraries.push.impl.notifications.RoomEventGroupInfo
@@ -228,7 +229,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
         result.commonAssertions(
             expectedCategory = null,
         )
-        val actionTitles = result.actions?.map { it.title }
+        val actionTitles = result.actions?.map { it.title }.orEmpty() // AGENT-PLATFORM: a notification without actions has none
         assertThat(actionTitles).isEqualTo(
             listOfNotNull(
                 REJECT_INVITATION_ACTION_TITLE.takeIf { NotificationConfig.SHOW_ACCEPT_AND_DECLINE_INVITE_ACTIONS },
@@ -356,6 +357,35 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
         result.commonAssertions()
     }
 
+    // AGENT-PLATFORM: as iOS (`NotificationContentBuilder.icon`): a thread of a direct chat is «Thread», one of a group «Thread in <room>»
+    @Test
+    fun `a thread's notification is titled Thread in a direct chat and Thread in the room in a group`() = runTest {
+        val sut = createNotificationCreator()
+        suspend fun titleOf(isDm: Boolean) = sut.createMessagesListNotification(
+            notificationAccountParams = aNotificationAccountParams(),
+            roomInfo = RoomEventGroupInfo(
+                sessionId = A_SESSION_ID,
+                roomId = A_ROOM_ID,
+                roomDisplayName = "roomDisplayName",
+                isDm = isDm,
+                hasSmartReplyError = false,
+                shouldBing = false,
+                customSound = null,
+                isUpdated = false,
+            ),
+            threadId = A_THREAD_ID,
+            largeIcon = null,
+            lastMessageTimestamp = 123_456L,
+            tickerText = "tickerText",
+            existingNotification = null,
+            imageLoader = FakeImageLoader(),
+            events = listOf(aNotifiableMessageEvent()),
+        ).conversationTitle()
+        // The fake strings say «test» followed by their arguments
+        assertThat(titleOf(isDm = true)).isEqualTo("test")
+        assertThat(titleOf(isDm = false)).isEqualTo("testroomDisplayName")
+    }
+
     @Test
     fun `test createMessagesListNotification does not add an event which is already displayed`() = runTest {
         val sut = createNotificationCreator()
@@ -426,8 +456,8 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
             showSessionId = true,
         )
         assertThat(NotificationCompat.getShortcutId(result)).isNull()
-        assertThat(result.subText()).isEqualTo(A_SESSION_ID.value)
-        assertThat(result.conversationTitle()).isEqualTo("${A_SESSION_ID.value} · roomDisplayName")
+        assertThat(result.subText()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069") // AGENT-PLATFORM: isolated left to right
+        assertThat(result.conversationTitle()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069 · roomDisplayName") // AGENT-PLATFORM: isolated
     }
 
     @Test
@@ -443,8 +473,8 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
             showSessionId = true,
         )
         assertThat(NotificationCompat.getShortcutId(sharedResult)).isNull()
-        assertThat(sharedResult.subText()).isEqualTo(A_SESSION_ID.value)
-        assertThat(sharedResult.conversationTitle()).isEqualTo("${A_SESSION_ID.value} · roomDisplayName")
+        assertThat(sharedResult.subText()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069") // AGENT-PLATFORM: isolated left to right
+        assertThat(sharedResult.conversationTitle()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069 · roomDisplayName") // AGENT-PLATFORM: isolated
         val notSharedResult = sut.createRoomNotification(
             events = listOf(aNotifiableMessageEvent(eventId = AN_EVENT_ID_2, body = "Another message")),
             existingNotification = sharedResult,
@@ -518,6 +548,7 @@ fun createNotificationCreator(
         sdkIntProvider = FakeBuildVersionSdkIntProvider(Build.VERSION_CODES.R),
         initialsAvatarBitmapGenerator = FakeInitialsAvatarBitmapGenerator(),
     ),
+    intentProvider: IntentProvider = FakeIntentProvider(), // AGENT-PLATFORM: to read where a tap goes
 ): NotificationCreator {
     return DefaultNotificationCreator(
         context = context,
@@ -526,7 +557,7 @@ fun createNotificationCreator(
         buildMeta = buildMeta,
         pendingIntentFactory = PendingIntentFactory(
             context,
-            FakeIntentProvider(),
+            intentProvider, // AGENT-PLATFORM
             FakeSystemClock(),
             NotificationActionIds(buildMeta),
         ),

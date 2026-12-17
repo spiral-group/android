@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.element.android.features.logout.api.BeforeSignOutSteps
+import io.element.android.features.logout.api.around
 import io.element.android.features.logout.impl.tools.isBackingUp
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
@@ -41,6 +43,7 @@ class LogoutPresenter(
     private val matrixClient: MatrixClient,
     private val encryptionService: EncryptionService,
     private val workManagerScheduler: WorkManagerScheduler,
+    private val beforeSignOut: BeforeSignOutSteps, // AGENT-PLATFORM: A16-A17-A20 § 2.3
 ) : Presenter<LogoutState> {
     @AssistedFactory
     interface Factory {
@@ -146,12 +149,19 @@ class LogoutPresenter(
     private fun CoroutineScope.logout(
         logoutAction: MutableState<AsyncAction<Unit>>,
         ignoreSdkError: Boolean,
-    ) = launch {
-        suspend {
-            // Cancel any pending work (e.g. notification sync)
-            workManagerScheduler.cancel(matrixClient.sessionId)
-
-            matrixClient.logout(userInitiated = true, ignoreSdkError)
-        }.runCatchingUpdatingState(logoutAction)
+    ) {
+        // AGENT-PLATFORM: one sign-out at a time; set synchronously so that a second tap before the coroutine starts is ignored
+        if (logoutAction.value.isLoading()) return
+        logoutAction.value = AsyncAction.Loading // AGENT-PLATFORM
+        launch {
+            suspend {
+                // Cancel any pending work (e.g. notification sync)
+                workManagerScheduler.cancel(matrixClient.sessionId)
+                // AGENT-PLATFORM: the steps while the session can still reach its servers, told when the server refuses
+                beforeSignOut.around {
+                    matrixClient.logout(userInitiated = true, ignoreSdkError)
+                }
+            }.runCatchingUpdatingState(logoutAction)
+        }
     }
 }

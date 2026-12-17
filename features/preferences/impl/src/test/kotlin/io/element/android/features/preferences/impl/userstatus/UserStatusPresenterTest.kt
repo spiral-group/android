@@ -7,6 +7,7 @@
 
 package io.element.android.features.preferences.impl.userstatus
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.emoji.test.fakeEmojiPickerPresenterFactory
@@ -14,6 +15,7 @@ import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.api.user.UserStatus
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
 import io.element.android.libraries.matrix.test.FakeMatrixClient
+import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -82,6 +84,37 @@ class UserStatusPresenterTest {
             assertThat(newState.displayedStatus).isNull()
             assertThat(newState.updateStatusAction).isInstanceOf(AsyncAction.Failure::class.java)
             assertThat(client.setUserStatusCalled).isTrue()
+        }
+    }
+
+    // AGENT-PLATFORM: a failed write of a custom status keeps it open with its text, so it is neither lost nor taken for saved
+    @Test
+    fun `a custom status whose write fails stays open with its text and emoji`() = runTest {
+        val client = FakeMatrixClient().apply {
+            setUserStatusResult = Result.failure(AN_EXCEPTION)
+        }
+        createPresenter(client).test {
+            awaitItem().eventSink(UserStatusEvent.OpenCustomInput)
+            val state = awaitItem()
+            val input = state.pickerState as UserStatusPickerState.CustomInput
+            input.textFieldState.setTextAndPlaceCursorAtEnd("Back at three")
+            state.eventSink(UserStatusEvent.SetStatus(UserStatus(emoji = input.emoji, text = "Back at three")))
+            val failed = consumeItemsUntilPredicate { it.updateStatusAction.isFailure() }.last()
+            val kept = failed.pickerState as UserStatusPickerState.CustomInput
+            assertThat(kept.textFieldState.text.toString()).isEqualTo("Back at three")
+            assertThat(kept.emoji).isEqualTo(input.emoji)
+        }
+    }
+
+    @Test
+    fun `a custom status that is written closes its field`() = runTest {
+        createPresenter(FakeMatrixClient()).test {
+            awaitItem().eventSink(UserStatusEvent.OpenCustomInput)
+            val state = awaitItem()
+            val input = state.pickerState as UserStatusPickerState.CustomInput
+            state.eventSink(UserStatusEvent.SetStatus(UserStatus(emoji = input.emoji, text = "Back at three")))
+            val saved = consumeItemsUntilPredicate { it.updateStatusAction.isSuccess() && it.pickerState == UserStatusPickerState.Hidden }.last()
+            assertThat(saved.displayedStatus).isEqualTo(DisplayedStatus.UserSet(UserStatus(emoji = input.emoji, text = "Back at three")))
         }
     }
 

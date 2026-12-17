@@ -57,7 +57,7 @@ class RustDynamicRoomListTest {
                 summaries,
                 FakeFfiRoomListService(),
                 coroutineContext = StandardTestDispatcher(testScheduler),
-                roomSummaryFactory = RoomSummaryFactory(),
+                roomSummaryFactory = RoomSummaryFactory(language = { "en" }), // AGENT-PLATFORM
                 analyticsService = FakeAnalyticsService(),
             ),
             pageSize = 10,

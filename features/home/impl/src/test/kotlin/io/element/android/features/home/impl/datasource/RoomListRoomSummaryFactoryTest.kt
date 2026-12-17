@@ -18,12 +18,23 @@ import io.element.android.libraries.matrix.test.room.aRoomSummary
 import org.junit.Test
 
 class RoomListRoomSummaryFactoryTest {
+    // AGENT-PLATFORM: W10 — only a direct room drops the sender; a two-person group names it
     @Test
-    fun `a room with two members does not prefix its preview with the sender`() {
+    fun `a group with two members prefixes its preview with the sender`() {
         val formatter = FakeRoomLatestEventFormatter()
         val factory = aRoomListRoomSummaryFactory(roomLatestEventFormatter = formatter)
 
         factory.create(aRoomSummary(info = aRoomInfo(isDm = false, activeMembersCount = 2)))
+
+        assertThat(formatter.lastIsDmRoom).isFalse()
+    }
+
+    @Test
+    fun `a direct room does not prefix its preview with the sender`() {
+        val formatter = FakeRoomLatestEventFormatter()
+        val factory = aRoomListRoomSummaryFactory(roomLatestEventFormatter = formatter)
+
+        factory.create(aRoomSummary(info = aRoomInfo(isDm = true, activeMembersCount = 2)))
 
         assertThat(formatter.lastIsDmRoom).isTrue()
     }

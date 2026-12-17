@@ -38,6 +38,7 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.readWithoutIsolates
 import io.element.android.libraries.designsystem.theme.components.Button
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
@@ -131,6 +132,7 @@ fun CreateDmConfirmationBottomSheet(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
+                    modifier = Modifier.readWithoutIsolates(descriptionContent), // AGENT-PLATFORM: the isolated ID is read without the isolates
                     text = descriptionContent,
                     style = ElementTheme.typography.fontBodyMdRegular,
                     color = ElementTheme.colors.textSecondary,

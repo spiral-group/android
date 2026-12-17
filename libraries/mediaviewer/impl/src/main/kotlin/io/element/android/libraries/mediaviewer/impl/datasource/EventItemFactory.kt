@@ -35,6 +35,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
 import io.element.android.libraries.matrix.api.timeline.item.event.RedactedContent
 import io.element.android.libraries.matrix.api.timeline.item.event.RoomMembershipContent
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
@@ -95,6 +96,7 @@ class EventItemFactory(
                     is EmoteMessageType,
                     is NoticeMessageType,
                     is OtherMessageType,
+                    is SpiralMessageType, // AGENT-PLATFORM
                     is LocationMessageType,
                     is TextMessageType -> {
                         Timber.w("Should not happen: ${content.type}")
@@ -102,6 +104,9 @@ class EventItemFactory(
                     }
                     is GalleryMessageType -> {
                         val baseId = currentTimelineItem.uniqueId.value
+                        // AGENT-PLATFORM: an album has one caption, on the album (W10 § 6.2): each of its pages shows it
+                        val albumCaption = type.body.trimEnd().takeIf { it.isNotEmpty() }
+                        val albumHtmlCaption = type.formatted?.takeIf { it.format == MessageFormat.HTML }?.body
                         type.items.mapIndexedNotNull { index, galleryItem ->
                             val id = UniqueId("${baseId}_$index")
                             when (galleryItem) {
@@ -113,7 +118,8 @@ class EventItemFactory(
                                         mediaInfo = createMediaInfo(
                                             filename = c.filename,
                                             fileSize = c.info?.size,
-                                            caption = c.caption,
+                                            caption = c.caption ?: albumCaption, // AGENT-PLATFORM
+                                            htmlCaption = albumHtmlCaption.takeIf { c.caption == null }, // AGENT-PLATFORM
                                             mimeType = c.info?.mimetype.orEmpty(),
                                             fileExtension = c.filename,
                                             event = event,
@@ -134,7 +140,8 @@ class EventItemFactory(
                                         mediaInfo = createMediaInfo(
                                             filename = c.filename,
                                             fileSize = c.info?.size,
-                                            caption = c.caption,
+                                            caption = c.caption ?: albumCaption, // AGENT-PLATFORM
+                                            htmlCaption = albumHtmlCaption.takeIf { c.caption == null }, // AGENT-PLATFORM
                                             mimeType = c.info?.mimetype.orEmpty(),
                                             fileExtension = c.filename,
                                             event = event,
@@ -156,7 +163,8 @@ class EventItemFactory(
                                         mediaInfo = createMediaInfo(
                                             filename = c.filename,
                                             fileSize = c.info?.size,
-                                            caption = c.caption,
+                                            caption = c.caption ?: albumCaption, // AGENT-PLATFORM
+                                            htmlCaption = albumHtmlCaption.takeIf { c.caption == null }, // AGENT-PLATFORM
                                             mimeType = c.info?.mimetype.orEmpty(),
                                             fileExtension = c.filename,
                                             event = event,
@@ -175,7 +183,8 @@ class EventItemFactory(
                                         mediaInfo = createMediaInfo(
                                             filename = c.filename,
                                             fileSize = c.info?.size,
-                                            caption = c.caption,
+                                            caption = c.caption ?: albumCaption, // AGENT-PLATFORM
+                                            htmlCaption = albumHtmlCaption.takeIf { c.caption == null }, // AGENT-PLATFORM
                                             mimeType = c.info?.mimetype.orEmpty(),
                                             fileExtension = c.filename,
                                             event = event,
@@ -206,6 +215,7 @@ class EventItemFactory(
                             senderAvatar = event.senderProfile.getAvatarUrl(),
                             dateSent = dateSent,
                             dateSentFull = dateSentFull,
+                            sentTimeMillis = event.timestamp, // AGENT-PLATFORM
                             waveform = null,
                             duration = null,
                         ),
@@ -228,6 +238,7 @@ class EventItemFactory(
                             senderAvatar = event.senderProfile.getAvatarUrl(),
                             dateSent = dateSent,
                             dateSentFull = dateSentFull,
+                            sentTimeMillis = event.timestamp, // AGENT-PLATFORM
                             waveform = null,
                             duration = null,
                         ),
@@ -251,6 +262,7 @@ class EventItemFactory(
                             senderAvatar = event.senderProfile.getAvatarUrl(),
                             dateSent = dateSent,
                             dateSentFull = dateSentFull,
+                            sentTimeMillis = event.timestamp, // AGENT-PLATFORM
                             waveform = null,
                             duration = null,
                         ),
@@ -275,6 +287,7 @@ class EventItemFactory(
                             senderAvatar = event.senderProfile.getAvatarUrl(),
                             dateSent = dateSent,
                             dateSentFull = dateSentFull,
+                            sentTimeMillis = event.timestamp, // AGENT-PLATFORM
                             waveform = null,
                             duration = null,
                         ),
@@ -299,6 +312,7 @@ class EventItemFactory(
                             senderAvatar = event.senderProfile.getAvatarUrl(),
                             dateSent = dateSent,
                             dateSentFull = dateSentFull,
+                            sentTimeMillis = event.timestamp, // AGENT-PLATFORM
                             waveform = null,
                             duration = type.info?.duration?.inWholeMilliseconds?.toHumanReadableDuration(),
                         ),
@@ -323,6 +337,7 @@ class EventItemFactory(
                             senderAvatar = event.senderProfile.getAvatarUrl(),
                             dateSent = dateSent,
                             dateSentFull = dateSentFull,
+                            sentTimeMillis = event.timestamp, // AGENT-PLATFORM
                             waveform = type.details?.waveform.orEmpty(),
                             duration = type.info?.duration?.inWholeMilliseconds?.toHumanReadableDuration(),
                         ),
@@ -361,5 +376,6 @@ class EventItemFactory(
         dateSentFull = dateSentFull,
         waveform = waveform,
         duration = duration,
+        sentTimeMillis = event.timestamp, // AGENT-PLATFORM
     )
 }

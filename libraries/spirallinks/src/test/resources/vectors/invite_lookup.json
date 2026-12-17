@@ -1,0 +1,9 @@
+[
+  {"body": "{\"state\":\"valid\",\"inviter\":{\"display_name\":\"Ann\",\"avatar_url\":null,\"mxid\":\"@ann:spiral.md\"}}", "pending": {"token": "T1234", "inviterDisplayName": "Ann", "inviterUserId": "@ann:spiral.md"}, "signedIn": "profile:@ann:spiral.md"},
+  {"body": "{\"state\":\"valid\",\"inviter\":null}", "pending": {"token": "T1234"}, "signedIn": "invite_link_opened_while_signed_in"},
+  {"body": "{\"state\":\"expired\",\"inviter\":null}", "pending": null, "signedIn": "invite_link_opened_while_signed_in"},
+  {"body": "{\"state\":\"exhausted\",\"inviter\":null}", "pending": null, "signedIn": "invite_link_opened_while_signed_in"},
+  {"body": "{\"state\":\"invalid\",\"inviter\":null}", "pending": null, "signedIn": "invite_link_opened_while_signed_in"},
+  {"body": "{\"state\":\"paused\"}", "pending": "unchanged", "signedIn": "error_unknown"},
+  {"body": "", "pending": "unchanged", "signedIn": "error_unknown"}
+]

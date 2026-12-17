@@ -9,9 +9,13 @@
 package io.element.android.features.preferences.impl.about
 
 import android.app.Activity
+import android.content.ActivityNotFoundException // AGENT-PLATFORM
+import android.content.Intent // AGENT-PLATFORM
+import android.widget.Toast // AGENT-PLATFORM
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.core.net.toUri // AGENT-PLATFORM
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
@@ -19,16 +23,19 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.preferences.impl.spiral.about.LegalTarget // AGENT-PLATFORM
+import io.element.android.features.preferences.impl.spiral.about.SpiralAboutView // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.browser.openUrlInChromeCustomTab
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.di.SessionScope
+import io.element.android.libraries.androidutils.R as AndroidUtilsR // AGENT-PLATFORM
 
 @ContributesNode(SessionScope::class)
 @AssistedInject
 class AboutNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
-    private val presenter: AboutPresenter,
+    // AGENT-PLATFORM: no presenter; Spiral's list is fixed (SpiralLegals)
 ) : Node(buildContext, plugins = plugins) {
     interface Callback : Plugin {
         fun navigateToOssLicenses()
@@ -36,27 +43,28 @@ class AboutNode(
 
     private val callback: Callback = callback()
 
-    private fun onElementLegalClick(
-        activity: Activity,
-        darkTheme: Boolean,
-        elementLegal: ElementLegal,
-    ) {
-        activity.openUrlInChromeCustomTab(null, darkTheme, elementLegal.url)
+    // AGENT-PLATFORM: a page in a Custom Tab, a mail in the person's mail app
+    private fun onLegalClick(activity: Activity, darkTheme: Boolean, target: LegalTarget) {
+        when (target) {
+            is LegalTarget.Page -> activity.openUrlInChromeCustomTab(null, darkTheme, target.url)
+            is LegalTarget.Mail -> try {
+                activity.startActivity(Intent(Intent.ACTION_SENDTO, "mailto:${target.address}".toUri()))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(activity, AndroidUtilsR.string.error_no_compatible_app_found, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     @Composable
     override fun View(modifier: Modifier) {
         val activity = requireNotNull(LocalActivity.current)
         val isDark = ElementTheme.isLightTheme.not()
-        val state = presenter.present()
-        AboutView(
-            state = state,
-            onBackClick = ::navigateUp,
-            onElementLegalClick = { elementLegal ->
-                onElementLegalClick(activity, isDark, elementLegal)
-            },
+        // AGENT-PLATFORM: Spiral's legal list and sources (W10 § 8.7), which replace ElementLegal's
+        SpiralAboutView(
+            onLegalClick = { target -> onLegalClick(activity, isDark, target) },
             onOpenSourceLicensesClick = callback::navigateToOssLicenses,
-            modifier = modifier
+            onBackClick = ::navigateUp,
+            modifier = modifier,
         )
     }
 }

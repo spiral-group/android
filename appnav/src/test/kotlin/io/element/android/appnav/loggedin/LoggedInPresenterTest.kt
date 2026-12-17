@@ -323,27 +323,10 @@ class LoggedInPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: the automatic «in a call» status (MSC4426 m.call) stays off whatever the
+    // homeserver supports (DECISIONS.md 2026-11-30, «User status on in 1.0.4, without the automatic «in a call»»).
     @Test
-    fun `present - does not enable automatic call status when server does not support it`() = runTest {
-        val enableAutomaticCallStatusLambda = lambdaRecorder<Boolean, Unit> { }
-        val matrixClient = FakeMatrixClient(
-            accountManagementUrlResult = { Result.success(null) },
-            enableAutomaticCallStatusLambda = enableAutomaticCallStatusLambda,
-        ).apply {
-            isUserStatusSupportedResult = Result.success(false)
-        }
-        createLoggedInPresenter(
-            matrixClient = matrixClient,
-        ).test {
-            cancelAndConsumeRemainingEvents()
-            assert(enableAutomaticCallStatusLambda)
-                .isCalledOnce()
-                .with(value(false))
-        }
-    }
-
-    @Test
-    fun `present - enables automatic call status when server supports it`() = runTest {
+    fun `present - never enables automatic call status, even when the server supports user status`() = runTest {
         val enableAutomaticCallStatusLambda = lambdaRecorder<Boolean, Unit> { }
         val matrixClient = FakeMatrixClient(
             accountManagementUrlResult = { Result.success(null) },
@@ -355,9 +338,7 @@ class LoggedInPresenterTest {
             matrixClient = matrixClient,
         ).test {
             cancelAndConsumeRemainingEvents()
-            assert(enableAutomaticCallStatusLambda)
-                .isCalledOnce()
-                .with(value(true))
+            assert(enableAutomaticCallStatusLambda).isNeverCalled() // AGENT-PLATFORM
         }
     }
 

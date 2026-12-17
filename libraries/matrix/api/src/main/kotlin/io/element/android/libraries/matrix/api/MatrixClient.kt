@@ -43,6 +43,8 @@ import io.element.android.libraries.matrix.api.scanner.ContentScanner
 import io.element.android.libraries.matrix.api.search.MessageSearchService
 import io.element.android.libraries.matrix.api.search.SearchBackfillService
 import io.element.android.libraries.matrix.api.spaces.SpaceService
+import io.element.android.libraries.matrix.api.spiral.AccountEnd // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.spiral.SpiralClient
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.user.MatrixSearchUserResults
@@ -76,6 +78,11 @@ interface MatrixClient : ClientUrlContentFetcher {
      * Seeded from the local session store so a value is available before the first network fetch, then kept up to date by the SDK.
      */
     val userProfile: StateFlow<MatrixUser>
+
+    // AGENT-PLATFORM
+
+    /** What Spiral's SDK fork adds to a session. */
+    val spiral: SpiralClient
 
     /** Gives access to the list of rooms the user is a member of, or has been invited to. */
     val roomListService: RoomListService
@@ -196,6 +203,11 @@ interface MatrixClient : ClientUrlContentFetcher {
      * @param userId the user to stop ignoring.
      */
     suspend fun unignoreUser(userId: UserId): Result<Unit>
+
+    // AGENT-PLATFORM: W10 § 7.3, [ignoredUsersFlow] can't tell an unknown list from an empty one; this read can
+
+    /** The account's ignore list as the server has it now; a failure is never an empty list. It updates [ignoredUsersFlow] too. */
+    suspend fun readIgnoredUsers(): Result<ImmutableList<UserId>>
 
     /**
      * Creates a room, applying the app's default power levels on top of [createRoomParams].
@@ -319,6 +331,27 @@ interface MatrixClient : ClientUrlContentFetcher {
      * @param ignoreSdkError if true, the SDK will ignore any error and delete the session data anyway.
      */
     suspend fun logout(userInitiated: Boolean, ignoreSdkError: Boolean)
+
+    // AGENT-PLATFORM: Spiral's account deletion (A16-5)
+
+    /**
+     * Ends the account somewhere other than the homeserver first; the auth errors its effect causes (the account's token stops working
+     * with it) are held back meanwhile, and it runs to its end once started, whatever happens to the caller.
+     *
+     * - [endAccount] returns: the end is confirmed; the session is taken apart and removed, without asking the homeserver.
+     * - [endAccount] throws, and the account's credentials are gone (the SDK's auth error came while it was away, or while
+     *   [checkCredentials], a request with the account's token, made it refresh a token that is dead): the session ends as the server's
+     *   own sign-out would, its entry kept for the page that says why ([AccountEnd.CredentialsGone]). Nothing else counts: a refused or
+     *   failed check alone may be an expired token whose refresh couldn't run.
+     * - [endAccount] throws, and the credentials work: the session stays and works, and the failure goes on to the caller.
+     *
+     * A failure for which [wasSent] is false (the request never left the phone) can't have ended anything: no check, no wait for the SDK.
+     */
+    suspend fun logoutAfter(
+        endAccount: suspend () -> Unit,
+        checkCredentials: suspend () -> Unit,
+        wasSent: (Exception) -> Boolean = { true },
+    ): AccountEnd
 
     /**
      * Retrieve the profile of the logged in user, emitting it to [userProfile] and persisting it in the local session store on success.

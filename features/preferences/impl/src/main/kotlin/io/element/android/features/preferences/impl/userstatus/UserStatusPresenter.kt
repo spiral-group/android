@@ -49,9 +49,13 @@ class UserStatusPresenter(
                 UserStatusEvent.DismissPicker -> pickerState = UserStatusPickerState.Hidden
                 UserStatusEvent.CancelCustomInput -> pickerState = UserStatusPickerState.Hidden
                 is UserStatusEvent.SetStatus -> {
-                    pickerState = UserStatusPickerState.Hidden
+                    // AGENT-PLATFORM: a custom status whose write fails stays open with its text and emoji, so it is neither lost nor
+                    // taken for saved; a preset goes back at once, as its sheet has closed
+                    val custom = pickerState as? UserStatusPickerState.CustomInput
+                    if (custom == null) pickerState = UserStatusPickerState.Hidden // AGENT-PLATFORM: as above
                     coroutineScope.launch {
                         updateStatusAction.runUpdatingState { matrixClient.setUserStatus(event.status) }
+                        if (custom != null && updateStatusAction.value.isSuccess() && pickerState == custom) pickerState = UserStatusPickerState.Hidden
                     }
                 }
                 UserStatusEvent.ClearStatus -> {

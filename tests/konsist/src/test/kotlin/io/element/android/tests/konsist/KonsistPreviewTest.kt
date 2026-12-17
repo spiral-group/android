@@ -82,6 +82,8 @@ class KonsistPreviewTest {
     }
 
     private val previewNameExceptions = listOf(
+        "AiConsentViewObscuredTouchPreview", // AGENT-PLATFORM: AiConsentView with why a dropped obscured touch did nothing, below Android 12 (F13)
+        "ApprovalViewObscuredTouchPreview", // AGENT-PLATFORM: ApprovalView with why a dropped obscured touch did nothing, below Android 12 (F13)
         "AsyncIndicatorFailurePreview",
         "AsyncIndicatorLoadingPreview",
         "AvatarPickerSizesPreview",
@@ -89,12 +91,16 @@ class KonsistPreviewTest {
         "AvatarPickerViewRtlPreview",
         "BackgroundVerticalGradientDisabledPreview",
         "BackgroundVerticalGradientPreview",
+        "CallScreenGroupPreview", // AGENT-PLATFORM: CallScreenView of a group call, Focus and Spotlight (K4)
+        "CallScreenPipPreview", // AGENT-PLATFORM: CallScreenView in picture-in-picture, at a PiP window's size (K3-7)
+        "CallScreenTwoCallsPreview", // AGENT-PLATFORM: CallScreenView with a held call and a ring's banner, apart from the approved ones (K3-8)
         "ColorAliasesPreview",
         "EmojiItemWithPopupPreview",
         "EmojiPickerViewWithBackspacePreview",
         "FocusedEventPreview",
         "GradientFloatingActionButtonCircleShapePreview",
         "HeaderFooterPageScrollablePreview",
+        "HeaderPresenceLinePreview", // AGENT-PLATFORM: SpiralHeaderSubtitle with a direct chat's presence (P1)
         "HomeTopBarMultiAccountPreview",
         "HomeTopBarSpaceFiltersSelectedPreview",
         "HomeTopBarSpacesPreview",
@@ -102,18 +108,21 @@ class KonsistPreviewTest {
         "HomeTopBarWithStatusPreview",
         "HtmlMessageContentWithMentionDisplayNamesPreview",
         "IconsOtherPreview",
+        "LaunchLogoLayerFadeAwayPreview", // AGENT-PLATFORM: the cold start's logo halfway through leaving, beside its covering preview
         "MarkdownTextComposerEditPreview",
         "MatrixBadgeAtomInfoPreview",
         "MatrixBadgeAtomNegativePreview",
         "MatrixBadgeAtomNeutralPreview",
         "MatrixBadgeAtomNeutralWrappingPreview",
         "MatrixBadgeAtomPositivePreview",
+        "MemberRowsPresencePreview", // AGENT-PLATFORM: RoomMemberListView with its rows' presence (P1)
         "MentionSpanThemeInTimelinePreview",
         "MessageComposerViewVoicePreview",
         "MessagesReactionButtonAddPreview",
         "MessagesReactionButtonExtraPreview",
         "MessagesViewSelectionModePreview",
         "MessagesViewWithIdentityChangePreview",
+        "NotEditableToolRowPreview", // AGENT-PLATFORM: ToolsSheetView with a tool the form can't say, apart from the approved looks (W6 § 4.1)
         "PendingMemberRowWithLongNamePreview",
         "PinUnlockViewInAppPreview",
         "PollAnswerViewDisclosedNotSelectedPreview",
@@ -138,6 +147,19 @@ class KonsistPreviewTest {
         "SelectedUserCannotRemovePreview",
         "SelectionIndicatorSelectedPreview",
         "SpaceMembersViewNoHeroesPreview",
+        "SpiralHeaderConnectingPreview", // AGENT-PLATFORM: SpiralHeaderSubtitle's «Connecting…» in the room's top bar
+        "SpiralHeaderVerifiedPreview", // AGENT-PLATFORM: the room's top bar with its verified badge on the name's line
+        "SpiralLinkedAccountNoticeRowPreview", // AGENT-PLATFORM: SpiralNoticeRow's cards of a way in added, a column of their own (G6)
+        "SpiralLiveRowWaitingPreview", // AGENT-PLATFORM: SpiralPostView's live row, try again and Tap to open (W9 § 4.10, § 8.7)
+        "SpiralLiveRowWidePreview", // AGENT-PLATFORM: SpiralPostView's live row in the widest posts (W9 § 4.10, § 8.7)
+        "SpiralPostFallbackCardLongTextPreview", // AGENT-PLATFORM: SpiralPostView's fallback card with a long body (W9 § 9)
+        "SpiralPostFallbackCardPreview", // AGENT-PLATFORM: SpiralPostView's fallback card, each reason (W9 § 9)
+        "SpiralPostFramePreview", // AGENT-PLATFORM: a running post's row with its expand disc (W9 § 4.8)
+        "SpiralPostFullScreenMovingPreview", // AGENT-PLATFORM: SpiralPostFullScreen while the app moves into it (W9 § 4.8)
+        "SpiralRoomDetailsDmLoadingPreview", // AGENT-PLATFORM: a state of SpiralRoomDetailsView with a name of its own (A17-3; Spiral's view since A16-2)
+        "SpiralStartViewObscuredTouchPreview", // AGENT-PLATFORM: SpiralStartView's invitation offer saying why an obscured touch did nothing (F13)
+        "SpiralWidePostFallbackCardPreview", // AGENT-PLATFORM: SpiralPostView's fallback card in the widest posts (W9 § 9)
+        "SpiralWidePostViewPreview", // AGENT-PLATFORM: SpiralPostView's widest cards, recorded apart from the approved ones (I2b)
         "SyncStateViewServerUnreachablePreview",
         "TextComposerAddCaptionPreview",
         "TextComposerCaptionPreview",
@@ -189,6 +211,7 @@ class KonsistPreviewTest {
         "TimelineViewWithReadMarkerJumpToUnreadIndicatorOnlyPreview",
         "UserAvatarColorsPreview",
         "UserProfileHeaderSectionWithVerificationViolationPreview",
+        "UserProfilePresencePreview", // AGENT-PLATFORM: SpiralUserProfileView with the presence line (P1)
         "VoiceItemViewPlayPreview",
     )
 

@@ -43,6 +43,7 @@ internal fun AvatarCluster(
     modifier: Modifier = Modifier,
     hideAvatarImages: Boolean = false,
     contentDescription: String? = null,
+    showsAgentBadge: Boolean = true, // AGENT-PLATFORM
 ) {
     val limitedAvatars = avatars.take(MAX_AVATAR_COUNT)
     val numberOfAvatars = limitedAvatars.size
@@ -62,6 +63,7 @@ internal fun AvatarCluster(
                 forcedAvatarSize = null,
                 modifier = modifier,
                 contentDescription = contentDescription,
+                showsAgentBadge = showsAgentBadge, // AGENT-PLATFORM
             )
         }
         else -> {

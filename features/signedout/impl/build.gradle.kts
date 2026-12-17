@@ -35,8 +35,11 @@ dependencies {
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.sessionStorage.api)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.features.spiralaccount.api) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.sessionStorage.test)
+    testImplementation(projects.features.spiralaccount.test) // AGENT-PLATFORM
 }

@@ -48,12 +48,14 @@ import io.element.android.libraries.designsystem.components.dialogs.TextFieldDia
 import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ListItemStyle
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.ui.components.forMatrixIdIfOne
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.getBestName
 import io.element.android.libraries.matrix.ui.model.toText
@@ -259,7 +261,7 @@ private fun RoomMemberActionsBottomSheet(
             val bestName = user.getBestName()
             Text(
                 text = bestName,
-                style = ElementTheme.typography.fontHeadingLgBold,
+                style = ElementTheme.typography.fontHeadingLgBold.forMatrixIdIfOne(bestName), // AGENT-PLATFORM: an ID stands in, left to right in RTL
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -285,7 +287,7 @@ private fun RoomMemberActionsBottomSheet(
             if (bestName != user.userId.value) {
                 Text(
                     text = user.userId.value,
-                    style = ElementTheme.typography.fontBodyMdRegular,
+                    style = ElementTheme.typography.fontBodyMdRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                     color = ElementTheme.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -8,6 +8,7 @@
 package io.element.android.libraries.slashcommands.impl
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
@@ -152,6 +153,7 @@ class DefaultSlashCommandServiceTest {
                 ),
                 rainbowGenerator = RainbowGenerator(),
                 stringProvider = FakeStringProvider(),
+                assistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
             ),
         )
         val adminRes = sut.proceedAdmin(SlashCommand.LeaveRoom)

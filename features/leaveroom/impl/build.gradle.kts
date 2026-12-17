@@ -21,6 +21,7 @@ setupDependencyInjection(generateNodeFactories = false)
 
 dependencies {
     api(projects.features.leaveroom.api)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
     implementation(projects.libraries.core)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
@@ -30,6 +31,7 @@ dependencies {
 
     testCommonDependencies(libs)
     testImplementation(libs.coroutines.core)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.push.test)
 }

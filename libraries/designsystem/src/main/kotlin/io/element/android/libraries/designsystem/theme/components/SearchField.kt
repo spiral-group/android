@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.minimumInteractiveComponentSize // AGENT-PLATFORM
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.architecture.coverage.ExcludeFromCoverage
 import io.element.android.libraries.designsystem.preview.ElementPreviewDark
@@ -107,15 +109,24 @@ private fun DecorationBox(
             }
             Spacer(modifier = Modifier.width(16.dp))
             val showClearIcon = isFocused && !isTextEmpty
-            IconButton(onClick = onClear, enabled = showClearIcon) {
-                if (showClearIcon) {
+            if (showClearIcon) {
+                // AGENT-PLATFORM: a button only while there is something to clear (see the glyph below)
+                IconButton(onClick = onClear) {
                     Icon(
                         modifier = Modifier.background(ElementTheme.colors.iconSecondary, CircleShape),
                         imageVector = CompoundIcons.Close(),
                         contentDescription = stringResource(CommonStrings.action_clear),
-                        tint = ElementTheme.colors.iconOnSolidPrimary,
+                        // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt)
+                        tint = ElementTheme.colors.onInverseFill,
                     )
-                } else {
+                }
+            } else {
+                // AGENT-PLATFORM: the search glyph only shows what the field is for, so it is drawn, not offered: inside a disabled
+                // IconButton it was an actionable node with no label, which TalkBack read as «Button, disabled». The same 48 dp slot, centred.
+                Box(
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         imageVector = CompoundIcons.Search(),
                         contentDescription = null,

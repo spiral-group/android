@@ -16,7 +16,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.mediaviewer.api.anImageMediaInfo // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.R // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.ui.strings.Strings // AGENT-PLATFORM
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
 import io.element.android.tests.testutils.clickOn
@@ -125,6 +128,17 @@ class MediaDetailsBottomSheetTest : RobolectricTest() {
             state = state,
         )
         onNodeWithText(activity!!.getString(CommonStrings.action_remove)).assertDoesNotExist()
+    }
+
+    // AGENT-PLATFORM: an album's picture has no size and may have no date; nothing empty is printed (W10 § 6.1, 398)
+    @Test
+    @Config(qualifiers = "h1024dp")
+    fun `rows without a value are not drawn, and an unknown size isn't printed`() = runAndroidComposeUiTest {
+        val info = anImageMediaInfo(senderName = "Alice", dateSentFull = null).copy(fileSize = null, formattedFileSize = "")
+        setMediaDetailsBottomSheet(state = aMediaBottomSheetStateDetails(mediaInfo = info))
+        onNodeWithText(activity!!.getString(R.string.screen_media_details_uploaded_on)).assertDoesNotExist()
+        onNodeWithText(info.mimeType).assertExists()
+        onNodeWithText(info.mimeType + Strings.NICE_SEPARATOR, substring = true).assertDoesNotExist()
     }
 }
 

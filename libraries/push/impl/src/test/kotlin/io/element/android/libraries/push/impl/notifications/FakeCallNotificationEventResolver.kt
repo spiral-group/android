@@ -18,7 +18,12 @@ class FakeCallNotificationEventResolver(
         lambdaError()
     },
 ) : CallNotificationEventResolver {
-    override suspend fun resolveEvent(sessionId: SessionId, notificationData: NotificationData, forceNotify: Boolean): Result<NotifiableEvent> {
+    override suspend fun resolveEvent( // AGENT-PLATFORM
+        sessionId: SessionId,
+        notificationData: NotificationData,
+        forceNotify: Boolean,
+        duringCall: Boolean,
+    ): Result<NotifiableEvent> {
         return resolveEventLambda(sessionId, notificationData, forceNotify)
     }
 }

@@ -219,6 +219,10 @@ class GlobalSearchPresenter(
                     isSearchActive = !isSearchActive
                     queryState.clearText()
                 }
+                is GlobalSearchEvent.SetSearchVisibility -> if (isSearchActive != event.isVisible) { // AGENT-PLATFORM
+                    isSearchActive = event.isVisible
+                    queryState.clearText()
+                }
                 is GlobalSearchEvent.UpdateVisibleRange -> {
                     when (currentTarget) {
                         GlobalSearchTarget.ROOMS -> coroutineScope.launch {

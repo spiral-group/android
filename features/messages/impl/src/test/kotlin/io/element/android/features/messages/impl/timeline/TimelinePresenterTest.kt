@@ -12,11 +12,14 @@ import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.location.test.FakeActiveLiveLocationShareManager
 import io.element.android.features.messages.impl.FakeMessagesNavigator
+import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureEvent
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.aResolveVerifiedUserSendFailureState
 import io.element.android.features.messages.impl.fixtures.aMessageEvent
 import io.element.android.features.messages.impl.fixtures.aTimelineItemsFactoryCreator
+import io.element.android.features.messages.impl.spiral.seen.SeenOpening
+import io.element.android.features.messages.impl.spiral.seen.VisibleRows
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.components.aCriticalShield
 import io.element.android.features.messages.impl.timeline.model.NewEventState
@@ -45,28 +48,37 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UniqueId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.asEventId
 import io.element.android.libraries.matrix.api.room.MessageEventType
+import io.element.android.libraries.matrix.api.room.RoomMembersState
+import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.room.tombstone.PredecessorRoom
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.EventReaction
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.ReactionSender
 import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemEventOrigin
+import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import io.element.android.libraries.matrix.api.timeline.item.virtual.VirtualTimelineItem
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
+import io.element.android.libraries.matrix.test.AN_EVENT_ID_3
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_THREAD_ID
 import io.element.android.libraries.matrix.test.A_THREAD_ID_2
 import io.element.android.libraries.matrix.test.A_UNIQUE_ID
 import io.element.android.libraries.matrix.test.A_UNIQUE_ID_2
 import io.element.android.libraries.matrix.test.A_USER_ID
+import io.element.android.libraries.matrix.test.A_USER_ID_2
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
+import io.element.android.libraries.matrix.test.room.FakeRoomLeaveWork
 import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
 import io.element.android.libraries.matrix.test.timeline.aMessageContent
@@ -77,6 +89,8 @@ import io.element.android.libraries.matrix.ui.components.aMatrixUserList
 import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.test.FakeAnalyticsService
+import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
+import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.awaitLastSequentialItem
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
@@ -94,10 +108,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -105,6 +121,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.util.Date
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -163,6 +180,7 @@ class TimelinePresenterTest {
         )
     }
 
+    // AGENT-PLATFORM: a thread keeps upstream's receipts; the room's live timeline sends what was seen (TimelineSeenControllerTest)
     private fun `present - on scroll finished mark a room as read if the first visible index is 0`(
         isSendPublicReadReceiptsEnabled: Boolean,
         expectedReceiptType: ReceiptType,
@@ -170,6 +188,7 @@ class TimelinePresenterTest {
         val markAsReadResult = lambdaRecorder<ReceiptType, Result<Unit>> { Result.success(Unit) }
         val sendReadReceiptLambda = lambdaRecorder<EventId, ReceiptType, Result<Unit>> { _, _ -> Result.success(Unit) }
         val timeline = FakeTimeline(
+            mode = A_THREAD_MODE, // AGENT-PLATFORM
             timelineItems = flowOf(
                 listOf(
                     MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem())
@@ -205,6 +224,7 @@ class TimelinePresenterTest {
             Result.success(Unit)
         }
         val timeline = FakeTimeline(
+            mode = A_THREAD_MODE, // AGENT-PLATFORM
             timelineItems = flowOf(
                 listOf(
                     MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem()),
@@ -240,6 +260,7 @@ class TimelinePresenterTest {
             Result.success(Unit)
         }
         val timeline = FakeTimeline(
+            mode = A_THREAD_MODE, // AGENT-PLATFORM
             timelineItems = flowOf(
                 listOf(
                     MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem()),
@@ -280,6 +301,7 @@ class TimelinePresenterTest {
             Result.success(Unit)
         }
         val timeline = FakeTimeline(
+            mode = A_THREAD_MODE, // AGENT-PLATFORM
             timelineItems = flowOf(
                 listOf(
                     MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem()),
@@ -314,6 +336,7 @@ class TimelinePresenterTest {
             Result.success(Unit)
         }
         val timeline = FakeTimeline(
+            mode = A_THREAD_MODE, // AGENT-PLATFORM
             timelineItems = flowOf(
                 listOf(
                     MatrixTimelineItem.Virtual(A_UNIQUE_ID, VirtualTimelineItem.ReadMarker),
@@ -351,7 +374,8 @@ class TimelinePresenterTest {
             consumeItemsUntilPredicate { it.timelineItems.size == 1 }
             // Mimics sending a message, and assert newEventState is FromMe
             timelineItems.getAndUpdate { items ->
-                val event = anEventTimelineItem(content = aMessageContent(), isOwn = true)
+                // AGENT-PLATFORM: sent from this device
+                val event = anEventTimelineItem(content = aMessageContent(), isOwn = true).copy(origin = TimelineItemEventOrigin.LOCAL)
                 items + listOf(MatrixTimelineItem.Event(UniqueId("1"), event))
             }
             consumeItemsUntilPredicate { it.timelineItems.size == 2 }
@@ -383,10 +407,11 @@ class TimelinePresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: upstream's jump to unread (flag off in Spiral) on a timeline without Spiral's "New"
     @Test
     fun `present - jumpToUnread is InWindow at the read marker virtual item index`() = runTest {
         val timelineItems = MutableStateFlow(emptyList<MatrixTimelineItem>())
-        val timeline = FakeTimeline(timelineItems = timelineItems)
+        val timeline = FakeTimeline(mode = A_THREAD_MODE, timelineItems = timelineItems)
         val presenter = createTimelinePresenter(
             timeline = timeline,
             featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.JumpToUnread.key to true)),
@@ -437,10 +462,11 @@ class TimelinePresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: upstream's jump to unread (flag off in Spiral) on a timeline without Spiral's "New"
     @Test
     fun `present - jumpToUnread is Hidden when JumpToUnread feature flag is disabled`() = runTest {
         val timelineItems = MutableStateFlow(emptyList<MatrixTimelineItem>())
-        val timeline = FakeTimeline(timelineItems = timelineItems)
+        val timeline = FakeTimeline(mode = A_THREAD_MODE, timelineItems = timelineItems)
         val presenter = createTimelinePresenter(
             timeline = timeline,
             featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.JumpToUnread.key to false)),
@@ -530,12 +556,121 @@ class TimelinePresenterTest {
             // Then the local user sends a message: state moves to FromMe.
             timelineItems.getAndUpdate { items ->
                 items + listOf(
-                    MatrixTimelineItem.Event(UniqueId("2"), anEventTimelineItem(content = aMessageContent(), isOwn = true)),
+                    // AGENT-PLATFORM: sent from this device
+                    MatrixTimelineItem.Event(
+                        UniqueId("2"),
+                        anEventTimelineItem(content = aMessageContent(), isOwn = true).copy(origin = TimelineItemEventOrigin.LOCAL),
+                    ),
                 )
             }
             consumeItemsUntilPredicate { it.newEventState == NewEventState.FromMe }.last().also { state ->
                 assertThat(state.newEventState).isEqualTo(NewEventState.FromMe)
             }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: only what this device sends goes to the end (W3 § 3.8)
+    @Test
+    fun `present - own message from another device doesn't scroll`() = runTest {
+        val timelineItems = MutableStateFlow(emptyList<MatrixTimelineItem>())
+        val timeline = FakeTimeline(timelineItems = timelineItems)
+        val presenter = createTimelinePresenter(timeline)
+        presenter.test {
+            awaitFirstItem()
+            timelineItems.emit(
+                listOf(MatrixTimelineItem.Event(UniqueId("seed"), anEventTimelineItem(content = aMessageContent())))
+            )
+            consumeItemsUntilPredicate { it.timelineItems.size == 1 }
+            timelineItems.getAndUpdate { items ->
+                items + listOf(
+                    MatrixTimelineItem.Event(
+                        UniqueId("2"),
+                        anEventTimelineItem(content = aMessageContent(), isOwn = true).copy(origin = TimelineItemEventOrigin.SYNC),
+                    ),
+                )
+            }
+            consumeItemsUntilPredicate { it.newEventState == NewEventState.FromOther }.last().also { state ->
+                assertThat(state.newEventState).isEqualTo(NewEventState.FromOther)
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: a drag that cancels the scroll to a focused event, and its render, still lets the focus go (W3 § 3.6)
+    @Test
+    fun `present - a focus whose scroll a drag interrupted is let go by the next scroll`() = runTest {
+        val sent = mutableListOf<EventId>()
+        val timeline = FakeTimeline(
+            timelineItems = flowOf(
+                listOf(
+                    MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(eventId = AN_EVENT_ID, sender = A_USER_ID_2, content = aMessageContent())),
+                    MatrixTimelineItem.Virtual(UniqueId("marker"), VirtualTimelineItem.ReadMarker),
+                    MatrixTimelineItem.Event(UniqueId("2"), anEventTimelineItem(eventId = AN_EVENT_ID_2, sender = A_USER_ID_2, content = aMessageContent())),
+                    MatrixTimelineItem.Event(UniqueId("3"), anEventTimelineItem(eventId = AN_EVENT_ID_3, sender = A_USER_ID_2, content = aMessageContent())),
+                )
+            ),
+            sendReadReceiptLambda = { eventId, _ ->
+                sent += eventId
+                Result.success(Unit)
+            },
+        )
+        val room = FakeJoinedRoom(
+            liveTimeline = timeline,
+            baseRoom = FakeBaseRoom(
+                roomPermissions = roomPermissions(),
+                initialRoomInfo = aRoomInfo(fullyReadEventId = AN_EVENT_ID, numUnreadMessages = 2),
+            ),
+            roomCoroutineScope = backgroundScope,
+        )
+        val presenter = createTimelinePresenter(timeline = timeline, room = room)
+        presenter.test {
+            val opening = consumeItemsUntilPredicate { it.seen.opening is SeenOpening.AtRow && it.timelineItems.isNotEmpty() }.last()
+            opening.eventSink(TimelineEvent.OnOpeningPlaced(isAwayFromEnd = false))
+            // A link to the newest message: it is in the rows, the scroll to it is cancelled by a drag, so it never renders
+            opening.eventSink(TimelineEvent.FocusOnEvent(AN_EVENT_ID_3))
+            runCurrent()
+            val rowOf2 = opening.timelineItems.filterIsInstance<TimelineItem.Event>().first { it.eventId == AN_EVENT_ID_2 }.id
+            opening.eventSink(TimelineEvent.OnVisibleRows(VisibleRows(rowOf2, isMarkerOnScreenOrBelow = false)))
+            runCurrent()
+            assertThat(sent).isEmpty()
+            opening.eventSink(TimelineEvent.OnPersonScrolled)
+            opening.eventSink(TimelineEvent.OnVisibleRows(VisibleRows(rowOf2, isMarkerOnScreenOrBelow = false)))
+            runCurrent()
+            assertThat(sent).contains(AN_EVENT_ID_2)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: the opening loads its own pages (W3 § 3.7)
+    @Test
+    fun `present - LoadMore is ignored before settled`() = runTest {
+        val timelineItems = MutableStateFlow(emptyList<MatrixTimelineItem>())
+        val timeline = FakeTimeline(timelineItems = timelineItems)
+        var pages = 0
+        timeline.paginateLambda = {
+            pages++
+            Result.success(false)
+        }
+        val room = FakeJoinedRoom(
+            liveTimeline = timeline,
+            baseRoom = FakeBaseRoom(
+                roomPermissions = roomPermissions(),
+                initialRoomInfo = aRoomInfo(fullyReadEventId = AN_EVENT_ID, numUnreadMessages = 3),
+            ),
+            roomCoroutineScope = backgroundScope,
+        )
+        val presenter = createTimelinePresenter(timeline = timeline, room = room)
+        presenter.test {
+            awaitFirstItem()
+            timelineItems.emit(
+                listOf(MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(eventId = AN_EVENT_ID_2, content = aMessageContent())))
+            )
+            val loading = consumeItemsUntilPredicate { it.seen.opening == SeenOpening.LoadingRows }.last()
+            val opening = pages
+            loading.eventSink(TimelineEvent.LoadMore(Timeline.PaginationDirection.BACKWARDS))
+            runCurrent()
+            assertThat(pages).isEqualTo(opening)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -591,10 +726,11 @@ class TimelinePresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: upstream's jump to unread (flag off in Spiral) on a timeline without Spiral's "New"
     @Test
     fun `present - jumpToUnread is InWindow at index 0 when the read marker is the only item`() = runTest {
         val timelineItems = MutableStateFlow(emptyList<MatrixTimelineItem>())
-        val timeline = FakeTimeline(timelineItems = timelineItems)
+        val timeline = FakeTimeline(mode = A_THREAD_MODE, timelineItems = timelineItems)
         val presenter = createTimelinePresenter(
             timeline = timeline,
             featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.JumpToUnread.key to true)),
@@ -813,10 +949,11 @@ class TimelinePresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: upstream's jump to unread (flag off in Spiral) on a timeline without Spiral's "New"
     @Test
     fun `present - jumpToUnread prefers InWindow when both a virtual marker and fullyReadEventId are present`() = runTest {
         val timelineItems = MutableStateFlow(emptyList<MatrixTimelineItem>())
-        val timeline = FakeTimeline(timelineItems = timelineItems)
+        val timeline = FakeTimeline(mode = A_THREAD_MODE, timelineItems = timelineItems)
         val room = FakeJoinedRoom(
             liveTimeline = timeline,
             baseRoom = FakeBaseRoom(
@@ -842,45 +979,6 @@ class TimelinePresenterTest {
             consumeItemsUntilPredicate { it.jumpToUnread is JumpToUnreadState.InWindow }.last().also { state ->
                 assertThat(state.jumpToUnread).isInstanceOf(JumpToUnreadState.InWindow::class.java)
             }
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - jumpToUnread hides eagerly after MarkAllAsRead even before a new RoomInfo arrives`() = runTest {
-        val timelineItems = MutableStateFlow(emptyList<MatrixTimelineItem>())
-        val timeline = FakeTimeline(
-            timelineItems = timelineItems,
-            getLatestEventIdResult = { Result.success(AN_EVENT_ID_2) },
-        )
-        val fullyReadEventId = EventId("\$older-than-loaded-window")
-        val room = FakeJoinedRoom(
-            liveTimeline = timeline,
-            baseRoom = FakeBaseRoom(
-                roomPermissions = roomPermissions(),
-                initialRoomInfo = aRoomInfo(fullyReadEventId = fullyReadEventId, numUnreadMessages = 1),
-            ),
-            roomCoroutineScope = backgroundScope,
-        )
-        val presenter = createTimelinePresenter(
-            timeline = timeline,
-            room = room,
-            featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.JumpToUnread.key to true)),
-        )
-        presenter.test {
-            awaitFirstItem()
-            timelineItems.emit(
-                listOf(
-                    MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(eventId = AN_EVENT_ID, content = aMessageContent())),
-                )
-            )
-            val outOfWindow = consumeItemsUntilPredicate { it.jumpToUnread is JumpToUnreadState.OutOfWindow }.last()
-            assertThat(outOfWindow.jumpToUnread).isEqualTo(JumpToUnreadState.OutOfWindow(eventId = fullyReadEventId))
-
-            outOfWindow.eventSink(TimelineEvent.MarkAllAsRead)
-            // RoomInfo is intentionally NOT updated — eager hide must fire on the await alone.
-            val afterMark = consumeItemsUntilPredicate { it.jumpToUnread == JumpToUnreadState.Hidden }.last()
-            assertThat(afterMark.jumpToUnread).isEqualTo(JumpToUnreadState.Hidden)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -941,7 +1039,8 @@ class TimelinePresenterTest {
             timelineItems.emit(
                 listOf(MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem(reactions = oneReaction)))
             )
-            val item = awaitItem().timelineItems.first()
+            // AGENT-PLATFORM: the opening settles with the first rows, which may come as a state of its own
+            val item = consumeItemsUntilPredicate { it.timelineItems.isNotEmpty() }.last().timelineItems.first()
             assertThat(item).isInstanceOf(TimelineItem.Event::class.java)
             val event = item as TimelineItem.Event
             val reactions = event.reactionsState.reactions
@@ -1020,6 +1119,7 @@ class TimelinePresenterTest {
             assertThat(redactedVoiceMessageManager.invocations.size).isEqualTo(0)
             skipItems(2)
             assertThat(redactedVoiceMessageManager.invocations.size).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents() // AGENT-PLATFORM: the opening settles in a state of its own
         }
     }
 
@@ -1061,18 +1161,14 @@ class TimelinePresenterTest {
                 assertThat(state.focusedEventId).isEqualTo(AN_EVENT_ID)
                 assertThat(state.focusRequestState).isEqualTo(FocusRequestState.Loading(AN_EVENT_ID))
             }
-            skipItems(2)
-            awaitItem().also { state ->
-                assertThat(state.focusRequestState).isEqualTo(FocusRequestState.Success(AN_EVENT_ID))
-                assertThat(state.timelineItems).isNotEmpty()
-            }
+            // AGENT-PLATFORM: the items come with whether they are the live timeline's, which may land in states of their own
+            consumeItemsUntilPredicate { it.focusRequestState == FocusRequestState.Success(AN_EVENT_ID) && it.timelineItems.isNotEmpty() }.last()
             initialState.eventSink.invoke(TimelineEvent.JumpToLive)
-            skipItems(2)
-            awaitItem().also { state ->
+            consumeItemsUntilPredicate { it.timelineItems.isEmpty() }.last().also { state ->
                 // Event stays focused
                 assertThat(state.focusedEventId).isEqualTo(AN_EVENT_ID)
-                assertThat(state.timelineItems).isEmpty()
             }
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -1095,6 +1191,7 @@ class TimelinePresenterTest {
 
             // Give some time for any potential pagination to be called, but it should not be called because the focused event is not rendered yet.
             // Also, given enough time, a new state should be emitted with isLive = false, because we switched to a focused event timeline.
+            advanceTimeBy(REBUILD_WINDOW_IN_TESTS) // AGENT-PLATFORM: past the window that holds a burst of rebuilds back (W3 § 2.2)
             runCurrent()
 
             assert(paginateLambda).isNeverCalled()
@@ -1190,6 +1287,8 @@ class TimelinePresenterTest {
             initialState.eventSink.invoke(TimelineEvent.LoadMore(Timeline.PaginationDirection.FORWARDS))
             advanceUntilIdle()
             assert(paginateLambda).isNeverCalled()
+            // AGENT-PLATFORM: the focused timeline's rows come in a rebuild held back by the 50 ms window (W3 § 2.2): its state, then nothing
+            expectMostRecentItem()
             ensureAllEventsConsumed()
         }
     }
@@ -1790,54 +1889,6 @@ class TimelinePresenterTest {
     }
 
     @Test
-    fun `present - MarkAllAsRead invokes markAsFullyRead with latest event id`() = runTest {
-        val markAsFullyReadRecorder = lambdaRecorder<RoomId, EventId, Unit> { _, _ -> }
-        val presenter = createTimelinePresenter(
-            timeline = FakeTimeline(getLatestEventIdResult = { Result.success(AN_EVENT_ID) }),
-            markAsFullyRead = FakeMarkAsFullyRead(markAsFullyReadRecorder),
-        )
-        presenter.test {
-            val initialState = awaitFirstItem()
-            initialState.eventSink(TimelineEvent.MarkAllAsRead)
-            advanceUntilIdle()
-            markAsFullyReadRecorder.assertions().isCalledOnce().with(value(A_ROOM_ID), value(AN_EVENT_ID))
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - MarkAllAsRead does not invoke markAsFullyRead when latest event id lookup fails`() = runTest {
-        val markAsFullyReadRecorder = lambdaRecorder<RoomId, EventId, Unit> { _, _ -> }
-        val presenter = createTimelinePresenter(
-            timeline = FakeTimeline(getLatestEventIdResult = { Result.failure(RuntimeException("boom")) }),
-            markAsFullyRead = FakeMarkAsFullyRead(markAsFullyReadRecorder),
-        )
-        presenter.test {
-            val initialState = awaitFirstItem()
-            initialState.eventSink(TimelineEvent.MarkAllAsRead)
-            advanceUntilIdle()
-            markAsFullyReadRecorder.assertions().isNeverCalled()
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - MarkAllAsRead does not invoke markAsFullyRead when there is no latest event`() = runTest {
-        val markAsFullyReadRecorder = lambdaRecorder<RoomId, EventId, Unit> { _, _ -> }
-        val presenter = createTimelinePresenter(
-            timeline = FakeTimeline(getLatestEventIdResult = { Result.success(null) }),
-            markAsFullyRead = FakeMarkAsFullyRead(markAsFullyReadRecorder),
-        )
-        presenter.test {
-            val initialState = awaitFirstItem()
-            initialState.eventSink(TimelineEvent.MarkAllAsRead)
-            advanceUntilIdle()
-            markAsFullyReadRecorder.assertions().isNeverCalled()
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
     fun `present - entering selection mode selects the target event`() = runTest {
         val timelineItems = MutableStateFlow(
             listOf(MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(eventId = AN_EVENT_ID, content = aMessageContent())))
@@ -1944,6 +1995,55 @@ class TimelinePresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: docs/DESIGNS/skipped-translation-marker.md § 5, amendment 3
+    @Test
+    fun `present - a marker loads the members once, and a joined agent's draws the line under its message`() = runTest {
+        val agent = UserId("@assistant-translate:server.org")
+        val markerJson = """{"type":"com.spiral.tool.skipped","sender":"${agent.value}","content":{
+            |"m.relates_to":{"rel_type":"m.reference","event_id":"${AN_EVENT_ID.value}"},
+            |"com.spiral.tool.skipped":{"kinds":["translate"]}}}""".trimMargin()
+        val timeline = FakeTimeline(
+            timelineItems = flowOf(
+                listOf(
+                    MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(eventId = AN_EVENT_ID, sender = A_USER_ID_2, content = aMessageContent())),
+                    MatrixTimelineItem.Event(
+                        UniqueId("2"),
+                        anEventTimelineItem(
+                            eventId = AN_EVENT_ID_2,
+                            sender = agent,
+                            content = UnknownContent,
+                            debugInfoProvider = { TimelineItemDebugInfo(model = "", originalJson = markerJson, latestEditedJson = null) },
+                        ),
+                    ),
+                )
+            ),
+        )
+        val baseRoom = FakeBaseRoom(roomPermissions = roomPermissions())
+        val room = FakeJoinedRoom(liveTimeline = timeline, baseRoom = baseRoom, roomCoroutineScope = backgroundScope)
+        var memberLoads = 0
+        baseRoom.givenUpdateMembersResult {
+            memberLoads++
+            baseRoom.givenRoomMembersState(RoomMembersState.Ready(persistentListOf(aRoomMember(A_USER_ID_2), aRoomMember(agent))))
+        }
+        val presenter = createTimelinePresenter(timeline = timeline, room = room)
+        presenter.test {
+            val state = consumeItemsUntilPredicate { state ->
+                state.timelineItems.filterIsInstance<TimelineItem.Event>().any { it.notTranslated }
+            }.last()
+            val rows = state.timelineItems.filterIsInstance<TimelineItem.Event>()
+            assertThat(rows.map { it.eventId }).containsExactly(AN_EVENT_ID)
+            assertThat(rows.single().notTranslated).isTrue()
+            assertThat(memberLoads).isEqualTo(1)
+            // The agent leaves: its marker no longer counts
+            baseRoom.givenRoomMembersState(
+                RoomMembersState.Ready(persistentListOf(aRoomMember(A_USER_ID_2), aRoomMember(agent, membership = RoomMembershipState.LEAVE)))
+            )
+            val after = consumeItemsUntilPredicate { state -> state.timelineItems.filterIsInstance<TimelineItem.Event>().none { it.notTranslated } }.last()
+            assertThat(after.timelineItems.filterIsInstance<TimelineItem.Event>().map { it.eventId }).containsExactly(AN_EVENT_ID)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private suspend fun <T> ReceiveTurbine<T>.awaitFirstItem(): T {
         return awaitItem()
     }
@@ -1999,6 +2099,30 @@ class TimelinePresenterTest {
         canPinUnpin = canPinUnpin,
     )
 
+    // AGENT-PLATFORM: W3 § 15.3, ten at most
+    @Test
+    fun `present - an eleventh selected event is refused with a message`() = runTest {
+        val ids = (1..11).map { EventId("\$event$it") }
+        val timelineItems = MutableStateFlow(
+            ids.mapIndexed { index, id -> MatrixTimelineItem.Event(UniqueId("$index"), anEventTimelineItem(eventId = id, content = aMessageContent())) }
+        )
+        val snackbarDispatcher = SnackbarDispatcher()
+        val presenter = createTimelinePresenter(
+            timeline = FakeTimeline(timelineItems = timelineItems),
+            snackbarDispatcher = snackbarDispatcher,
+        )
+        presenter.test {
+            val initialState = consumeItemsUntilPredicate { it.hasAnyEvent }.last()
+            initialState.eventSink(TimelineEvent.EnterSelectionMode(SelectionAction.Forward, ids.first()))
+            ids.drop(1).forEach { initialState.eventSink(TimelineEvent.ToggleSelection(it)) }
+            // AGENT-PLATFORM: the eleventh stays out
+            val state = consumeItemsUntilPredicate { it.selectedCount == MAX_SELECTION_COUNT }.last()
+            assertThat((state.selectionState as SelectionState.Active).selectedEventIds).doesNotContain(ids.last())
+            assertThat(snackbarDispatcher.snackbarMessage.first()?.messageResId).isEqualTo(R.string.screen_room_maximum_messages_selected)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun TestScope.createTimelinePresenter(
         timeline: Timeline = FakeTimeline(),
         room: FakeJoinedRoom = FakeJoinedRoom(
@@ -2016,17 +2140,19 @@ class TimelinePresenterTest {
         timelineItemIndexer: TimelineItemIndexer = TimelineItemIndexer(),
         featureFlagService: FakeFeatureFlagService = FakeFeatureFlagService(),
         liveLocationShareManager: FakeActiveLiveLocationShareManager = FakeActiveLiveLocationShareManager(),
-        markAsFullyRead: MarkAsFullyRead = FakeMarkAsFullyRead { _, _ -> },
         timelineProtectionPresenter: Presenter<TimelineProtectionState> = { aTimelineProtectionState() },
         resolveVerifiedUserSendFailurePresenter: Presenter<ResolveVerifiedUserSendFailureState> = { aResolveVerifiedUserSendFailureState() },
         clipboardHelper: ClipboardHelper = FakeClipboardHelper(),
         toastHelper: ToastHelper = FakeToastHelper(),
+        appForegroundStateService: FakeAppForegroundStateService = FakeAppForegroundStateService(), // AGENT-PLATFORM
+        snackbarDispatcher: SnackbarDispatcher = SnackbarDispatcher(), // AGENT-PLATFORM
     ): TimelinePresenter {
         return TimelinePresenter(
             timelineItemsFactoryCreator = aTimelineItemsFactoryCreator(),
             room = room,
             dispatchers = testCoroutineDispatchers(),
-            sessionCoroutineScope = this,
+            // AGENT-PLATFORM: "New" listens for as long as the chat lives
+            sessionCoroutineScope = backgroundScope,
             navigator = messagesNavigator,
             redactedVoiceMessageManager = redactedVoiceMessageManager,
             endPollAction = endPollAction,
@@ -2043,13 +2169,21 @@ class TimelinePresenterTest {
             typingNotificationPresenter = { aTypingNotificationState() },
             roomCallStatePresenter = { aStandByCallState() },
             featureFlagService = featureFlagService,
-            snackbarDispatcher = SnackbarDispatcher(),
+            snackbarDispatcher = snackbarDispatcher, // AGENT-PLATFORM
             analyticsService = FakeAnalyticsService(),
             liveLocationShareManager = liveLocationShareManager,
-            markAsFullyRead = markAsFullyRead,
             timelineProtectionPresenter = timelineProtectionPresenter,
-                clipboardHelper = clipboardHelper,
+            clipboardHelper = clipboardHelper, // AGENT-PLATFORM
             toastHelper = toastHelper,
+            appForegroundStateService = appForegroundStateService, // AGENT-PLATFORM
+            roomLeaveWork = FakeRoomLeaveWork(),
+            systemClock = FakeSystemClock(),
         )
     }
 }
+
+// AGENT-PLATFORM: a thread's timeline, which keeps upstream's receipts
+private val A_THREAD_MODE = Timeline.Mode.Thread(A_THREAD_ID)
+
+// AGENT-PLATFORM: TimelinePresenter's REBUILD_WINDOW
+private val REBUILD_WINDOW_IN_TESTS = 50.milliseconds

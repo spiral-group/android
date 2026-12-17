@@ -20,6 +20,8 @@ class TimelineItemActionComparator : Comparator<TimelineItemAction> {
         TimelineItemAction.ReplyInThread,
         TimelineItemAction.Forward,
         TimelineItemAction.Edit,
+        TimelineItemAction.SpiralChangePost, // AGENT-PLATFORM: where Edit would be (I6 § 2.8)
+        TimelineItemAction.SpiralCode, // AGENT-PLATFORM
         TimelineItemAction.EditPoll,
         TimelineItemAction.AddCaption,
         TimelineItemAction.EditCaption,
@@ -29,6 +31,7 @@ class TimelineItemActionComparator : Comparator<TimelineItemAction> {
         TimelineItemAction.CopyText,
         TimelineItemAction.CopyCaption,
         TimelineItemAction.RemoveCaption,
+        TimelineItemAction.SeenBy, // AGENT-PLATFORM: after Remove caption (W3 § 15.1, A15 § 9.1)
         TimelineItemAction.ViewSource,
         TimelineItemAction.ReportContent,
         TimelineItemAction.Redact,

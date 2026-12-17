@@ -12,14 +12,8 @@ package io.element.android.features.preferences.impl.developer.appsettings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.filterToOne
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEditable
-import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.features.preferences.impl.R
 import io.element.android.features.preferences.impl.developer.tracing.LogLevelItem
@@ -60,20 +54,13 @@ class AppDeveloperSettingsPageTest : RobolectricTest() {
         eventsRecorder.assertSingle(AppDeveloperSettingsEvent.SetDeveloperModeEnabled(true))
     }
 
+    // AGENT-PLATFORM: no Element Call base URL any more (K3-1): the test of its dialog became this one
     @Config(qualifiers = "h1500dp")
     @Test
-    fun `clicking on element call url open the dialogs and submit emits the expected event`() = runAndroidComposeUiTest {
-        val eventsRecorder = EventsRecorder<AppDeveloperSettingsEvent>()
-        setAppDeveloperSettingsView(
-            state = anAppDeveloperSettingsState(
-                eventSink = eventsRecorder
-            ),
-        )
-        clickOn(R.string.screen_advanced_settings_element_call_base_url)
-        val textInputNode = onAllNodes(isEditable().and(isFocusable())).filterToOne(hasAnyAncestor(isDialog()))
-        textInputNode.performTextInput("https://call.element.dev")
-        clickOn(CommonStrings.action_ok)
-        eventsRecorder.assertSingle(AppDeveloperSettingsEvent.SetCustomElementCallBaseUrl("https://call.element.dev"))
+    fun `the developer settings offer no Element Call base URL`() = runAndroidComposeUiTest {
+        setAppDeveloperSettingsView(state = anAppDeveloperSettingsState())
+        onNodeWithText("Element Call").assertDoesNotExist()
+        onNodeWithText(activity!!.getString(R.string.screen_advanced_settings_element_call_base_url)).assertDoesNotExist()
     }
 
     @Config(qualifiers = "h1024dp")

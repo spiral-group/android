@@ -23,10 +23,12 @@ import io.element.android.libraries.matrix.api.room.powerlevels.RoomPermissions
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevelsValues
 import io.element.android.libraries.matrix.api.room.tombstone.PredecessorRoom
 import io.element.android.libraries.matrix.api.roomdirectory.RoomVisibility
+import io.element.android.libraries.matrix.api.spiral.SpiralRoom
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
+import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoom
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.simulateLongTask
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +67,9 @@ class FakeBaseRoom(
     private val reportRoomResult: (String?) -> Result<Unit> = { lambdaError() },
     private val predecessorRoomResult: () -> PredecessorRoom? = { null },
     private val threadRootIdForEventResult: (EventId) -> Result<ThreadId?> = { lambdaError() },
+    // AGENT-PLATFORM: a failed lookup by default, as every chat that opens asks when m.fully_read has no row
+    private val eventTimestampResult: suspend (EventId) -> Result<Long> = { Result.failure(IllegalStateException("No such event")) },
+    override val spiral: SpiralRoom = FakeSpiralRoom(), // AGENT-PLATFORM
 ) : BaseRoom {
     private val _roomInfoFlow: MutableStateFlow<RoomInfo> = MutableStateFlow(initialRoomInfo)
     override val roomInfoFlow: StateFlow<RoomInfo> = _roomInfoFlow
@@ -206,6 +211,8 @@ class FakeBaseRoom(
     override suspend fun threadRootIdForEvent(eventId: EventId): Result<ThreadId?> {
         return threadRootIdForEventResult(eventId)
     }
+
+    override suspend fun eventTimestamp(eventId: EventId): Result<Long> = eventTimestampResult(eventId) // AGENT-PLATFORM
 }
 
 fun defaultRoomPowerLevelValues() = RoomPowerLevelsValues(

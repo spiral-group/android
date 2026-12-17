@@ -12,9 +12,10 @@ package io.element.android.features.call.api
  *
  * Separate from [CurrentCallService] because the two have opposite audiences: everything in the app
  * that wants to know whether we are in a call reads the service, while only a call implementation
- * writes. The WebView path reaches the implementation directly through `ActiveCallManager`, both
- * being in `features/call/impl`; the native path is in another module and would otherwise have to
- * depend on that impl to report a call it is running itself.
+ * writes.
+ *
+ * AGENT-PLATFORM: the only writer is Spiral's call registry (features/spiralcall/impl), which reports
+ * the room of the active call (K1-K3 § 6.3).
  */
 interface CurrentCallTracker {
     fun onCallStarted(call: CurrentCall)

@@ -30,4 +30,8 @@ class DefaultMessagesEntryPoint : MessagesEntryPoint {
 internal fun MessagesEntryPoint.InitialTarget.toNavTarget() = when (this) {
     is MessagesEntryPoint.InitialTarget.Messages -> MessagesFlowNode.NavTarget.Messages(focusedEventId)
     MessagesEntryPoint.InitialTarget.PinnedMessages -> MessagesFlowNode.NavTarget.PinnedMessagesList
+    MessagesEntryPoint.InitialTarget.ThreadsList -> MessagesFlowNode.NavTarget.ThreadsList // AGENT-PLATFORM
+    is MessagesEntryPoint.InitialTarget.Thread -> MessagesFlowNode.NavTarget.Thread(threadRootId = threadId, focusedEventId = null) // AGENT-PLATFORM
+    // AGENT-PLATFORM: the room under the catalogue, which the flow pushes over it once built (I7 § 5 step 4)
+    is MessagesEntryPoint.InitialTarget.Catalogue -> MessagesFlowNode.NavTarget.Messages(focusedEventId = null)
 }

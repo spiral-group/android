@@ -22,6 +22,7 @@ import io.element.android.libraries.designsystem.utils.CommonDrawables
 import io.element.android.libraries.mediaviewer.api.local.LocalMedia
 import io.element.android.libraries.mediaviewer.impl.local.LocalMediaViewState
 import io.element.android.libraries.mediaviewer.impl.local.rememberLocalMediaViewState
+import io.element.android.libraries.mediaviewer.impl.viewer.spiral.LocalDoubleClickToZoom // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
@@ -54,7 +55,8 @@ fun MediaImageView(
             model = localMedia?.uri,
             contentDescription = imageDescription,
             contentScale = ContentScale.Fit,
-            onClick = { onClick() }
+            onClick = { onClick() },
+            onDoubleClick = LocalDoubleClickToZoom.current, // AGENT-PLATFORM: 2.5× in Spiral's viewer (W10 § 6.1)
         )
     }
 }

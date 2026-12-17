@@ -34,11 +34,15 @@ data class EventTimelineItem(
     val content: EventContent,
     val origin: TimelineItemEventOrigin?,
     val timelineItemDebugInfoProvider: TimelineItemDebugInfoProvider,
-    val messageShieldProvider: MessageShieldProvider,
+    /**
+     * AGENT-PLATFORM: the warning to show (the SDK's shield, not strict), read when the SDK sent the event in place of a provider that
+     * read it on demand, so that a change of it alone makes the event differ while the providers stay the same instances (A15 § 10.2).
+     */
+    val messageShield: MessageShield?,
     val sendHandleProvider: SendHandleProvider,
     /**
      * If the keys to this message were forwarded by another user via history sharing (MSC4268), the ID of that user.
-     * If this is set, then [messageShieldProvider] will also return [MessageShield.AuthenticityNotGuaranteed].
+     * If this is set, then [messageShield] will also be [MessageShield.AuthenticityNotGuaranteed].
      */
     val forwarder: UserId?,
     /** If [forwarder] is set, the profile of the forwarding user, if it was cached at the time this `EventTimelineItem` was created. */
@@ -69,18 +73,6 @@ data class EventTimelineItem(
 fun interface TimelineItemDebugInfoProvider {
     /** Returns the debug information of the item, including its original and latest edit JSON. */
     operator fun invoke(): TimelineItemDebugInfo
-}
-
-/**
- * Provides the encryption warning to show next to a timeline item on demand, so the check is only run for items that are displayed.
- */
-fun interface MessageShieldProvider {
-    /**
-     * Returns the warning to display for this event, or `null` when there is nothing to warn about.
-     *
-     * @param strict whether to also report the weaker problems that are hidden by default.
-     */
-    operator fun invoke(strict: Boolean): MessageShield?
 }
 
 /**

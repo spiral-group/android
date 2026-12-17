@@ -15,6 +15,7 @@ import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.pushproviders.api.Distributor
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
 
 data class NotificationSettingsState(
     val matrixSettings: MatrixSettings,
@@ -22,6 +23,10 @@ data class NotificationSettingsState(
     val changeNotificationSettingAction: AsyncAction<Unit>,
     val currentPushDistributor: AsyncData<Distributor>,
     val availablePushDistributors: ImmutableList<Distributor>,
+    // AGENT-PLATFORM: the current provider is UnifiedPush, which brings no approvals, verifications or feed (AD12, A13 § 10)
+    val isUnifiedPush: Boolean,
+    // AGENT-PLATFORM: the choices that are UnifiedPush: when there is any, the choice dialog says the same words once
+    val unifiedPushDistributors: ImmutableSet<Distributor>,
     val showChangePushProviderDialog: Boolean,
     val fullScreenIntentPermissionsState: FullScreenIntentPermissionsState,
     val messageSound: SoundChannelUiState,
@@ -82,5 +87,6 @@ data class NotificationSettingsState(
      * Whether the advanced settings should be shown.
      * This is true if the current push distributor is in a failure state or if there are multiple push distributors available.
      */
-    val showAdvancedSettings: Boolean = currentPushDistributor.isFailure() || availablePushDistributors.size > 1
+    val showAdvancedSettings: Boolean = currentPushDistributor.isFailure() || availablePushDistributors.size > 1 ||
+        isUnifiedPush // AGENT-PLATFORM: also the one choice of a phone without Play services, to say what it doesn't bring
 }

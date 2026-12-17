@@ -29,17 +29,20 @@ dependencies {
     api(projects.features.invite.api)
     implementation(libs.androidx.datastore.preferences)
     implementation(projects.libraries.androidutils)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
     implementation(projects.libraries.core)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.sessionStorage.api)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
     implementation(projects.services.analytics.api)
     implementation(projects.libraries.push.api)
 
     testCommonDependencies(libs, true)
     testImplementation(projects.features.invite.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.push.test)
     testImplementation(projects.services.analytics.test)

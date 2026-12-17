@@ -8,6 +8,7 @@
 
 package io.element.android.appnav
 
+import android.app.Activity
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.lifecycle.Lifecycle
 import com.bumble.appyx.core.modality.BuildContext
@@ -23,6 +24,7 @@ import io.element.android.appnav.di.TimelineBindings
 import io.element.android.appnav.room.RoomNavigationTarget
 import io.element.android.appnav.room.joined.FakeJoinedRoomLoadedFlowNodeCallback
 import io.element.android.appnav.room.joined.JoinedRoomLoadedFlowNode
+import io.element.android.appnav.spiral.catalogueRoomTarget // AGENT-PLATFORM
 import io.element.android.features.forward.api.ForwardEntryPoint
 import io.element.android.features.forward.test.FakeForwardEntryPoint
 import io.element.android.features.messages.api.MessagesEntryPoint
@@ -30,10 +32,12 @@ import io.element.android.features.roomdetails.api.RoomDetailsEntryPoint
 import io.element.android.features.space.api.SpaceEntryPoint
 import io.element.android.libraries.architecture.childNode
 import io.element.android.libraries.matrix.api.room.JoinedRoom
+import io.element.android.libraries.matrix.api.room.RoomLeaveWork
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
+import io.element.android.libraries.matrix.test.room.FakeRoomLeaveWork
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.services.analytics.api.watchers.AnalyticsSendMessageWatcher
 import io.element.android.services.analytics.test.FakeAnalyticsService
@@ -46,6 +50,9 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
+
+/** AGENT-PLATFORM: the id of the chat flow that holds the loaded room (JoinedRoomFlowNode). */
+private const val A_HOLDER_ID = "a chat flow"
 
 class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
     @get:Rule
@@ -118,6 +125,7 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         forwardEntryPoint: ForwardEntryPoint = FakeForwardEntryPoint(),
         activeRoomsHolder: ActiveRoomsHolder = FakeActiveRoomsHolder(),
         matrixClient: FakeMatrixClient = FakeMatrixClient(),
+        roomLeaveWork: RoomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM
     ) = JoinedRoomLoadedFlowNode(
         buildContext = BuildContext.root(savedStateMap = null),
         plugins = plugins,
@@ -131,6 +139,7 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         matrixClient = matrixClient,
         activeRoomsHolder = activeRoomsHolder,
         analyticsService = FakeAnalyticsService(),
+        roomLeaveWork = roomLeaveWork, // AGENT-PLATFORM
     )
 
     @Test
@@ -138,7 +147,7 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         // GIVEN
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(updateMembersResult = {}, initialRoomInfo = aRoomInfo(isSpace = false)))
         val fakeMessagesEntryPoint = FakeMessagesEntryPoint()
-        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root())
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root(), A_HOLDER_ID) // AGENT-PLATFORM: the flow holding the room
         val roomFlowNode = createJoinedRoomLoadedFlowNode(
             plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
             messagesEntryPoint = fakeMessagesEntryPoint,
@@ -153,12 +162,29 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         assertThat(messagesNode.id).isEqualTo(fakeMessagesEntryPoint.nodeId)
     }
 
+    // AGENT-PLATFORM: I7 row 23, a catalogue link's room (§ 5 step 4): the link's target reaches the room's flow as its catalogue to open
+    @Test
+    fun `a room opened for a catalogue link asks the room's flow for the catalogue on that template`() = runTest {
+        val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(updateMembersResult = {}, initialRoomInfo = aRoomInfo(isSpace = false)))
+        val fakeMessagesEntryPoint = FakeMessagesEntryPoint()
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, catalogueRoomTarget("dots"), A_HOLDER_ID)
+        val roomFlowNode = createJoinedRoomLoadedFlowNode(
+            plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
+            messagesEntryPoint = fakeMessagesEntryPoint,
+        )
+
+        roomFlowNode.parentNodeTestHelper()
+
+        assertThat(roomFlowNode.backstack.activeElement).isEqualTo(JoinedRoomLoadedFlowNode.NavTarget.Messages(catalogueTemplateId = "dots"))
+        assertThat(fakeMessagesEntryPoint.parameters).isEqualTo(MessagesEntryPoint.Params(MessagesEntryPoint.InitialTarget.Catalogue(templateId = "dots")))
+    }
+
     @Test
     fun `given a room flow node when initialized then it loads space entry point if room is space`() = runTest {
         // GIVEN
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(updateMembersResult = {}, initialRoomInfo = aRoomInfo(isSpace = true)))
         val spaceEntryPoint = FakeSpaceEntryPoint()
-        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root())
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root(), A_HOLDER_ID) // AGENT-PLATFORM: the flow holding the room
         val roomFlowNode = createJoinedRoomLoadedFlowNode(
             plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
             spaceEntryPoint = spaceEntryPoint,
@@ -179,7 +205,7 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(updateMembersResult = {}))
         val fakeMessagesEntryPoint = FakeMessagesEntryPoint()
         val fakeRoomDetailsEntryPoint = FakeRoomDetailsEntryPoint()
-        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root())
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root(), A_HOLDER_ID) // AGENT-PLATFORM: the flow holding the room
         val roomFlowNode = createJoinedRoomLoadedFlowNode(
             plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
             messagesEntryPoint = fakeMessagesEntryPoint,
@@ -200,7 +226,7 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(updateMembersResult = {}))
         val fakeMessagesEntryPoint = FakeMessagesEntryPoint()
         val fakeRoomDetailsEntryPoint = FakeRoomDetailsEntryPoint()
-        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root())
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root(), A_HOLDER_ID) // AGENT-PLATFORM: the flow holding the room
         val activeRoomsHolder = FakeActiveRoomsHolder()
         val roomFlowNode = createJoinedRoomLoadedFlowNode(
             plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
@@ -223,9 +249,9 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(updateMembersResult = {}))
         val fakeMessagesEntryPoint = FakeMessagesEntryPoint()
         val fakeRoomDetailsEntryPoint = FakeRoomDetailsEntryPoint()
-        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root())
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root(), A_HOLDER_ID) // AGENT-PLATFORM: the flow holding the room
         val activeRoomsHolder = FakeActiveRoomsHolder().apply {
-            addRoom(room)
+            addRoom(A_HOLDER_ID, room) // AGENT-PLATFORM: the same
         }
         val roomFlowNode = createJoinedRoomLoadedFlowNode(
             plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
@@ -241,5 +267,50 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         // THEN
         roomFlowNodeTestHelper.assertChildHasLifecycle(JoinedRoomLoadedFlowNode.NavTarget.Messages(null), Lifecycle.State.DESTROYED)
         assertThat(activeRoomsHolder.getActiveRoom(A_SESSION_ID)).isNull()
+    }
+
+    // AGENT-PLATFORM: the chat's receipts go through the room, so the room waits for them (W3 § 3.3). Appyx runs this node's own
+    // observers before its children are destroyed, so the chat registers its work when it starts (TimelineSeenController).
+    @Test
+    fun `the room is destroyed through its leave work`() = runTest {
+        val baseRoom = FakeBaseRoom(updateMembersResult = {})
+        val room = FakeJoinedRoom(baseRoom = baseRoom)
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root(), A_HOLDER_ID) // AGENT-PLATFORM: the flow holding the room
+        val leaveWork = FakeRoomLeaveWork()
+        val roomFlowNode = createJoinedRoomLoadedFlowNode(
+            plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
+            roomLeaveWork = leaveWork,
+        )
+        roomFlowNode.parentNodeTestHelper()
+        roomFlowNode.updateLifecycleState(Lifecycle.State.DESTROYED)
+        assertThat(leaveWork.destroyed).containsExactly(room.roomId)
+        assertThat(baseRoom.isDestroyed()).isFalse()
+    }
+
+    // AGENT-PLATFORM: an activity recreation (font scale, locale, keyboard) keeps the room, its timeline and receipts (W3 § 3.1)
+    @Test
+    fun `a recreation keeps the room`() = runTest {
+        val baseRoom = FakeBaseRoom(updateMembersResult = {})
+        val room = FakeJoinedRoom(baseRoom = baseRoom)
+        val inputs = JoinedRoomLoadedFlowNode.Inputs(room, RoomNavigationTarget.Root(), A_HOLDER_ID) // AGENT-PLATFORM: the flow holding the room
+        val leaveWork = FakeRoomLeaveWork()
+        val roomFlowNode = createJoinedRoomLoadedFlowNode(
+            plugins = listOf(inputs, FakeJoinedRoomLoadedFlowNodeCallback()),
+            roomLeaveWork = leaveWork,
+        )
+        roomFlowNode.parentNodeTestHelper()
+        roomFlowNode.currentActivity = object : Activity() {
+            override fun isChangingConfigurations() = true
+        }
+        roomFlowNode.updateLifecycleState(Lifecycle.State.DESTROYED)
+        assertThat(leaveWork.destroyed).isEmpty()
+        assertThat(baseRoom.isDestroyed()).isFalse()
+    }
+
+    private fun FakeBaseRoom.isDestroyed() = try {
+        assertDestroyed()
+        true
+    } catch (_: IllegalStateException) {
+        false
     }
 }

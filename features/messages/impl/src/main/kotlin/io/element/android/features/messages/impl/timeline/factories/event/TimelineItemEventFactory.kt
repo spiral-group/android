@@ -11,33 +11,36 @@ package io.element.android.features.messages.impl.timeline.factories.event
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.element.android.features.messages.impl.spiral.rows.ContentMemo
+import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
-import io.element.android.features.messages.impl.timeline.groups.canBeDisplayedInBubbleBlock
 import io.element.android.features.messages.impl.timeline.model.AggregatedReaction
 import io.element.android.features.messages.impl.timeline.model.AggregatedReactionSender
 import io.element.android.features.messages.impl.timeline.model.ReadReceiptData
+import io.element.android.features.messages.impl.timeline.model.SpiralFailedReaction
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.TimelineItemGroupPosition
 import io.element.android.features.messages.impl.timeline.model.TimelineItemReactions
 import io.element.android.features.messages.impl.timeline.model.TimelineItemReadReceipts
 import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContent
 import io.element.android.features.messages.impl.utils.messagesummary.MessageSummaryFormatter
-import io.element.android.libraries.core.bool.orTrue
 import io.element.android.libraries.dateformatter.api.DateFormatter
 import io.element.android.libraries.dateformatter.api.DateFormatterMode
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
+import io.element.android.libraries.matrix.api.timeline.item.event.EventTimelineItem
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.getAvatarUrl
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
 import io.element.android.libraries.matrix.ui.messages.reply.map
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-
-private const val GROUPING_TIMEOUT_MS = 5 * 60 * 1000L
 
 @AssistedInject
 class TimelineItemEventFactory(
@@ -55,12 +58,12 @@ class TimelineItemEventFactory(
 
     suspend fun create(
         currentTimelineItem: MatrixTimelineItem.Event,
-        index: Int,
-        timelineItems: List<MatrixTimelineItem>,
+        // AGENT-PLATFORM: no index nor neighbours: the group is the rows pass's, which says where it last put the row (W3 § 5)
+        groupPosition: TimelineItemGroupPosition = TimelineItemGroupPosition.None,
+        // AGENT-PLATFORM: a Spiral row already made from the event's JSON, so that it isn't read twice
+        spiralContent: TimelineItemEventContent? = null,
     ): TimelineItem.Event {
         val currentSender = currentTimelineItem.event.sender
-        val groupPosition =
-            computeGroupPosition(currentTimelineItem, timelineItems, index)
         val senderProfile = currentTimelineItem.event.senderProfile
         val sentTime = dateFormatter.format(
             timestamp = currentTimelineItem.event.timestamp,
@@ -107,7 +110,10 @@ class TimelineItemEventFactory(
             senderId = currentSender,
             senderProfile = senderProfile,
             senderAvatar = senderAvatarData,
-            content = contentFactory.create(currentTimelineItem.event),
+            // AGENT-PLATFORM: the content made from an equal event is reused
+            content = contentMemo.get(currentTimelineItem.uniqueId, currentTimelineItem.event) {
+                spiralContent ?: contentFactory.create(currentTimelineItem.event)
+            },
             isMine = currentTimelineItem.event.isOwn,
             isEditable = currentTimelineItem.event.isEditable,
             canBeRepliedTo = currentTimelineItem.event.canBeRepliedTo,
@@ -120,15 +126,33 @@ class TimelineItemEventFactory(
             localSendState = currentTimelineItem.event.localSendState,
             editSendState = currentTimelineItem.event.editSendState,
             redactionSendState = currentTimelineItem.event.redactionSendState,
-            inReplyTo = currentTimelineItem.event.inReplyTo()?.map(permalinkParser = permalinkParser),
+            inReplyTo = currentTimelineItem.event.inReplyTo()?.map(permalinkParser = permalinkParser, ownUserId = matrixClient.sessionId), // AGENT-PLATFORM
             threadInfo = mappedThreadInfo,
             origin = currentTimelineItem.event.origin,
             timelineItemDebugInfoProvider = currentTimelineItem.event.timelineItemDebugInfoProvider,
-            messageShieldProvider = currentTimelineItem.event.messageShieldProvider,
+            messageShield = currentTimelineItem.event.shieldData(), // AGENT-PLATFORM: read when the SDK sent the event
             sendHandleProvider = currentTimelineItem.event.sendHandleProvider,
             forwarder = currentTimelineItem.event.forwarder,
             forwarderProfile = currentTimelineItem.event.forwarderProfile,
+            failedReaction = currentTimelineItem.failedOwnReaction(), // AGENT-PLATFORM
         )
+    }
+
+    // AGENT-PLATFORM: the warning the row shows, as the SDK read it when it sent the event (A15 § 10.2)
+    private fun EventTimelineItem.shieldData(): MessageShieldData? = messageShield?.let { MessageShieldData(it, forwarder, forwarderProfile) }
+
+    // AGENT-PLATFORM: the memo lives as long as this factory, and keeps only the events still in the timeline
+    private val contentMemo = ContentMemo()
+
+    fun retainContents(ids: Collection<UniqueId>) = contentMemo.retainOnly(ids)
+
+    /** AGENT-PLATFORM: my own reaction the server refused, which holds up the send queue until it is retried or dropped (W3 § 6.2.1). */
+    private fun MatrixTimelineItem.Event.failedOwnReaction(): SpiralFailedReaction? {
+        for (reaction in event.reactions) {
+            val state = reaction.senders.firstOrNull { it.senderId == matrixClient.sessionId }?.sendState as? LocalEventSendState.Failed
+            if (state != null) return SpiralFailedReaction(reaction.key, state)
+        }
+        return null
     }
 
     private fun MatrixTimelineItem.Event.computeReactionsState(): TimelineItemReactions {
@@ -187,62 +211,5 @@ class TimelineItemEventFactory(
                 }
                 .toImmutableList()
         )
-    }
-
-    private fun computeGroupPosition(
-        currentTimelineItem: MatrixTimelineItem.Event,
-        timelineItems: List<MatrixTimelineItem>,
-        index: Int
-    ): TimelineItemGroupPosition {
-        val prevTimelineItem =
-            timelineItems.getOrNull(index - 1) as? MatrixTimelineItem.Event
-        val nextTimelineItem =
-            timelineItems.getOrNull(index + 1) as? MatrixTimelineItem.Event
-        val currentSender = currentTimelineItem.event.sender
-        val previousSender = prevTimelineItem?.event?.sender
-        val nextSender = nextTimelineItem?.event?.sender
-
-        val previousIsGroupable = prevTimelineItem?.let {
-            it.canBeDisplayedInBubbleBlock() &&
-                currentTimelineItem.event.timestamp - it.event.timestamp <= GROUPING_TIMEOUT_MS
-        }.orTrue()
-        val nextIsGroupable = nextTimelineItem?.let {
-            it.canBeDisplayedInBubbleBlock() &&
-                it.event.timestamp - currentTimelineItem.event.timestamp <= GROUPING_TIMEOUT_MS
-        }.orTrue()
-
-        return when {
-            previousSender != currentSender && nextSender == currentSender -> {
-                if (nextIsGroupable) {
-                    TimelineItemGroupPosition.First
-                } else {
-                    TimelineItemGroupPosition.None
-                }
-            }
-            previousSender == currentSender && nextSender == currentSender -> {
-                if (previousIsGroupable) {
-                    if (nextIsGroupable) {
-                        TimelineItemGroupPosition.Middle
-                    } else {
-                        TimelineItemGroupPosition.Last
-                    }
-                } else {
-                    if (nextIsGroupable) {
-                        TimelineItemGroupPosition.First
-                    } else {
-                        TimelineItemGroupPosition.None
-                    }
-                }
-            }
-            // In the following case, we have nextSender != currentSender == true
-            previousSender == currentSender -> {
-                if (previousIsGroupable) {
-                    TimelineItemGroupPosition.Last
-                } else {
-                    TimelineItemGroupPosition.None
-                }
-            }
-            else -> TimelineItemGroupPosition.None
-        }
     }
 }

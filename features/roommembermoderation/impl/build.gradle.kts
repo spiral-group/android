@@ -33,9 +33,12 @@ dependencies {
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.uiStrings)
     implementation(projects.services.analytics.compose)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
     testImplementation(projects.services.analytics.test)
     testImplementation(projects.libraries.testtags)
 }

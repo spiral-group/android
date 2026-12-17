@@ -41,7 +41,8 @@ data class NotificationData(
 ) {
     fun getDisambiguatedDisplayName(userId: UserId): String = when {
         senderDisplayName.isNullOrBlank() -> userId.value
-        senderIsNameAmbiguous -> "$senderDisplayName ($userId)"
+        // AGENT-PLATFORM: the ID is isolated left to right (LRI…PDI), so every notification built from it reads «@alice:server.org» in RTL
+        senderIsNameAmbiguous -> "$senderDisplayName (\u2066$userId\u2069)"
         else -> senderDisplayName
     }
 }
@@ -91,6 +92,15 @@ sealed interface NotificationContent {
         ) : MessageLike
 
         data object Beacon : MessageLike
+
+        // AGENT-PLATFORM: «your move» and its kin: a post's action (A13 § 9.3). The resolver asks the SDK's fold whether its [rawEvent]
+        // pushes, where the app's strings are known, for the line in their language (W9 § 4.9)
+        data class SpiralAction(
+            val senderId: UserId,
+            val rawEvent: String,
+        ) : MessageLike {
+            override fun toString(): String = "SpiralAction($senderId)"
+        }
     }
 
     sealed interface StateEvent : NotificationContent {
@@ -124,6 +134,9 @@ sealed interface NotificationContent {
     data class Invite(
         val senderId: UserId,
     ) : NotificationContent
+
+    // AGENT-PLATFORM: one of Spiral's own events that shows nothing, or a custom type upstream can't read (A13 § 9.3)
+    data object Dropped : NotificationContent
 }
 
 enum class RtcNotificationType {

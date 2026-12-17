@@ -19,14 +19,15 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.MobileScreen
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.userprofile.api.spiral.SpiralProfilePresenterFactory
 import io.element.android.features.userprofile.shared.UserProfileNodeHelper
-import io.element.android.features.userprofile.shared.UserProfileView
+import io.element.android.features.userprofile.shared.spiral.SpiralUserProfileView
 import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.architecture.inputs
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
-import io.element.android.libraries.matrix.api.permalink.PermalinkBuilder
+import io.element.android.libraries.spirallinks.SpiralLinks // AGENT-PLATFORM
 import io.element.android.services.analytics.api.AnalyticsService
 
 @ContributesNode(SessionScope::class)
@@ -35,8 +36,9 @@ class UserProfileNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val analyticsService: AnalyticsService,
-    private val permalinkBuilder: PermalinkBuilder,
+    private val spiralLinks: SpiralLinks, // AGENT-PLATFORM: the person's link to share, not matrix.to
     presenterFactory: UserProfilePresenter.Factory,
+    spiralProfilePresenterFactory: SpiralProfilePresenterFactory, // AGENT-PLATFORM
 ) : Node(buildContext, plugins = plugins) {
     data class UserProfileInputs(
         val userId: UserId
@@ -45,6 +47,7 @@ class UserProfileNode(
     private val inputs = inputs<UserProfileInputs>()
     private val callback = inputs<UserProfileNodeHelper.Callback>()
     private val presenter = presenterFactory.create(userId = inputs.userId)
+    private val spiralPresenter = spiralProfilePresenterFactory.create(inputs.userId, presenter) // AGENT-PLATFORM: A16-3, Spiral's profile page
     private val userProfileNodeHelper = UserProfileNodeHelper(inputs.userId)
 
     init {
@@ -59,21 +62,21 @@ class UserProfileNode(
     override fun View(modifier: Modifier) {
         val context = LocalContext.current
 
-        fun onShareUser() {
-            userProfileNodeHelper.onShareUser(context, permalinkBuilder)
-        }
+        // AGENT-PLATFORM: no Share for somebody without a Spiral link (W2, § 8)
+        val shareLink = userProfileNodeHelper.shareLink(spiralLinks)
+        val onShareUser = shareLink?.let { link -> { userProfileNodeHelper.onShareUser(context, link) } }
 
         fun onStartDM(roomId: RoomId) {
             callback.navigateToRoom(roomId)
         }
 
-        val state = presenter.present()
+        val state = spiralPresenter.present() // AGENT-PLATFORM
 
-        UserProfileView(
+        SpiralUserProfileView( // AGENT-PLATFORM
             state = state,
             modifier = modifier,
             goBack = this::navigateUp,
-            onShareUser = ::onShareUser,
+            onShareUser = onShareUser, // AGENT-PLATFORM
             onOpenDm = ::onStartDM,
             onStartCall = callback::startCall,
             openAvatarPreview = callback::navigateToAvatarPreview,

@@ -16,6 +16,7 @@ import io.element.android.features.invite.api.SeenInvitesStore
 import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteState
 import io.element.android.features.joinroom.impl.JoinRoomPresenter
 import io.element.android.features.roomdirectory.api.RoomDescription
+import io.element.android.libraries.agents.api.AssistantInviteWatch // AGENT-PLATFORM
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.di.SessionScope
@@ -38,6 +39,7 @@ object JoinRoomBindingContainer {
         acceptDeclineInvitePresenter: Presenter<AcceptDeclineInviteState>,
         buildMeta: BuildMeta,
         seenInvitesStore: SeenInvitesStore,
+        assistantInviteWatch: AssistantInviteWatch, // AGENT-PLATFORM
     ): JoinRoomPresenter.Factory {
         return object : JoinRoomPresenter.Factory {
             override fun create(
@@ -61,6 +63,7 @@ object JoinRoomBindingContainer {
                     acceptDeclineInvitePresenter = acceptDeclineInvitePresenter,
                     buildMeta = buildMeta,
                     seenInvitesStore = seenInvitesStore,
+                    assistantInviteWatch = assistantInviteWatch, // AGENT-PLATFORM
                 )
             }
         }

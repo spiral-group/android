@@ -18,13 +18,14 @@ import org.matrix.rustcomponents.sdk.RoomListLoadingStateListener
 import org.matrix.rustcomponents.sdk.RoomListLoadingStateResult
 
 class FakeFfiRoomList(
-    private val entriesWithDynamicAdaptersResult: () -> RoomListEntriesWithDynamicAdaptersResult = { lambdaError() },
+    // AGENT-PLATFORM: given the listener, so a test can push the room list's updates
+    private val entriesWithDynamicAdaptersResult: (RoomListEntriesListener) -> RoomListEntriesWithDynamicAdaptersResult = { lambdaError() },
     private val loadingStateResult: () -> RoomListLoadingStateResult = {
         RoomListLoadingStateResult(state = RoomListLoadingState.NotLoaded, stateStream = FakeFfiTaskHandle())
     },
 ) : RoomList(NoHandle) {
     override fun entriesWithDynamicAdapters(pageSize: UInt, listener: RoomListEntriesListener): RoomListEntriesWithDynamicAdaptersResult {
-        return entriesWithDynamicAdaptersResult()
+        return entriesWithDynamicAdaptersResult(listener) // AGENT-PLATFORM
     }
 
     override fun loadingState(listener: RoomListLoadingStateListener): RoomListLoadingStateResult {

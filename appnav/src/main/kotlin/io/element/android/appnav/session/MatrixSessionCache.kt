@@ -20,8 +20,10 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.auth.MatrixAuthenticationService
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.room.RoomLeaveWork // AGENT-PLATFORM
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analyticsproviders.api.AnalyticsUserData
+import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +46,8 @@ class MatrixSessionCache(
     private val syncOrchestratorFactory: SyncOrchestrator.Factory,
     private val analyticsService: AnalyticsService,
     private val appMigrationRunner: AppMigrationRunner,
+    private val activeRoomsHolder: ActiveRoomsHolder, // AGENT-PLATFORM: a session's held rooms end with it, below
+    private val roomLeaveWork: RoomLeaveWork, // AGENT-PLATFORM: and its left rooms still waiting for a share, below
 ) : MatrixClientProvider {
     private val sessionIdsToMatrixSession = ConcurrentHashMap<SessionId, InMemoryMatrixSession>()
     private val _matrixClients = MutableStateFlow<List<MatrixClient>>(emptyList())
@@ -61,11 +65,17 @@ class MatrixSessionCache(
     }
 
     fun removeAll() {
+        sessionIdsToMatrixSession.keys.forEach(activeRoomsHolder::clear) // AGENT-PLATFORM: see remove
+        sessionIdsToMatrixSession.keys.forEach(roomLeaveWork::destroyNow) // AGENT-PLATFORM: see remove
         sessionIdsToMatrixSession.clear()
         updateMatrixClients()
     }
 
     fun remove(sessionId: SessionId) {
+        // AGENT-PLATFORM: a signed-out or cleared session's chats are gone, and so is their client: its rooms are destroyed, so that no
+        // one (a notification's Mark as read or reply, a feed share) is handed a room of a dead client after the next sign-in
+        activeRoomsHolder.clear(sessionId)
+        roomLeaveWork.destroyNow(sessionId) // AGENT-PLATFORM: a chat left during a share is no longer held, but waits there
         sessionIdsToMatrixSession.remove(sessionId)
         updateMatrixClients()
     }

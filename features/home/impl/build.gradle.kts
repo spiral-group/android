@@ -30,6 +30,7 @@ setupDependencyInjection()
 dependencies {
     implementation(projects.appconfig)
     implementation(projects.libraries.core)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.encryptedDb)
@@ -40,6 +41,7 @@ dependencies {
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.testtags)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.uiUtils) // AGENT-PLATFORM
     implementation(projects.libraries.dateformatter.api)
     implementation(projects.libraries.eventformatter.api)
     implementation(projects.libraries.indicator.api)
@@ -48,7 +50,11 @@ dependencies {
     implementation(projects.libraries.preferences.api)
     implementation(projects.libraries.push.api)
     implementation(projects.libraries.sessionStorage.api)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralconnection) // AGENT-PLATFORM: the chats' «Connecting…», one source with the room header
     implementation(projects.features.announcement.api)
+    implementation(projects.features.hometabs.api) // AGENT-PLATFORM
     implementation(projects.features.invite.api)
     implementation(projects.features.leaveroom.api)
     implementation(projects.features.rageshake.api)
@@ -62,6 +68,8 @@ dependencies {
 
     testCommonDependencies(libs, true)
     testImplementation(projects.features.announcement.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
+    testImplementation(projects.features.hometabs.test) // AGENT-PLATFORM
     testImplementation(projects.features.invite.test)
     testImplementation(projects.features.networkmonitor.test)
     testImplementation(projects.libraries.matrix.test)

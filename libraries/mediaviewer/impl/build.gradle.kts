@@ -53,6 +53,7 @@ dependencies {
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.matrixmedia.api)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM: the viewer's words (W10 § 6.1)
     implementation(projects.libraries.uiUtils)
     implementation(projects.libraries.voiceplayer.api)
     implementation(projects.services.toolbox.api)

@@ -51,6 +51,7 @@ private fun TestScope.createRustRoomListService(
     roomListFactory = RoomListFactory(
         innerRoomListService = roomListService,
         analyticsService = FakeAnalyticsService(),
+        language = { "en" }, // AGENT-PLATFORM
     ),
     roomSyncSubscriber = RoomSyncSubscriber(
         roomListService = roomListService,

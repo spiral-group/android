@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag // AGENT-PLATFORM
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -35,6 +36,7 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.MessagesMenuActions
 import io.element.android.features.messages.impl.SharedHistoryIcon
+import io.element.android.features.messages.impl.spiral.ui.HEADER_BADGES_TAG // AGENT-PLATFORM
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.features.roomcall.api.aStandByCallState
 import io.element.android.features.roomcall.api.anOngoingCallState
@@ -72,6 +74,8 @@ internal fun MessagesViewTopBar(
     onRoomDetailsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isDm: Boolean = false, // AGENT-PLATFORM
+    subtitle: @Composable () -> Unit = {}, // AGENT-PLATFORM: presence, members or typing under the name (W3 § 14)
     menuActions: @Composable RowScope.() -> Unit,
 ) {
     TopAppBar(
@@ -96,47 +100,56 @@ internal fun MessagesViewTopBar(
                     roomAvatar = roomAvatar,
                     isTombstoned = isTombstoned,
                     heroes = heroes,
+                    isDm = isDm, // AGENT-PLATFORM
                     dmUserStatus = dmUserStatus,
-                    modifier = titleModifier
-                )
+                    modifier = titleModifier,
+                    subtitle = subtitle, // AGENT-PLATFORM
+                    // AGENT-PLATFORM: the badges sit on the name's line, as on iOS, not centred beside both lines
+                    // AGENT-PLATFORM: without a badge nothing follows the name, not even the row's gap
+                    hasNameBadges = dmUserIdentityState == IdentityState.Verified || // AGENT-PLATFORM
+                        dmUserIdentityState == IdentityState.VerificationViolation || // AGENT-PLATFORM
+                        sharedHistoryIcon != SharedHistoryIcon.NONE, // AGENT-PLATFORM
+                    nameTrailing = {
+                        // AGENT-PLATFORM
+                        val iconModifier = Modifier.size(16.dp) // AGENT-PLATFORM: moved
 
-                val iconModifier = Modifier.size(16.dp)
+                        when (dmUserIdentityState) { // AGENT-PLATFORM: moved
+                            IdentityState.Verified -> { // AGENT-PLATFORM: moved
+                                Icon( // AGENT-PLATFORM: moved
+                                    modifier = iconModifier, // AGENT-PLATFORM: moved
+                                    imageVector = CompoundIcons.Verified(), // AGENT-PLATFORM: moved
+                                    tint = ElementTheme.colors.iconSuccessPrimary, // AGENT-PLATFORM: moved
+                                    contentDescription = null, // AGENT-PLATFORM: moved
+                                ) // AGENT-PLATFORM: moved
+                            } // AGENT-PLATFORM: moved
+                            IdentityState.VerificationViolation -> { // AGENT-PLATFORM: moved
+                                Icon( // AGENT-PLATFORM: moved
+                                    modifier = iconModifier, // AGENT-PLATFORM: moved
+                                    imageVector = CompoundIcons.ErrorSolid(), // AGENT-PLATFORM: moved
+                                    tint = ElementTheme.colors.iconCriticalPrimary, // AGENT-PLATFORM: moved
+                                    contentDescription = null, // AGENT-PLATFORM: moved
+                                ) // AGENT-PLATFORM: moved
+                            } // AGENT-PLATFORM: moved
+                            else -> Unit // AGENT-PLATFORM: moved
+                        } // AGENT-PLATFORM: moved
 
-                when (dmUserIdentityState) {
-                    IdentityState.Verified -> {
-                        Icon(
-                            modifier = iconModifier,
-                            imageVector = CompoundIcons.Verified(),
-                            tint = ElementTheme.colors.iconSuccessPrimary,
-                            contentDescription = null,
-                        )
-                    }
-                    IdentityState.VerificationViolation -> {
-                        Icon(
-                            modifier = iconModifier,
-                            imageVector = CompoundIcons.ErrorSolid(),
-                            tint = ElementTheme.colors.iconCriticalPrimary,
-                            contentDescription = null,
-                        )
-                    }
-                    else -> Unit
-                }
-
-                when (sharedHistoryIcon) {
-                    SharedHistoryIcon.NONE -> Unit
-                    SharedHistoryIcon.SHARED -> Icon(
-                        modifier = iconModifier,
-                        imageVector = CompoundIcons.History(),
-                        tint = ElementTheme.colors.iconInfoPrimary,
-                        contentDescription = stringResource(CommonStrings.common_shared_history),
-                    )
-                    SharedHistoryIcon.WORLD_READABLE -> Icon(
-                        modifier = iconModifier,
-                        imageVector = CompoundIcons.UserProfileSolid(),
-                        tint = ElementTheme.colors.iconInfoPrimary,
-                        contentDescription = stringResource(CommonStrings.common_world_readable_history),
-                    )
-                }
+                        when (sharedHistoryIcon) { // AGENT-PLATFORM: moved
+                            SharedHistoryIcon.NONE -> Unit // AGENT-PLATFORM: moved
+                            SharedHistoryIcon.SHARED -> Icon( // AGENT-PLATFORM: moved
+                                modifier = iconModifier, // AGENT-PLATFORM: moved
+                                imageVector = CompoundIcons.History(), // AGENT-PLATFORM: moved
+                                tint = ElementTheme.colors.iconInfoPrimary, // AGENT-PLATFORM: moved
+                                contentDescription = stringResource(CommonStrings.common_shared_history), // AGENT-PLATFORM: moved
+                            ) // AGENT-PLATFORM: moved
+                            SharedHistoryIcon.WORLD_READABLE -> Icon( // AGENT-PLATFORM: moved
+                                modifier = iconModifier, // AGENT-PLATFORM: moved
+                                imageVector = CompoundIcons.UserProfileSolid(), // AGENT-PLATFORM: moved
+                                tint = ElementTheme.colors.iconInfoPrimary, // AGENT-PLATFORM: moved
+                                contentDescription = stringResource(CommonStrings.common_world_readable_history), // AGENT-PLATFORM: moved
+                            ) // AGENT-PLATFORM: moved
+                        } // AGENT-PLATFORM: moved
+                    }, // AGENT-PLATFORM
+                ) // AGENT-PLATFORM: moved
             }
         },
         actions = menuActions,
@@ -150,8 +163,12 @@ private fun RoomAvatarAndNameRow(
     roomAvatar: AvatarData,
     heroes: ImmutableList<AvatarData>,
     isTombstoned: Boolean,
+    isDm: Boolean, // AGENT-PLATFORM
     dmUserStatus: DisplayedStatus?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitle: @Composable () -> Unit = {}, // AGENT-PLATFORM
+    hasNameBadges: Boolean = false, // AGENT-PLATFORM
+    nameTrailing: @Composable RowScope.() -> Unit = {}, // AGENT-PLATFORM: the badges after the name
 ) {
     Row(
         modifier = modifier,
@@ -160,18 +177,38 @@ private fun RoomAvatarAndNameRow(
         Avatar(
             avatarData = roomAvatar,
             avatarType = AvatarType.Room(
+                isDm = isDm, // AGENT-PLATFORM
                 heroes = heroes,
                 isTombstoned = isTombstoned,
             ),
         )
-        DisplayNameWithStatus(
-            name = roomName ?: stringResource(CommonStrings.common_no_room_name),
-            status = dmUserStatus,
-            modifier = Modifier.padding(start = 8.dp),
-            style = ElementTheme.typography.fontBodyLgMedium,
-            nameColor = ElementTheme.colors.textPrimary,
-            nameFontStyle = FontStyle.Italic.takeIf { roomName == null },
-        )
+        // AGENT-PLATFORM: the name over the second line (W3 § 14); upstream's name, moved into the column
+        Column(modifier = Modifier.padding(start = 8.dp)) {
+            // AGENT-PLATFORM
+            Row( // AGENT-PLATFORM: the name and its badges on one line
+                verticalAlignment = Alignment.CenterVertically, // AGENT-PLATFORM
+                horizontalArrangement = Arrangement.spacedBy(4.dp), // AGENT-PLATFORM
+            ) {
+                // AGENT-PLATFORM
+                DisplayNameWithStatus( // AGENT-PLATFORM: moved
+                    name = roomName ?: stringResource(CommonStrings.common_no_room_name), // AGENT-PLATFORM: moved
+                    status = dmUserStatus, // AGENT-PLATFORM: moved
+                    style = ElementTheme.typography.fontBodyLgMedium, // AGENT-PLATFORM: moved
+                    modifier = Modifier.weight(1f, fill = false), // AGENT-PLATFORM: a long name gives way to the badges
+                    nameColor = ElementTheme.colors.textPrimary, // AGENT-PLATFORM: moved
+                    nameFontStyle = FontStyle.Italic.takeIf { roomName == null }, // AGENT-PLATFORM: moved
+                ) // AGENT-PLATFORM: moved
+                if (hasNameBadges) { // AGENT-PLATFORM
+                    Row( // AGENT-PLATFORM: the badges, found by HeaderLayoutTest on the name's line
+                        modifier = Modifier.testTag(HEADER_BADGES_TAG), // AGENT-PLATFORM
+                        verticalAlignment = Alignment.CenterVertically, // AGENT-PLATFORM
+                        horizontalArrangement = Arrangement.spacedBy(4.dp), // AGENT-PLATFORM
+                        content = nameTrailing, // AGENT-PLATFORM
+                    ) // AGENT-PLATFORM
+                } // AGENT-PLATFORM
+            } // AGENT-PLATFORM
+            subtitle() // AGENT-PLATFORM
+        }
     }
 }
 
@@ -190,8 +227,7 @@ internal fun MessagesViewTopBarPreview() = ElementPreview {
         roomCallState: RoomCallState = RoomCallState.Unavailable,
         dmUserIdentityState: IdentityState? = null,
         sharedHistoryIcon: SharedHistoryIcon = SharedHistoryIcon.NONE,
-        dmUserStatus: DisplayedStatus? = null,
-        displayThreads: Boolean = false,
+        dmUserStatus: DisplayedStatus? = null, // AGENT-PLATFORM: no threads button (decision 344)
     ) = MessagesViewTopBar(
         roomName = roomName,
         roomAvatar = roomAvatar,
@@ -204,10 +240,8 @@ internal fun MessagesViewTopBarPreview() = ElementPreview {
         onBackClick = {},
         menuActions = {
             MessagesMenuActions(
-                roomCallState = roomCallState,
-                displayThreads = displayThreads,
+                roomCallState = roomCallState, // AGENT-PLATFORM: no threads button (decision 344)
                 onJoinCallClick = {},
-                onThreadsListClick = {},
             )
         }
     )
@@ -234,6 +268,18 @@ internal fun MessagesViewTopBarPreview() = ElementPreview {
             dmUserIdentityState = IdentityState.Verified
         )
         HorizontalDivider()
+        // AGENT-PLATFORM: a 1:1 chat's phone and camera beside a long name (P2)
+        AMessagesViewTopBar(
+            roomName = "A DM with a very very very long name",
+            roomCallState = aStandByCallState(isDM = true),
+        )
+        HorizontalDivider()
+        // AGENT-PLATFORM: a group's one call button, which opens a voice/video menu, beside a long name (P2)
+        AMessagesViewTopBar(
+            roomName = "A room with a very very very long name",
+            roomCallState = aStandByCallState(),
+        )
+        HorizontalDivider()
         AMessagesViewTopBar(
             roomName = "A DM with a very very very long name",
             isTombstoned = true,
@@ -249,10 +295,6 @@ internal fun MessagesViewTopBarPreview() = ElementPreview {
         AMessagesViewTopBar(
             roomName = "A room with world_readable history",
             sharedHistoryIcon = SharedHistoryIcon.WORLD_READABLE,
-        )
-        HorizontalDivider()
-        AMessagesViewTopBar(
-            displayThreads = true,
         )
         HorizontalDivider()
         AMessagesViewTopBar(

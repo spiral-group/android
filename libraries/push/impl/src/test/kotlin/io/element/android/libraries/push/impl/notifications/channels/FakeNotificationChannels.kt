@@ -22,7 +22,10 @@ class FakeNotificationChannels(
     var recreateRingingCallChannelLambda: (sound: NotificationSound, version: Int) -> Unit = { _, _ -> lambdaError() },
     var readNoisyChannelSoundLambda: () -> NotificationSound? = { null },
     var readRingingCallChannelSoundLambda: () -> NotificationSound? = { null },
+    var createNotificationChannelsLambda: () -> Unit = { lambdaError() }, // AGENT-PLATFORM: created by SpiralNotificationChannels
 ) : NotificationChannels {
+    override suspend fun createNotificationChannels() = createNotificationChannelsLambda() // AGENT-PLATFORM
+
     override fun getChannelForIncomingCall(ring: Boolean): String {
         return channelForIncomingCall(ring)
     }

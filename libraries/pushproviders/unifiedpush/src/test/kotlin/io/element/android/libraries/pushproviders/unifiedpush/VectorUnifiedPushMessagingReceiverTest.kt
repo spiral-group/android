@@ -162,9 +162,10 @@ class VectorUnifiedPushMessagingReceiverTest : RobolectricTest() {
                 handleInvalidResult = handleInvalidResult,
             ),
         )
-        vectorUnifiedPushMessagingReceiver.onMessage(context, aPushMessage(""), A_SECRET)
+        vectorUnifiedPushMessagingReceiver.onMessage(context, aPushMessage("secret text"), A_SECRET) // AGENT-PLATFORM: a body that must not be kept
         advanceUntilIdle()
-        handleInvalidResult.assertions().isCalledOnce()
+        // AGENT-PLATFORM: a size only (A13 § 4.4)
+        handleInvalidResult.assertions().isCalledOnce().with(value("${UnifiedPushConfig.NAME} - $A_SECRET"), value("11 bytes"))
     }
 
     @Test

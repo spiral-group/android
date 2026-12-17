@@ -32,14 +32,14 @@ import androidx.compose.ui.unit.dp
 import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.Theme
-import io.element.android.compound.tokens.generated.internal.DarkColorTokens
-import io.element.android.compound.tokens.generated.internal.LightColorTokens
 import io.element.android.libraries.designsystem.R
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.text.withColoredPeriod
 import io.element.android.libraries.designsystem.theme.components.CircularProgressIndicator
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.compound.tokens.spiral.generated.SpiralDarkColorTokens as DarkColorTokens // AGENT-PLATFORM: Spiral's palette
+import io.element.android.compound.tokens.spiral.generated.SpiralLightColorTokens as LightColorTokens // AGENT-PLATFORM: Spiral's palette
 
 @Composable
 fun SunsetPage(

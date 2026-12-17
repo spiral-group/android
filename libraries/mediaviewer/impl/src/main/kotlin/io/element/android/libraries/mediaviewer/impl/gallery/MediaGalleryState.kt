@@ -10,6 +10,7 @@ package io.element.android.libraries.mediaviewer.impl.gallery
 
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
+import io.element.android.libraries.matrix.api.timeline.Timeline // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.impl.R
 import io.element.android.libraries.mediaviewer.impl.details.MediaBottomSheetState
 import io.element.android.libraries.mediaviewer.impl.model.GroupedMediaItems
@@ -21,6 +22,8 @@ data class MediaGalleryState(
     val mediaBottomSheetState: MediaBottomSheetState,
     val snackbarMessage: SnackbarMessage?,
     val eventSink: (MediaGalleryEvent) -> Unit,
+    // AGENT-PLATFORM: the direction whose last page failed to load; its loader becomes a retry row (W10 § 6.3)
+    val loadMoreFailure: Timeline.PaginationDirection?,
 )
 
 enum class MediaGalleryMode(val stringResource: Int) {

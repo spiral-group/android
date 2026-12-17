@@ -8,6 +8,8 @@
 
 package io.element.android.libraries.matrix.ui.room
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import app.cash.turbine.test
@@ -41,6 +43,24 @@ class RoomMembersTest {
             )
         }.test {
             assertThat(awaitItem().value).isEqualTo(roomMember2)
+        }
+    }
+
+    // AGENT-PLATFORM: A17-3, members read after the screen opened reach it
+    @Test
+    fun `getDirectRoomMember follows members read later`() = runTest {
+        val joinedRoom = FakeBaseRoom(
+            sessionId = A_USER_ID,
+            initialRoomInfo = aRoomInfo(isDm = true)
+        )
+        joinedRoom.givenRoomMembersState(RoomMembersState.Unknown)
+        moleculeFlow(RecompositionMode.Immediate) {
+            val membersState by joinedRoom.membersStateFlow.collectAsState()
+            joinedRoom.getDirectRoomMember(membersState).value
+        }.test {
+            assertThat(awaitItem()).isNull()
+            joinedRoom.givenRoomMembersState(RoomMembersState.Ready(persistentListOf(roomMember1, roomMember2)))
+            assertThat(awaitItem()).isEqualTo(roomMember2)
         }
     }
 

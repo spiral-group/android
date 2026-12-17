@@ -11,22 +11,30 @@
 package io.element.android.features.knockrequests.impl.list
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.google.common.truth.Truth.assertThat
 import io.element.android.features.knockrequests.impl.R
 import io.element.android.features.knockrequests.impl.data.aKnockRequestPresentable
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.clickOn
 import io.element.android.tests.testutils.ensureCalledOnce
+import io.element.android.tests.testutils.paragraphDirectionsOf
 import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 class KnockRequestsListViewTest : RobolectricTest() {
     @Test
@@ -145,6 +153,19 @@ class KnockRequestsListViewTest : RobolectricTest() {
         )
         clickOn(R.string.screen_knock_requests_list_accept_all_alert_confirm_button_title)
         eventsRecorder.assertSingle(KnockRequestsListEvent.ConfirmCurrentAction)
+    }
+
+    /** AGENT-PLATFORM: A knock request without a name is headed by the ID: left to right on an RTL screen. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a nameless request's ID heads its row left to right on a right-to-left screen`() = runAndroidComposeUiTest<ComponentActivity> {
+        val request = aKnockRequestPresentable(userId = UserId("@jacob:example.com"), displayName = null)
+        setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                KnockRequestsListView(state = aKnockRequestsListState(knockRequests = AsyncData.Success(persistentListOf(request))), onBackClick = {})
+            }
+        }
+        assertThat(paragraphDirectionsOf("@jacob:example.com")).containsExactly(ResolvedTextDirection.Ltr)
     }
 }
 

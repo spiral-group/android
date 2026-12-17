@@ -23,4 +23,6 @@ dependencies {
     implementation(projects.services.analytics.api)
     implementation(projects.tests.testutils)
     implementation(libs.kotlinx.collections.immutable)
+    // AGENT-PLATFORM: FakeSpiralPostBridge reads a post's request plainly, as JSON
+    implementation(libs.serialization.json)
 }

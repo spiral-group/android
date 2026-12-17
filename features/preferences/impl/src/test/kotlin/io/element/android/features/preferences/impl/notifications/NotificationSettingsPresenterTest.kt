@@ -281,6 +281,59 @@ class NotificationSettingsPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: what UnifiedPush doesn't bring is said while it is the provider, and on its choices (AD12, A13 § 10)
+    @Test
+    fun `present - UnifiedPush is told apart from Firebase`() = runTest {
+        val firebase = Distributor("aDistributorValue0", "Firebase")
+        val ntfy = Distributor("io.heckel.ntfy", "ntfy")
+        val presenter = createNotificationSettingsPresenter(
+            pushService = FakePushService(
+                availablePushProviders = listOf(
+                    FakePushProvider(index = 0, name = "firebase", distributors = listOf(firebase)),
+                    FakePushProvider(index = 1, name = "unifiedpush", supportMultipleDistributors = true, distributors = listOf(ntfy)),
+                ),
+            ),
+        )
+        presenter.test {
+            // The distributor loads off the main thread: each step waits for its settled state, as a fixed wait reads a loading one
+            // under load
+            val initialState = consumeItemsUntilPredicate { it.currentPushDistributor == AsyncData.Success(firebase) }.last()
+            assertThat(initialState.currentPushDistributor).isEqualTo(AsyncData.Success(firebase))
+            assertThat(initialState.isUnifiedPush).isFalse()
+            assertThat(initialState.unifiedPushDistributors).containsExactly(ntfy)
+            initialState.eventSink(NotificationSettingsEvent.ChangePushProvider)
+            awaitItem().eventSink(NotificationSettingsEvent.SetPushProvider(1))
+            val unifiedPush = consumeItemsUntilPredicate { it.currentPushDistributor == AsyncData.Success(ntfy) }.last()
+            assertThat(unifiedPush.currentPushDistributor).isEqualTo(AsyncData.Success(ntfy))
+            assertThat(unifiedPush.isUnifiedPush).isTrue()
+            assertThat(unifiedPush.showAdvancedSettings).isTrue()
+            // And back to Firebase: the notice goes
+            unifiedPush.eventSink(NotificationSettingsEvent.ChangePushProvider)
+            awaitItem().eventSink(NotificationSettingsEvent.SetPushProvider(0))
+            val back = consumeItemsUntilPredicate { it.currentPushDistributor == AsyncData.Success(firebase) }.last()
+            assertThat(back.currentPushDistributor).isEqualTo(AsyncData.Success(firebase))
+            assertThat(back.isUnifiedPush).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a phone with UnifiedPush alone still shows the provider, to say what it doesn't bring`() = runTest {
+        val ntfy = Distributor("io.heckel.ntfy", "ntfy")
+        val presenter = createNotificationSettingsPresenter(
+            pushService = FakePushService(
+                availablePushProviders = listOf(FakePushProvider(name = "unifiedpush", supportMultipleDistributors = true, distributors = listOf(ntfy))),
+            ),
+        )
+        presenter.test {
+            val state = awaitLastSequentialItem()
+            assertThat(state.availablePushDistributors).containsExactly(ntfy)
+            assertThat(state.isUnifiedPush).isTrue()
+            assertThat(state.showAdvancedSettings).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `present - change push provider to the same value is no op`() = runTest {
         val presenter = createNotificationSettingsPresenter(

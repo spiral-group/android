@@ -11,8 +11,12 @@
 package io.element.android.features.messages.impl.timeline
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -22,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import io.element.android.features.messages.impl.spiral.ui.SpiralReadProgress
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.components.aCriticalShield
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
@@ -42,6 +47,8 @@ import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.ui.messages.reply.InReplyToDetails
 import io.element.android.libraries.matrix.ui.messages.reply.aProfileDetailsReady
+import io.element.android.libraries.spiral.timeline.ReadProgressState
+import io.element.android.libraries.spiral.timeline.Reader
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
 import io.element.android.tests.testutils.EnsureNeverCalledWithTwoParams
@@ -153,6 +160,45 @@ class TimelineViewTest : RobolectricTest() {
         )
         val contentDescription = activity!!.getString(CommonStrings.a11y_encryption_details)
         onNodeWithContentDescription(contentDescription).performClick()
+        eventsRecorder.assertList(
+            listOf(
+                TimelineEvent.OnScrollFinished(0),
+                TimelineEvent.ShowShieldDialog(MessageShieldData(MessageShield.UnverifiedIdentity(true))),
+            )
+        )
+    }
+
+    // AGENT-PLATFORM: a tap on the send info explains its mark; Seen by is in the message's menu, never on a time (W3 § 4, § 6.2)
+    @Test
+    fun `an own message someone read explains its shield, and no time offers Seen by`() = runAndroidComposeUiTest<ComponentActivity> {
+        val eventsRecorder = EventsRecorder<TimelineEvent>()
+        setTimelineView(
+            state = aTimelineState(
+                timelineItems = persistentListOf<TimelineItem>(
+                    aTimelineItemEvent(
+                        eventId = AN_EVENT_ID,
+                        isMine = true,
+                        content = aTimelineItemTextContent(),
+                        messageShield = MessageShield.UnverifiedIdentity(true)
+                    ),
+                    aTimelineItemEvent(eventId = EventId("\$incoming"), content = aTimelineItemTextContent()),
+                ),
+                eventSink = eventsRecorder,
+                // AGENT-PLATFORM: both messages were read
+                readProgress = SpiralReadProgress(
+                    state = ReadProgressState(
+                        readersByEvent = mapOf(AN_EVENT_ID.value to listOf(Reader("@bob:server", 0)), "\$incoming" to listOf(Reader("@bob:server", 0))),
+                        readOwnMessages = setOf(AN_EVENT_ID.value),
+                    ),
+                    isShown = true,
+                    seenBy = { persistentListOf() },
+                ),
+            ),
+        )
+        val seenBy = activity!!.getString(CommonStrings.common_seen_by)
+        onAllNodes(SemanticsMatcher("offers Seen by") { it.config.getOrNull(SemanticsActions.OnClick)?.label == seenBy }, useUnmergedTree = true)
+            .assertCountEquals(0)
+        onNodeWithContentDescription(activity!!.getString(CommonStrings.a11y_encryption_details)).performClick()
         eventsRecorder.assertList(
             listOf(
                 TimelineEvent.OnScrollFinished(0),

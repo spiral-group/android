@@ -21,6 +21,7 @@ import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientDelegate
 import org.matrix.rustcomponents.sdk.ContentScanner
 import org.matrix.rustcomponents.sdk.CreateRoomParameters
+import org.matrix.rustcomponents.sdk.EncryptedUpload
 import org.matrix.rustcomponents.sdk.Encryption
 import org.matrix.rustcomponents.sdk.HomeserverCapabilities
 import org.matrix.rustcomponents.sdk.HomeserverLoginDetails
@@ -32,6 +33,7 @@ import org.matrix.rustcomponents.sdk.NotificationClient
 import org.matrix.rustcomponents.sdk.NotificationProcessSetup
 import org.matrix.rustcomponents.sdk.NotificationSettings
 import org.matrix.rustcomponents.sdk.OAuthConfiguration
+import org.matrix.rustcomponents.sdk.PresenceState
 import org.matrix.rustcomponents.sdk.ProfileListener
 import org.matrix.rustcomponents.sdk.PusherIdentifiers
 import org.matrix.rustcomponents.sdk.PusherKind
@@ -39,11 +41,15 @@ import org.matrix.rustcomponents.sdk.RoomDirectorySearch
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SessionVerificationController
 import org.matrix.rustcomponents.sdk.SpaceService
+import org.matrix.rustcomponents.sdk.SpiralPlatformConfig
+import org.matrix.rustcomponents.sdk.SpiralPlatformEffects
+import org.matrix.rustcomponents.sdk.SpiralPlatformSync
 import org.matrix.rustcomponents.sdk.StoreSizes
 import org.matrix.rustcomponents.sdk.SyncService
 import org.matrix.rustcomponents.sdk.SyncServiceBuilder
 import org.matrix.rustcomponents.sdk.TaskHandle
 import org.matrix.rustcomponents.sdk.UnableToDecryptDelegate
+import org.matrix.rustcomponents.sdk.UserPresence
 import org.matrix.rustcomponents.sdk.UserProfile
 import uniffi.matrix_sdk.SearchBackfillStrategy
 import uniffi.matrix_sdk_base.MediaRetentionPolicy
@@ -62,6 +68,7 @@ class FakeFfiClient(
     private val getProfileResult: (String) -> UserProfile = { aRustUserProfile() },
     private val homeserverLoginDetailsResult: () -> HomeserverLoginDetails = { lambdaError() },
     private val loginResult: (String, String) -> Unit = { _, _ -> lambdaError() },
+    private val loginWithOauthCallbackResult: (String) -> Unit = { lambdaError() }, // AGENT-PLATFORM: for RustMatrixAuthenticationServiceTest
     private val newLoginWithQrCodeHandlerResult: () -> LoginWithQrCodeHandler = { lambdaError() },
     private val getStoreSizesResult: () -> StoreSizes = { lambdaError() },
     private val createRoomResult: (CreateRoomParameters) -> String = { lambdaError() },
@@ -79,6 +86,17 @@ class FakeFfiClient(
     private val setDelegateResult: (ClientDelegate?) -> Unit = {},
     private val ignoredUsersResult: () -> List<String> = { emptyList() },
     private val subscribeToIgnoredUsersResult: (IgnoredUsersListener) -> Unit = {},
+    // AGENT-PLATFORM: from here on
+    private val getUserPresenceResult: (String) -> UserPresence = { lambdaError() },
+    private val setPresenceResult: (PresenceState, Boolean) -> Unit = { _, _ -> lambdaError() },
+    private val canSetProfileFieldResult: (String) -> Boolean = { lambdaError() },
+    private val ownProfileFieldResult: (String) -> String? = { lambdaError() },
+    private val setOwnProfileFieldResult: (String, String) -> Unit = { _, _ -> lambdaError() },
+    private val deleteOwnProfileFieldResult: (String) -> Unit = { lambdaError() },
+    private val uploadEncryptedMediaResult: (ByteArray) -> EncryptedUpload = { lambdaError() },
+    private val spiralPostArtifactFetchResult: (MediaSource) -> ByteArray = { lambdaError() },
+    private val logoutResult: () -> Unit = { lambdaError() },
+    private val spiralPlatformSyncResult: (SpiralPlatformConfig, String, SpiralPlatformEffects) -> SpiralPlatformSync = { _, _, _ -> lambdaError() },
 ) : Client(NoHandle) {
     override fun userId(): String = userId
     override fun deviceId(): String = deviceId
@@ -143,6 +161,8 @@ class FakeFfiClient(
         loginResult(username, password)
     }
 
+    override suspend fun loginWithOauthCallback(callbackUrl: String) = loginWithOauthCallbackResult(callbackUrl) // AGENT-PLATFORM
+
     override fun newLoginWithQrCodeHandler(oauthConfiguration: OAuthConfiguration): LoginWithQrCodeHandler {
         return newLoginWithQrCodeHandlerResult()
     }
@@ -178,6 +198,29 @@ class FakeFfiClient(
     }
 
     override fun runSearchBackfill(strategy: SearchBackfillStrategy): TaskHandle = runSearchBackfillResult(strategy)
+
+    // AGENT-PLATFORM: from here on
+    override suspend fun getUserPresence(userId: String): UserPresence = simulateLongTask { getUserPresenceResult(userId) }
+
+    override suspend fun setPresence(presence: PresenceState, immediate: Boolean) = simulateLongTask { setPresenceResult(presence, immediate) }
+
+    override suspend fun canSetProfileField(field: String): Boolean = simulateLongTask { canSetProfileFieldResult(field) }
+
+    override suspend fun ownProfileField(field: String): String? = simulateLongTask { ownProfileFieldResult(field) }
+
+    override suspend fun setOwnProfileField(field: String, value: String) = simulateLongTask { setOwnProfileFieldResult(field, value) }
+
+    override suspend fun deleteOwnProfileField(field: String) = simulateLongTask { deleteOwnProfileFieldResult(field) }
+
+    override suspend fun uploadEncryptedMedia(data: ByteArray): EncryptedUpload = simulateLongTask { uploadEncryptedMediaResult(data) }
+
+    override suspend fun spiralPostArtifactFetch(source: MediaSource): ByteArray = simulateLongTask { spiralPostArtifactFetchResult(source) }
+
+    override suspend fun logout() = simulateLongTask { logoutResult() }
+
+    // AGENT-PLATFORM: Spiral's platform sync (R1)
+    override fun spiralPlatformSync(config: SpiralPlatformConfig, me: String, effects: SpiralPlatformEffects): SpiralPlatformSync =
+        spiralPlatformSyncResult(config, me, effects)
 
     override fun close() = closeResult()
 }

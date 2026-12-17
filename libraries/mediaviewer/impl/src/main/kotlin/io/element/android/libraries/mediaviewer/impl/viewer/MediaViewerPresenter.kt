@@ -168,7 +168,7 @@ class MediaViewerPresenter(
                 }
                 is MediaViewerEvent.Delete -> {
                     mediaBottomSheetState = MediaBottomSheetState.Hidden
-                    coroutineScope.delete(event.eventId)
+                    coroutineScope.delete(event.eventId, event.reason?.takeIf { it.isNotBlank() }) // AGENT-PLATFORM
                 }
                 is MediaViewerEvent.ViewInTimeline -> {
                     mediaBottomSheetState = MediaBottomSheetState.Hidden
@@ -208,6 +208,7 @@ class MediaViewerPresenter(
                     dataSource.loadMore(event.direction)
                 }
                 is MediaViewerEvent.ValidateMedia -> dataSource.validateMedia(event.mediaSource, event.thumbnailMediaSource)
+                MediaViewerEvent.Retry -> dataSource.restart(coroutineScope) // AGENT-PLATFORM
             }
         }
 
@@ -320,8 +321,9 @@ class MediaViewerPresenter(
         }
     }
 
-    private fun CoroutineScope.delete(eventId: EventId) = launch {
-        room.liveTimeline.redactEvent(eventId.toEventOrTransactionId(), null)
+    private fun CoroutineScope.delete(eventId: EventId, reason: String?) = launch {
+        // AGENT-PLATFORM: with its reason
+        room.liveTimeline.redactEvent(eventId.toEventOrTransactionId(), reason) // AGENT-PLATFORM
             .onFailure {
                 val snackbarMessage = SnackbarMessage(CommonStrings.error_unknown)
                 snackbarDispatcher.post(snackbarMessage)

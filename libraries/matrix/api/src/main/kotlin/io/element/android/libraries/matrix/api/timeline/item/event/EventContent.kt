@@ -126,6 +126,10 @@ data class CallNotifyContent(
     val activeMembers: List<UserId>,
     val isJoined: Boolean,
     val callStartTsMillis: Long?,
+    // AGENT-PLATFORM: how the call rang (`ring` or `notification`, as sent), for how long, and what came of it
+    val notificationType: String? = null,
+    val lifetimeMillis: Long? = null,
+    val outcome: SpiralCallOutcome? = null,
 ) : EventContent
 
 data object UnknownContent : EventContent

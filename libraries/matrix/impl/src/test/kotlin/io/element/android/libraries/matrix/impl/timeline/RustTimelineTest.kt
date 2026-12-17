@@ -15,9 +15,13 @@ import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.virtual.VirtualTimelineItem
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRustEventTimelineItem
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListService
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiTimeline
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiTimelineItem
 import io.element.android.libraries.matrix.impl.room.RoomContentForwarder
+import io.element.android.libraries.matrix.impl.timeline.item.event.StableEventProviders
+import io.element.android.libraries.matrix.impl.timeline.item.event.rustEventProviders
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.services.toolbox.api.systemclock.SystemClock
@@ -27,10 +31,12 @@ import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.matrix.rustcomponents.sdk.LazyTimelineItemProvider
 import org.matrix.rustcomponents.sdk.TimelineDiff
 import uniffi.matrix_sdk.PaginationStatus
 import org.matrix.rustcomponents.sdk.Timeline as InnerTimeline
@@ -87,6 +93,24 @@ class RustTimelineTest {
             }
         }
     }
+
+    // AGENT-PLATFORM: the events' providers live as long as the timeline (A15 § 10.2)
+    @Test
+    fun `closing the timeline lets go of its events' providers`() = runTest {
+        val inner = FakeFfiTimeline()
+        val eventProviders = rustEventProviders()
+        // A scope of its own, which closing cancels
+        val sut = createRustTimeline(inner = inner, coroutineScope = CoroutineScope(backgroundScope.coroutineContext + Job()), eventProviders = eventProviders)
+        sut.timelineItems.test {
+            runCurrent()
+            inner.emitDiff(listOf(TimelineDiff.Reset(listOf(FakeFfiTimelineItem(asEventResult = aRustEventTimelineItem())))))
+            awaitItem()
+            assertThat(eventProviders.size).isEqualTo(1)
+            sut.close()
+            assertThat(eventProviders.size).isEqualTo(0)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
 private fun TestScope.createRustTimeline(
@@ -97,6 +121,7 @@ private fun TestScope.createRustTimeline(
     coroutineScope: CoroutineScope = backgroundScope,
     dispatcher: CoroutineDispatcher = testCoroutineDispatchers().io,
     roomContentForwarder: RoomContentForwarder = RoomContentForwarder(FakeFfiRoomListService()),
+    eventProviders: StableEventProviders<LazyTimelineItemProvider> = rustEventProviders(), // AGENT-PLATFORM
 ): RustTimeline {
     return RustTimeline(
         inner = inner,
@@ -106,5 +131,6 @@ private fun TestScope.createRustTimeline(
         coroutineScope = coroutineScope,
         dispatcher = dispatcher,
         roomContentForwarder = roomContentForwarder,
+        eventProviders = eventProviders, // AGENT-PLATFORM
     )
 }

@@ -21,6 +21,7 @@ import io.element.android.features.rolesandpermissions.test.FakeChangeRoomMember
 import io.element.android.features.rolesandpermissions.test.FakeRolesAndPermissionsEntryPoint
 import io.element.android.features.roomdetails.api.RoomDetailsEntryPoint
 import io.element.android.features.roomdetailsedit.test.FakeRoomDetailsEditEntryPoint
+import io.element.android.features.roomtools.test.FakeRoomToolsEntryPoint // AGENT-PLATFORM
 import io.element.android.features.securityandprivacy.test.FakeSecurityAndPrivacyEntryPoint
 import io.element.android.features.verifysession.test.FakeOutgoingVerificationEntryPoint
 import io.element.android.libraries.matrix.api.core.EventId
@@ -65,6 +66,7 @@ class DefaultRoomDetailsEntryPointTest {
                 rolesAndPermissionsEntryPoint = FakeRolesAndPermissionsEntryPoint(),
                 securityAndPrivacyEntryPoint = FakeSecurityAndPrivacyEntryPoint(),
                 roomDetailsEditEntryPoint = FakeRoomDetailsEditEntryPoint(),
+                roomToolsEntryPoint = FakeRoomToolsEntryPoint(), // AGENT-PLATFORM
             )
         }
         val callback = object : RoomDetailsEntryPoint.Callback {

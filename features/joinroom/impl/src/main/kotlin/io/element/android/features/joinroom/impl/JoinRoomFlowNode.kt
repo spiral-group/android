@@ -85,20 +85,23 @@ class JoinRoomFlowNode(
     private fun rootNode(buildContext: BuildContext): Node {
         return node(buildContext) { modifier ->
             val state = presenter.present()
-            JoinRoomView(
-                state = state,
-                onBackClick = ::navigateUp,
-                onJoinSuccess = {},
-                onForgetSuccess = ::navigateUp,
-                onCancelKnockSuccess = {},
-                onKnockSuccess = {},
-                onDeclineInviteAndBlockUser = {
-                    backstack.push(
-                        NavTarget.DeclineInviteAndBlockUser(it)
-                    )
-                },
-                modifier = modifier
-            )
+            // AGENT-PLATFORM: the person's own assistant's invite has its own page; whose it is is waited for on a blank one (W10 § 5.7)
+            SpiralJoinRoomContent(state = state, onBackClick = ::navigateUp, modifier = modifier) {
+                JoinRoomView(
+                    state = state,
+                    onBackClick = ::navigateUp,
+                    onJoinSuccess = {},
+                    onForgetSuccess = ::navigateUp,
+                    onCancelKnockSuccess = {},
+                    onKnockSuccess = {},
+                    onDeclineInviteAndBlockUser = {
+                        backstack.push(
+                            NavTarget.DeclineInviteAndBlockUser(it)
+                        )
+                    },
+                    modifier = modifier
+                )
+            }
             acceptDeclineInviteView.Render(
                 state = state.acceptDeclineInviteState,
                 onAcceptInviteSuccess = {},

@@ -28,7 +28,8 @@ class FakeMediaPreProcessor(
     var processCallCount = 0
         private set
 
-    var cleanUpCallCount = 0
+    /** How many times the orphans were removed. AGENT-PLATFORM: was cleanUpCallCount; nothing empties the shared folders any more. */
+    var removeOrphansCallCount = 0
         private set
 
     /** The [MediaOptimizationConfig] passed to the most recent [process] call, or `null` if it was never called. */
@@ -119,7 +120,9 @@ class FakeMediaPreProcessor(
         )
     }
 
-    override fun cleanUp() {
-        cleanUpCallCount += 1
+    // AGENT-PLATFORM: was cleanUp()
+    override fun removeOrphans(nowMillis: Long, maxAgeMillis: Long): Int {
+        removeOrphansCallCount += 1
+        return 0
     }
 }

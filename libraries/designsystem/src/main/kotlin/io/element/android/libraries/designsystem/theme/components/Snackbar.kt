@@ -14,15 +14,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
-import io.element.android.compound.theme.SnackBarLabelColorDark
-import io.element.android.compound.theme.SnackBarLabelColorLight
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.components.button.ButtonVisuals
 import io.element.android.libraries.designsystem.preview.ElementThemedPreview
 import io.element.android.libraries.designsystem.preview.PreviewGroup
+import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
 fun Snackbar(
@@ -81,11 +81,8 @@ fun Snackbar(
 // TODO this color is temporary, an `inverse` version should be added to the semantic colors instead
 @Composable
 private fun actionContentColor(): Color {
-    return if (ElementTheme.isLightTheme) {
-        SnackBarLabelColorLight
-    } else {
-        SnackBarLabelColorDark
-    }
+    // AGENT-PLATFORM: Material's inverse primary (SpiralInverseFill.kt): Element's grey reads 4.0:1 on Spiral's lighter inverse surface
+    return ElementTheme.materialColors.inversePrimary
 }
 
 @Preview(name = "Snackbar", group = PreviewGroup.Snackbars)
@@ -112,7 +109,8 @@ internal fun SnackbarWithActionAndCloseButtonPreview() {
             message = "Snackbar supporting text",
             action = ButtonVisuals.Text("Action") {},
             dismissAction = ButtonVisuals.Icon(
-                IconSource.Vector(CompoundIcons.Close())
+                // AGENT-PLATFORM: a label for the accessibility check, which reads this file's previews as Spiral's now
+                IconSource.Vector(CompoundIcons.Close(), stringResource(CommonStrings.action_close))
             ) {}
         )
     }
@@ -134,7 +132,8 @@ internal fun SnackbarWithActionOnNewLineAndCloseButtonPreview() {
             message = "Snackbar supporting text",
             action = ButtonVisuals.Text("Action", {}),
             dismissAction = ButtonVisuals.Icon(
-                IconSource.Vector(CompoundIcons.Close())
+                // AGENT-PLATFORM: a label for the accessibility check, which reads this file's previews as Spiral's now
+                IconSource.Vector(CompoundIcons.Close(), stringResource(CommonStrings.action_close))
             ) {},
             actionOnNewLine = true
         )

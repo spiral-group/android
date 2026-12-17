@@ -18,15 +18,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse // AGENT-PLATFORM
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
+import io.element.android.libraries.matrix.ui.components.forMatrixIdIfOne
 import io.element.android.libraries.matrix.ui.model.toEmojiText
 
 // https://www.figma.com/file/Ni6Ii8YKtmXCKYNE90cC67/Timeline-(new)?type=design&node-id=917-80169&mode=design&t=A0CJCBbMqR8NOwUQ-0
@@ -36,6 +39,7 @@ fun SenderName(
     senderProfile: ProfileDetails,
     senderNameMode: SenderNameMode,
     modifier: Modifier = Modifier,
+    mainColor: Color = Color.Unspecified, // AGENT-PLATFORM: a quote's name in its sender's hue (W3 § 6.3)
 ) {
     Row(
         modifier = modifier,
@@ -46,14 +50,14 @@ fun SenderName(
             is ProfileDetails.Error,
             ProfileDetails.Pending,
             ProfileDetails.Unavailable -> {
-                MainText(text = senderId.value, mode = senderNameMode)
+                MainText(text = senderId.value, mode = senderNameMode, color = mainColor) // AGENT-PLATFORM
             }
             is ProfileDetails.Ready -> {
                 val displayName = senderProfile.displayName
                 if (displayName.isNullOrEmpty()) {
-                    MainText(text = senderId.value, mode = senderNameMode)
+                    MainText(text = senderId.value, mode = senderNameMode, color = mainColor) // AGENT-PLATFORM
                 } else {
-                    MainText(text = displayName, mode = senderNameMode)
+                    MainText(text = displayName, mode = senderNameMode, color = mainColor) // AGENT-PLATFORM
                     if (senderProfile.displayNameAmbiguous) {
                         SecondaryText(text = senderId.value, mode = senderNameMode)
                     }
@@ -80,6 +84,7 @@ fun SenderName(
 private fun RowScope.MainText(
     text: String,
     mode: SenderNameMode,
+    color: Color = Color.Unspecified, // AGENT-PLATFORM
 ) {
     val style = when (mode) {
         is SenderNameMode.Timeline -> ElementTheme.typography.fontBodyMdMedium
@@ -92,7 +97,7 @@ private fun RowScope.MainText(
         SenderNameMode.Reply -> Modifier
     }
 
-    val color = when (mode) {
+    val modeColor = when (mode) { // AGENT-PLATFORM: named, the given colour wins
         is SenderNameMode.Timeline -> mode.mainColor
         SenderNameMode.ActionList,
         SenderNameMode.Reply -> ElementTheme.colors.textPrimary
@@ -102,8 +107,8 @@ private fun RowScope.MainText(
             .clipToBounds()
             .weight(1f, fill = false),
         text = text,
-        style = style,
-        color = color,
+        style = style.forMatrixIdIfOne(text), // AGENT-PLATFORM: without a name the ID stands in, left to right in RTL
+        color = color.takeOrElse { modeColor }, // AGENT-PLATFORM
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
@@ -127,7 +132,7 @@ private fun RowScope.SecondaryText(
     Text(
         modifier = modifier.clipToBounds(),
         text = text,
-        style = style,
+        style = style.forMatrixId(), // AGENT-PLATFORM: the ID beside an ambiguous name, left to right in RTL
         color = ElementTheme.colors.textSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

@@ -12,6 +12,7 @@ import androidx.compose.ui.util.fastForEach
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.RoomMembershipContent
 import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemEventOrigin
+import io.element.android.libraries.matrix.impl.timeline.item.event.StableEventProviders
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +26,7 @@ internal class MatrixTimelineDiffProcessor(
     private val membershipChangeEventReceivedFlow: MutableSharedFlow<Unit>,
     private val syncedEventReceivedFlow: MutableSharedFlow<Unit>,
     private val timelineItemMapper: MatrixTimelineItemMapper,
+    private val eventProviders: StableEventProviders<*>, // AGENT-PLATFORM: the mapper's, dropped for the events that left
 ) {
     private val mutex = Mutex()
 
@@ -32,6 +34,7 @@ internal class MatrixTimelineDiffProcessor(
         mutex.withLock {
             Timber.v("Update timeline items from postDiffs (with ${diffs.size} items) on ${Thread.currentThread()}")
             val result = processDiffs(diffs)
+            eventProviders.retainOnly(result.items()) // AGENT-PLATFORM
             timelineItems.emit(result.items())
             if (result.hasNewEventsFromSync) {
                 syncedEventReceivedFlow.emit(Unit)

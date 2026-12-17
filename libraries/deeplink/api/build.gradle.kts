@@ -15,4 +15,5 @@ android {
 
 dependencies {
     implementation(projects.libraries.matrix.api)
+    api(projects.libraries.spiralpush.api) // AGENT-PLATFORM: DeeplinkData.Spiral's target
 }

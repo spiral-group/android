@@ -54,8 +54,7 @@ class AppDeveloperSettingsPresenterTest {
             awaitItem().also { state ->
                 assertThat(state.isDeveloperModeEnabled).isFalse()
                 assertThat(state.features).isEmpty()
-                assertThat(state.customElementCallBaseUrlState).isNotNull()
-                assertThat(state.customElementCallBaseUrlState.baseUrl).isNull()
+                // AGENT-PLATFORM: no custom Element Call base URL to assert, here or in its two tests, Element Call is gone
                 assertThat(state.rageshakeState.isEnabled).isFalse()
                 assertThat(state.rageshakeState.isSupported).isTrue()
                 assertThat(state.rageshakeState.sensitivity).isEqualTo(0.3f)
@@ -87,36 +86,6 @@ class AppDeveloperSettingsPresenterTest {
                 assertThat(feature.isEnabled).isTrue()
                 assertThat(feature.key).isEqualTo(feature.key)
             }
-        }
-    }
-
-    @Test
-    fun `present - custom element call base url`() = runTest {
-        val preferencesStore = InMemoryAppPreferencesStore()
-        val presenter = createAppDeveloperSettingsPresenter(preferencesStore = preferencesStore)
-        presenter.test {
-            skipItems(1)
-            awaitItem().also { state ->
-                assertThat(state.customElementCallBaseUrlState.baseUrl).isNull()
-                state.eventSink(AppDeveloperSettingsEvent.SetCustomElementCallBaseUrl("https://call.element.ahoy"))
-            }
-            awaitItem().also { state ->
-                assertThat(state.customElementCallBaseUrlState.baseUrl).isEqualTo("https://call.element.ahoy")
-            }
-        }
-    }
-
-    @Test
-    fun `present - custom element call base url validator needs at least an HTTP scheme and host`() = runTest {
-        val presenter = createAppDeveloperSettingsPresenter()
-        presenter.test {
-            skipItems(1)
-            val urlValidator = awaitItem().customElementCallBaseUrlState.validator
-            assertThat(urlValidator("")).isTrue() // We allow empty string to clear the value and use the default one
-            assertThat(urlValidator("test")).isFalse()
-            assertThat(urlValidator("http://")).isFalse()
-            assertThat(urlValidator("geo://test")).isFalse()
-            assertThat(urlValidator("https://call.element.io")).isTrue()
         }
     }
 

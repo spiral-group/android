@@ -102,6 +102,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -177,6 +178,10 @@ class MessageComposerPresenter(
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal var showTextFormatting: Boolean by mutableStateOf(false)
+
+    // AGENT-PLATFORM: the send that has yet to read and clear the composer's text, from the tap on; a tap meanwhile would send it again
+    @Volatile
+    private var takingText: Job? = null
 
     @SuppressLint("UnsafeOptInUsageError")
     @Composable
@@ -292,11 +297,16 @@ class MessageComposerPresenter(
                     }
                 }
                 is MessageComposerEvent.SendMessage -> {
-                    sessionCoroutineScope.sendMessage(
+                    // AGENT-PLATFORM: a second tap before the first send has taken the text sends nothing: a message goes at most once
+                    if (takingText != null) return
+                    takingText = sessionCoroutineScope.sendMessage(
                         markdownTextEditorState = markdownTextEditorState,
                         richTextEditorState = richTextEditorState,
                         slashCommandAction = slashCommandAction,
-                    )
+                    ).also { job ->
+                        // AGENT-PLATFORM: whatever way the send ends
+                        job.invokeOnCompletion { if (takingText === job) takingText = null }
+                    }
                 }
                 is MessageComposerEvent.SendUri -> {
                     val inReplyToEventId = (messageComposerContext.composerMode as? MessageComposerMode.Reply)?.eventId
@@ -583,6 +593,7 @@ class MessageComposerPresenter(
 
         // Reset composer right away
         resetComposer(markdownTextEditorState, richTextEditorState, fromEdit = capturedMode is MessageComposerMode.Edit)
+        if (takingText === coroutineContext[Job]) takingText = null // AGENT-PLATFORM: the text is taken; a new one may go
         when (capturedMode) {
             is MessageComposerMode.Attachment,
             is MessageComposerMode.Normal -> timelineController.invokeOnCurrentTimeline {
@@ -788,7 +799,7 @@ class MessageComposerPresenter(
                     hideImage = false
                 )
                 timelineController.invokeOnCurrentTimeline {
-                    val replyToDetails = loadReplyDetails(draftType.eventId).map(permalinkParser)
+                    val replyToDetails = loadReplyDetails(draftType.eventId).map(permalinkParser, room.sessionId) // AGENT-PLATFORM
                     messageComposerContext.composerMode = MessageComposerMode.Reply(
                         replyToDetails = replyToDetails,
                         // I guess it's fine to always render the image when restoring a draft

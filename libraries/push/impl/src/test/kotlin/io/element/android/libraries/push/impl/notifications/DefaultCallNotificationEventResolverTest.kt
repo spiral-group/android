@@ -24,8 +24,10 @@ import io.element.android.libraries.matrix.test.notification.aNotificationData
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.push.impl.R
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableRingingCallEvent
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.services.toolbox.test.strings.FakeStringProvider
 import kotlinx.coroutines.test.runTest
@@ -77,6 +79,7 @@ class DefaultCallNotificationEventResolverTest {
 
     @Test
     fun `resolve CallNotify - NOTIFY`() = runTest {
+        val stringProvider = FakeStringProvider(defaultResult = "\uD83D\uDCF9 Incoming call") // AGENT-PLATFORM: read below
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
                 sessionId = A_SESSION_ID,
@@ -90,6 +93,7 @@ class DefaultCallNotificationEventResolverTest {
         }
 
         val resolver = createDefaultNotifiableEventResolver(
+            stringProvider = stringProvider, // AGENT-PLATFORM: read below
             clientProvider = FakeMatrixClientProvider(getClient = { Result.success(client) }),
         )
         val expectedResult = NotifiableMessageEvent(
@@ -117,10 +121,14 @@ class DefaultCallNotificationEventResolverTest {
         )
         val result = resolver.resolveEvent(A_SESSION_ID, notificationData)
         assertThat(result.getOrNull()).isEqualTo(expectedResult)
+        // AGENT-PLATFORM: a call that doesn't ring keeps upstream's words
+        assertThat(stringProvider.lastResIdParam).isEqualTo(R.string.notification_incoming_audio_call)
     }
 
+    // AGENT-PLATFORM: a ring that no longer rings says "Missed call" (W1 § 3.3, A18), not upstream's "Incoming call"
     @Test
-    fun `resolve CallNotify - RING but timed out displays the same as NOTIFY`() = runTest {
+    fun `resolve CallNotify - RING but timed out says missed call`() = runTest {
+        val stringProvider = FakeStringProvider(defaultResult = "Missed call")
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
                 sessionId = A_SESSION_ID,
@@ -134,6 +142,7 @@ class DefaultCallNotificationEventResolverTest {
         }
 
         val resolver = createDefaultNotifiableEventResolver(
+            stringProvider = stringProvider, // AGENT-PLATFORM: read below
             clientProvider = FakeMatrixClientProvider(getClient = { Result.success(client) }),
         )
         val expectedResult = NotifiableMessageEvent(
@@ -143,7 +152,7 @@ class DefaultCallNotificationEventResolverTest {
             senderId = A_USER_ID_2,
             roomName = A_ROOM_NAME,
             editedEventId = null,
-            body = "📹 Incoming call",
+            body = "Missed call", // AGENT-PLATFORM: W1 § 3.3
             timestamp = 567L,
             canBeReplaced = false,
             isRedacted = false,
@@ -161,6 +170,7 @@ class DefaultCallNotificationEventResolverTest {
         )
         val result = resolver.resolveEvent(A_SESSION_ID, notificationData)
         assertThat(result.getOrNull()).isEqualTo(expectedResult)
+        assertThat(stringProvider.lastResIdParam).isEqualTo(SpiralStrings.notification_missed_call) // AGENT-PLATFORM: W1 § 3.3
     }
 
     private fun createDefaultNotifiableEventResolver(

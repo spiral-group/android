@@ -1,5 +1,3 @@
-import extension.buildConfigFieldStr
-import extension.readLocalProperty
 import extension.setupDependencyInjection
 import extension.testCommonDependencies
 
@@ -20,46 +18,10 @@ plugins {
 android {
     namespace = "io.element.android.features.call.impl"
 
-    buildFeatures {
-        buildConfig = true
-    }
-
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
-
-    defaultConfig {
-        buildConfigFieldStr(
-            name = "SENTRY_DSN",
-            value = System.getenv("ELEMENT_CALL_SENTRY_DSN")
-                ?: readLocalProperty("features.call.sentry.dsn")
-                ?: ""
-        )
-        buildConfigFieldStr(
-            name = "POSTHOG_USER_ID",
-            value = System.getenv("ELEMENT_CALL_POSTHOG_USER_ID")
-                ?: readLocalProperty("features.call.posthog.userid")
-                ?: ""
-        )
-        buildConfigFieldStr(
-            name = "POSTHOG_API_HOST",
-            value = System.getenv("ELEMENT_CALL_POSTHOG_API_HOST")
-                ?: readLocalProperty("features.call.posthog.api.host")
-                ?: ""
-        )
-        buildConfigFieldStr(
-            name = "POSTHOG_API_KEY",
-            value = System.getenv("ELEMENT_CALL_POSTHOG_API_KEY")
-                ?: readLocalProperty("features.call.posthog.api.key")
-                ?: ""
-        )
-        buildConfigFieldStr(
-            name = "RAGESHAKE_URL",
-            value = System.getenv("ELEMENT_CALL_RAGESHAKE_URL")
-                ?: readLocalProperty("features.call.regeshake.url")
-                ?: ""
-        )
-    }
+    // AGENT-PLATFORM: no Element Call web page, so none of its analytics or rageshake settings (K1-K3 § 6.2)
 }
 
 setupDependencyInjection(generateNodeFactories = false)
@@ -67,6 +29,9 @@ setupDependencyInjection(generateNodeFactories = false)
 dependencies {
     implementation(projects.appconfig)
     implementation(projects.features.enterprise.api)
+    implementation(projects.features.spiralcall.impl) // AGENT-PLATFORM: Spiral's registry, ring rules and call screen (K1-K3 § 6.3)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralpush.api) // AGENT-PLATFORM: the call-waiting channel
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.audio.api)
@@ -82,14 +47,14 @@ dependencies {
     implementation(projects.services.analytics.api)
     implementation(projects.services.appnavstate.api)
     implementation(projects.services.toolbox.api)
-    implementation(libs.androidx.webkit)
     implementation(libs.coil.compose)
+    // AGENT-PLATFORM: no WebView and no element-call: Spiral's calls are features/spiralcall (K1-K3 § 6.2)
     implementation(libs.serialization.json)
-    implementation(libs.element.call.embedded)
-    implementation(projects.features.callnative.api)
     api(projects.features.call.api)
 
     testCommonDependencies(libs, true)
+    testImplementation(projects.features.call.test) // AGENT-PLATFORM
+    testImplementation(projects.features.enterprise.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.featureflag.test)
     testImplementation(projects.libraries.preferences.test)
     testImplementation(projects.libraries.matrix.test)

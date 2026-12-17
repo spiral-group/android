@@ -47,6 +47,14 @@ dependencies {
     implementation(projects.libraries.permissions.noop)
     implementation(projects.services.toolbox.api)
     implementation(projects.appconfig)
+    implementation(projects.features.aiconsent.api) // AGENT-PLATFORM
+    implementation(projects.libraries.sessionStorage.api) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralpush.api) // AGENT-PLATFORM: A13 § 5.5
+    implementation(projects.libraries.testtags) // AGENT-PLATFORM
+    implementation(projects.libraries.uiUtils) // AGENT-PLATFORM: TalkBack stops the identity page's shimmer
+    implementation(projects.libraries.agentplatform.api) // AGENT-PLATFORM: who invited the person (A12-4)
+    implementation(libs.androidx.datastore.preferences) // AGENT-PLATFORM: the invite welcome's flags
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)
@@ -54,6 +62,11 @@ dependencies {
     testImplementation(projects.services.analytics.noop)
     testImplementation(projects.libraries.permissions.test)
     testImplementation(projects.libraries.preferences.test)
+    testImplementation(projects.libraries.preferences.impl) // AGENT-PLATFORM: the one store per account file
     testImplementation(projects.features.lockscreen.test)
     testImplementation(projects.services.toolbox.test)
+    testImplementation(projects.features.aiconsent.test) // AGENT-PLATFORM
+    testImplementation(projects.libraries.sessionStorage.test) // AGENT-PLATFORM
+    testImplementation(projects.libraries.agentplatform.test) // AGENT-PLATFORM
+    testImplementation(libs.serialization.json) // AGENT-PLATFORM
 }

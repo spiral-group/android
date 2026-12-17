@@ -145,7 +145,8 @@ private fun aMediaGalleryState(
     groupedMediaItems = groupedMediaItems,
     mediaBottomSheetState = mediaBottomSheetState,
     snackbarMessage = null,
-    eventSink = {}
+    eventSink = {},
+    loadMoreFailure = null, // AGENT-PLATFORM
 )
 
 fun aGroupedMediaItems(

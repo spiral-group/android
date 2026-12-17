@@ -257,6 +257,37 @@ class DefaultNotificationDrawerManagerTest {
         )
     }
 
+    // AGENT-PLATFORM: the cs and session checks of direct pushes (A13 commit 8) hold for Matrix ones: one posted across a sign-out goes
+    @Test
+    fun `a notification posted while its account signs out is taken back`() = runTest {
+        for (ending in listOf(false, true)) {
+            val cancelled = mutableListOf<Pair<String?, Int>>()
+            val roomMessagesId = NotificationIdProvider.getRoomMessagesNotificationId(A_SESSION_ID)
+            val sut = createDefaultNotificationDrawerManager(
+                notificationDisplayer = FakeNotificationDisplayer(
+                    showNotificationResult = lambdaRecorder { _, _, _ -> true },
+                    cancelNotificationResult = lambdaRecorder { tag, id -> cancelled += tag to id },
+                ),
+                appNavigationStateService = FakeAppNavigationStateService(initialAppNavigationState = anAppNavigationState(isInForeground = false)),
+                activeNotificationsProvider = FakeActiveNotificationsProvider(
+                    getNotificationsForSessionResult = {
+                        listOf(
+                            mockk {
+                                every { id } returns roomMessagesId
+                                every { tag } returns A_ROOM_ID.value
+                            },
+                        )
+                    },
+                    getMessageNotificationsForRoomResult = { _, _, _ -> emptyList() },
+                    getSummaryNotificationResult = { null },
+                ),
+                spiralMatrixPushGate = FakeSpiralMatrixPushGate(isEndingResult = { ending }),
+            )
+            sut.onNotifiableEventsReceived(listOf(aNotifiableMessageEvent()))
+            assertThat(cancelled.contains(A_ROOM_ID.value to roomMessagesId)).isEqualTo(ending)
+        }
+    }
+
     @Test
     fun `when the application is in background, all events trigger a notification`() = testOnNotifiableEventReceived(
         appNavigationState = anAppNavigationState(
@@ -587,6 +618,57 @@ class DefaultNotificationDrawerManagerTest {
         cancelNotificationResult.assertions().isCalledOnce().with(value(A_ROOM_ID.value), value(1))
     }
 
+    // AGENT-PLATFORM: a room opened or read takes its «your move» with its messages (A13 § 9.3)
+    @Test
+    fun `clearMessagesForRoom also cancels the room's moves, and only that room's`() = runTest {
+        val cancelled = mutableListOf<Pair<String?, Int>>()
+        val eventsId = NotificationIdProvider.getRoomEventNotificationId(A_SESSION_ID)
+        val ours = NotificationCreator.spiralActionTag(A_ROOM_ID, "\$post")
+        val other = NotificationCreator.spiralActionTag(A_ROOM_ID_2, "\$post")
+        val sut = createDefaultNotificationDrawerManager(
+            notificationDisplayer = FakeNotificationDisplayer(cancelNotificationResult = lambdaRecorder { tag, id -> cancelled += tag to id }),
+            activeNotificationsProvider = FakeActiveNotificationsProvider(
+                getNotificationsForSessionResult = {
+                    listOf(
+                        mockk {
+                            every { id } returns eventsId
+                            every { tag } returns ours
+                        },
+                        mockk {
+                            every { id } returns eventsId
+                            every { tag } returns other
+                        },
+                    )
+                },
+            ),
+        )
+        sut.clearMessagesForRoom(A_SESSION_ID, A_ROOM_ID)
+        assertThat(cancelled).containsExactly(
+            A_ROOM_ID.value to NotificationIdProvider.getRoomMessagesNotificationId(A_SESSION_ID),
+            ours to eventsId,
+        )
+    }
+
+    @Test
+    fun `clearReadRoomsNotifications cancels the moves of a room that has been read`() = runTest {
+        val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
+        val eventsId = NotificationIdProvider.getRoomEventNotificationId(A_SESSION_ID)
+        val tag = NotificationCreator.spiralActionTag(A_ROOM_ID, "\$post")
+        val sut = createClearReadRoomsManager(
+            cancelNotificationResult = cancelNotificationResult,
+            notifications = listOf(
+                mockk {
+                    every { id } returns eventsId
+                    every { this@mockk.tag } returns tag
+                },
+            ),
+            roomInfo = aRoomInfo(id = A_ROOM_ID),
+        )
+        sut.clearReadRoomsNotifications(A_SESSION_ID)
+        runCurrent()
+        cancelNotificationResult.assertions().isCalledOnce().with(value(tag), value(eventsId))
+    }
+
     @Test
     fun `clearReadRoomsNotifications keeps notifications of rooms with unread messages`() = testKeepsNotification(
         aRoomInfo(id = A_ROOM_ID, numUnreadMessages = 1)
@@ -816,6 +898,7 @@ fun TestScope.createDefaultNotificationDrawerManager(
     sessionObserver: SessionObserver = FakeSessionObserver(),
     analyticsService: FakeAnalyticsService = FakeAnalyticsService(),
     lockScreenService: LockScreenService = FakeLockScreenService(),
+    spiralMatrixPushGate: SpiralMatrixPushGate = FakeSpiralMatrixPushGate(), // AGENT-PLATFORM
 ): DefaultNotificationDrawerManager {
     return DefaultNotificationDrawerManager(
         notificationDisplayer = notificationDisplayer,
@@ -838,5 +921,6 @@ fun TestScope.createDefaultNotificationDrawerManager(
         activeNotificationsProvider = activeNotificationsProvider,
         lockScreenService = lockScreenService,
         sessionObserver = sessionObserver,
+        spiralMatrixPushGate = spiralMatrixPushGate, // AGENT-PLATFORM
     )
 }

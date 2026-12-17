@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<!--
+  The system splash's icon (cold-start-research.md § 4), from API 31: the image the app's first frame draws (SpiralEdgedLogo: Spiral's
+  tile with decision 370's edge, iOS's launch image), centred in the 288 dp an icon without a background is given, so that its tile shows
+  at 96 dp. The system draws an icon that isn't adaptive about 1.78 times larger than its size (measured on API 37, 1080 × 2400 at
+  420 dpi: a 96 dp item came out at 170 dp, a 54 dp one at 96 dp), so the image of 152 dp, its tile 96, is an item of 85.5 dp. Not a
+  vector: the tile is the iOS render with its glass, which a vector can't carry, and the first frame has to match it.
+  The dark image; drawable-v31 has the light. Below API 31: drawable-night.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp">
+    <item
+        android:width="85.5dp"
+        android:height="85.5dp"
+        android:drawable="@drawable/spiral_launch_logo_dark"
+        android:gravity="center" />
+</layer-list>

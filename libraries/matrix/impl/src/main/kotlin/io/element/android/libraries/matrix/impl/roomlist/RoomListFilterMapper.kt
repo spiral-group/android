@@ -34,14 +34,13 @@ internal object RoomListFilterMapper {
      * Base rust filters to always apply across all room lists.
      * These filters ensure we show:
      * - Non-space, non-left rooms (regular rooms user is part of)
-     * - OR space invites (pending space invitations)
      * - With version deduplication enabled
      */
     private val RUST_BASE_FILTERS = listOf(
         Any(
             listOf(
                 All(listOf(NonSpace, NonLeft)),
-                All(listOf(Space, Invite)),
+                // AGENT-PLATFORM: no space invites, spaces are hidden (AD19)
             )
         ),
         DeduplicateVersions

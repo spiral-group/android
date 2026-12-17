@@ -33,6 +33,7 @@ fun SelectedRoom(
     SelectedItem(
         avatarData = roomInfo.getAvatarData(AvatarSize.SelectedRoom),
         avatarType = AvatarType.Room(
+            isDm = roomInfo.isDm, // AGENT-PLATFORM
             heroes = roomInfo.heroes.map { it.getAvatarData(AvatarSize.SelectedRoom) }.toImmutableList(),
             isTombstoned = roomInfo.isTombstoned,
         ),

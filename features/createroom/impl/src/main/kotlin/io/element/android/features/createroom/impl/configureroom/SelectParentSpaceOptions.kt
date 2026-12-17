@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ListSectionHeader
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
@@ -68,7 +70,8 @@ internal fun SelectParentSpaceOptions(
             },
             supportingContent = selectedSpace?.canonicalAlias?.let { alias ->
                 {
-                    Text(text = alias.value, maxLines = 1)
+                    // AGENT-PLATFORM: an ID reads left to right on an RTL screen
+                    Text(text = alias.value, maxLines = 1, style = LocalTextStyle.current.forMatrixId())
                 }
             },
             leadingContent = selectedSpace?.let {
@@ -151,7 +154,8 @@ private fun SelectParentSpaceBottomSheet(
                         {
                             Text(
                                 text = alias.value,
-                                maxLines = 1
+                                maxLines = 1,
+                                style = LocalTextStyle.current.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                             )
                         }
                     },

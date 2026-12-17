@@ -8,6 +8,7 @@
 
 package io.element.android.libraries.matrix.test
 
+import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.HomeserverCapabilitiesProvider
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.analytics.SdkStoreSizes
@@ -42,6 +43,8 @@ import io.element.android.libraries.matrix.api.scanner.ContentScanner
 import io.element.android.libraries.matrix.api.search.MessageSearchService
 import io.element.android.libraries.matrix.api.search.SearchBackfillService
 import io.element.android.libraries.matrix.api.spaces.SpaceService
+import io.element.android.libraries.matrix.api.spiral.AccountEnd
+import io.element.android.libraries.matrix.api.spiral.SpiralClient
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.api.user.MatrixSearchUserResults
@@ -59,6 +62,7 @@ import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
 import io.element.android.libraries.matrix.test.search.FakeMessageSearchService
 import io.element.android.libraries.matrix.test.search.FakeSearchBackfillService
 import io.element.android.libraries.matrix.test.spaces.FakeSpaceService
+import io.element.android.libraries.matrix.test.spiral.FakeSpiralClient
 import io.element.android.libraries.matrix.test.sync.FakeSyncService
 import io.element.android.libraries.matrix.test.verification.FakeSessionVerificationService
 import io.element.android.tests.testutils.lambda.lambdaError
@@ -122,6 +126,7 @@ class FakeMatrixClient(
     private val canReportRoomLambda: () -> Boolean = { false },
     private val isLivekitRtcSupportedLambda: () -> Boolean = { false },
     override val ignoredUsersFlow: StateFlow<ImmutableList<UserId>> = MutableStateFlow(persistentListOf()),
+    var readIgnoredUsersResult: () -> Result<ImmutableList<UserId>> = { Result.success(ignoredUsersFlow.value) }, // AGENT-PLATFORM
     override val ownBeaconInfoUpdates: Flow<BeaconInfoUpdate> = emptyFlow(),
     private val getMaxUploadSizeResult: () -> Result<Long> = { lambdaError() },
     private val getJoinedRoomIdsResult: () -> Result<Set<RoomId>> = { Result.success(emptySet()) },
@@ -140,6 +145,7 @@ class FakeMatrixClient(
     private val enableAutomaticCallStatusLambda: (Boolean) -> Unit = { },
     override val contentScanner: ContentScanner? = null,
     private val isShuttingDownResult: () -> Boolean = { false },
+    override val spiral: SpiralClient = FakeSpiralClient(), // AGENT-PLATFORM
 ) : MatrixClient {
     override val totalUnreadCountFlow = MutableStateFlow(0L)
     var setDisplayNameCalled: Boolean = false
@@ -215,6 +221,8 @@ class FakeMatrixClient(
         return unIgnoreUserResult(userId)
     }
 
+    override suspend fun readIgnoredUsers(): Result<ImmutableList<UserId>> = readIgnoredUsersResult() // AGENT-PLATFORM
+
     override suspend fun createRoom(createRoomParams: CreateRoomParameters): Result<RoomId> = simulateLongTask {
         return createRoomResult(createRoomParams)
     }
@@ -245,6 +253,26 @@ class FakeMatrixClient(
 
     override suspend fun logout(userInitiated: Boolean, ignoreSdkError: Boolean) = simulateLongTask {
         logoutLambda(ignoreSdkError, userInitiated)
+    }
+
+    // AGENT-PLATFORM: A16-5. The whole of [endAccount] runs; when it throws, the check runs and [hasHeldAuthError] says whether the
+    // SDK reported dead credentials meanwhile, as the real client
+    var logoutAfterLambda: (AccountEnd) -> Unit = {}
+    var hasHeldAuthError: () -> Boolean = { false }
+
+    override suspend fun logoutAfter(
+        endAccount: suspend () -> Unit,
+        checkCredentials: suspend () -> Unit,
+        wasSent: (Exception) -> Boolean,
+    ): AccountEnd {
+        try {
+            endAccount()
+        } catch (failure: Exception) {
+            if (wasSent(failure)) runCatchingExceptions { checkCredentials() }
+            if (!hasHeldAuthError()) throw failure
+            return AccountEnd.CredentialsGone.also(logoutAfterLambda)
+        }
+        return AccountEnd.Confirmed.also(logoutAfterLambda)
     }
 
     override fun canDeactivateAccount() = canDeactivateAccountResult()

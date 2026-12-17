@@ -15,6 +15,8 @@ import com.bumble.appyx.core.plugin.Plugin
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.preferences.impl.spiral.privacy.AiConsentRowPresenter // AGENT-PLATFORM
+import io.element.android.features.preferences.impl.spiral.privacy.SpiralPrivacyView // AGENT-PLATFORM
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.di.SessionScope
 
@@ -24,6 +26,7 @@ class ModerationAndSafetyNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val presenter: ModerationAndSafetyPresenter,
+    private val aiConsentPresenter: AiConsentRowPresenter, // AGENT-PLATFORM: W10 § 8.3
 ) : Node(buildContext, plugins = plugins) {
     interface Callback : Plugin {
         fun navigateToBlockedUsers()
@@ -34,8 +37,9 @@ class ModerationAndSafetyNode(
     @Composable
     override fun View(modifier: Modifier) {
         val state = presenter.present()
-        ModerationAndSafetyView(
+        SpiralPrivacyView( // AGENT-PLATFORM: W10 § 8.3
             state = state,
+            aiConsent = aiConsentPresenter.present(),
             modifier = modifier,
             onBackClick = ::navigateUp,
             onOpenBlockedUsers = callback::navigateToBlockedUsers,

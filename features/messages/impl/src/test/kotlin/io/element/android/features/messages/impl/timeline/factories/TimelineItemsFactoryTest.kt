@@ -21,7 +21,10 @@ import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.ThreadSummary
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.OtherState
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
+import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
+import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import io.element.android.libraries.matrix.api.timeline.item.virtual.VirtualTimelineItem
 import io.element.android.libraries.matrix.test.A_THREAD_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
@@ -71,14 +74,15 @@ class TimelineItemsFactoryTest {
         ).inOrder()
     }
 
+    // AGENT-PLATFORM: W3 § 5, as iOS: the later one is less than five minutes after the earlier, strictly
     @Test
-    fun `a gap of exactly five minutes still groups`() = runTest {
+    fun `a gap of exactly five minutes splits the group`() = runTest {
         val positions = groupPositionsOf(
             timestamps = listOf(0L, FIVE_MINUTES),
         )
         assertThat(positions).containsExactly(
-            TimelineItemGroupPosition.First,
-            TimelineItemGroupPosition.Last,
+            TimelineItemGroupPosition.None,
+            TimelineItemGroupPosition.None,
         ).inOrder()
     }
 
@@ -166,6 +170,32 @@ class TimelineItemsFactoryTest {
                 .filterIsInstance<TimelineItem.Event>()
                 .map { (it.content as TimelineItemTextContent).body }
             assertThat(bodies).containsExactly("A regular message")
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `a tools event that isn't an agent's own word, and an unknown event, have no row`() = runTest {
+        val factory = aTimelineItemsFactory(
+            config = TimelineItemsFactoryConfig(
+                computeReadReceipts = false,
+                computeReactions = false,
+            )
+        )
+        val items = listOf(
+            StateContent(stateKey = "", content = OtherState.Custom("com.spiral.tools")),
+            UnknownContent,
+            aMessageContent(body = "A regular message"),
+        ).mapIndexed { index, content ->
+            MatrixTimelineItem.Event(
+                uniqueId = UniqueId("event-$index"),
+                event = anEventTimelineItem(sender = A_USER_ID, content = content),
+            )
+        }
+        factory.timelineItems.test {
+            factory.replaceWith(timelineItems = items)
+            assertThat(awaitItem().filterIsInstance<TimelineItem.Event>().map { it.id }).containsExactly(UniqueId("event-2"))
             cancelAndIgnoreRemainingEvents()
         }
     }

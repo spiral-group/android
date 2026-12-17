@@ -367,7 +367,8 @@ class ConfigureRoomPresenterTest : RobolectricTest() {
             skipItems(1)
             val file = File.createTempFile("test", "jpg")
             try {
-                mediaPreProcessor.givenResult(Result.success(MediaUploadInfo.Image(file, mockk(), mockk())))
+                // AGENT-PLATFORM: no thumbnail; the upload deletes the prepared files, a mocked File can't be
+                mediaPreProcessor.givenResult(Result.success(MediaUploadInfo.Image(file, mockk(), null)))
                 matrixClient.givenUploadMediaResult(Result.failure(AN_EXCEPTION))
 
                 initialState.eventSink(ConfigureRoomEvent.CreateRoom)
@@ -377,6 +378,9 @@ class ConfigureRoomPresenterTest : RobolectricTest() {
                 assertThat(analyticsService.capturedEvents.filterIsInstance<CreatedRoom>()).isEmpty()
 
                 matrixClient.givenUploadMediaResult(Result.success(AN_AVATAR_URL))
+                // AGENT-PLATFORM: the failed upload deleted its prepared file; the retry prepares anew, as the real pre-processor does
+                assertThat(file.exists()).isFalse()
+                file.writeText("again")
                 stateAfterCreateRoom.eventSink(ConfigureRoomEvent.CreateRoom)
                 assertThat(awaitItem().createRoomAction).isInstanceOf(AsyncAction.Uninitialized::class.java)
                 assertThat(awaitItem().createRoomAction).isInstanceOf(AsyncAction.Loading::class.java)

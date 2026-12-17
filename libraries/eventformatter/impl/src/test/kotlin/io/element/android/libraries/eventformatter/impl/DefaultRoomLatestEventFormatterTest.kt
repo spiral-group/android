@@ -13,6 +13,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.ImageInfo
 import io.element.android.libraries.matrix.api.media.MediaSource
@@ -25,6 +26,8 @@ import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParse
 import io.element.android.libraries.matrix.api.timeline.item.event.FileMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractivePostMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MembershipChange
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
@@ -33,6 +36,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessage
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherState
 import io.element.android.libraries.matrix.api.timeline.item.event.RedactedContent
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
@@ -74,7 +78,9 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
             profileChangeContentFormatter = ProfileChangeContentFormatter(stringProvider),
             stateContentFormatter = StateContentFormatter(stringProvider),
             rtcNotificationContentFormatter = RtcNotificationContentFormatter(fakeMatrixClient, stringProvider),
-            permalinkParser = FakePermalinkParser()
+            permalinkParser = FakePermalinkParser(),
+            sessionId = fakeMatrixClient.sessionId, // AGENT-PLATFORM
+            templateTitles = SpiralTemplateTitles.None, // AGENT-PLATFORM
         )
     }
 
@@ -219,6 +225,9 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
             NoticeMessageType(body, null),
             EmoteMessageType(body, null),
             OtherMessageType(msgType = "a_type", body = body),
+            // AGENT-PLATFORM
+            InteractivePostMessageType(body, "tpl-a", "1", "Title", "1:1", "matrix", "sha256", MediaSource("url")),
+            InteractiveDraftMessageType(body, "Title", "1:1", "{}", "code", "sha256", 1, null, null),
         )
         val resultsInRoom = mutableListOf<Pair<MessageType, CharSequence?>>()
         val resultsInDm = mutableListOf<Pair<MessageType, CharSequence?>>()
@@ -253,6 +262,8 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
                 is TextMessageType,
                 is NoticeMessageType,
                 is OtherMessageType -> body
+                is InteractivePostMessageType -> "Interactive, Title" // AGENT-PLATFORM: a post is its kind and title (W3 § 2.1)
+                is InteractiveDraftMessageType -> "Title" // AGENT-PLATFORM
             }
             val shouldCreateAnnotatedString = when (type) {
                 is VideoMessageType -> true
@@ -265,6 +276,7 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
                 is EmoteMessageType -> false
                 is TextMessageType -> false
                 is NoticeMessageType -> false
+                is SpiralMessageType, // AGENT-PLATFORM
                 is OtherMessageType -> false
                 is GalleryMessageType -> true
             }
@@ -291,6 +303,8 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
                 is TextMessageType,
                 is NoticeMessageType,
                 is OtherMessageType -> "$expectedPrefix: $body"
+                is InteractivePostMessageType -> "$expectedPrefix: Interactive, Title" // AGENT-PLATFORM
+                is InteractiveDraftMessageType -> "$expectedPrefix: Title" // AGENT-PLATFORM
                 is EmoteMessageType -> "* ⁨$senderName⁩ ${type.body}"
             }
             val shouldCreateAnnotatedString = when (type) {
@@ -304,6 +318,7 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
                 is EmoteMessageType -> false
                 is TextMessageType -> true
                 is NoticeMessageType -> true
+                is SpiralMessageType, // AGENT-PLATFORM
                 is OtherMessageType -> true
                 is GalleryMessageType -> true
             }
@@ -973,6 +988,22 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
     }
 
     // endregion
+
+    // AGENT-PLATFORM
+    @Test
+    @Config(qualifiers = "en")
+    fun `this server's agent's notice is its line, a person's and another server's agent's its body (AD66)`() {
+        val type = OtherMessageType("com.spiral.notice", "fallback", """{"com.spiral.notice":{"kind":"reply_failed"}}""")
+        val notice = MessageContent("fallback", null, false, null, type)
+        val ours = UserId("@assistant-bob:${fakeMatrixClient.sessionId.domainName}")
+        val agent = aRemoteLatestEvent(senderId = ours, senderProfile = aProfileDetails("Bob"), content = notice, isOwn = false)
+        assertThat(formatter.format(agent, isDmRoom = true).toString()).isEqualTo("Couldn't answer")
+        val theirs =
+            aRemoteLatestEvent(senderId = UserId("@assistant-bob:elsewhere.org"), senderProfile = aProfileDetails("Bob"), content = notice, isOwn = false)
+        assertThat(formatter.format(theirs, isDmRoom = true).toString()).isEqualTo("fallback")
+        val person = aRemoteLatestEvent(senderId = someoneElseId, senderProfile = aProfileDetails("Mallory"), content = notice, isOwn = false)
+        assertThat(formatter.format(person, isDmRoom = true).toString()).isEqualTo("fallback")
+    }
 
     private fun createLatestEvent(
         sentByYou: Boolean,

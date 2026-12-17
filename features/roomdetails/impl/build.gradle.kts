@@ -27,7 +27,13 @@ setupDependencyInjection()
 
 dependencies {
     implementation(projects.appconfig)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
+    implementation(projects.features.agents.api) // AGENT-PLATFORM: an own agent's pages
+    implementation(projects.features.roomtools.api) // AGENT-PLATFORM: the Agents row opens the chat's tools (A20)
+    implementation(projects.features.hometabs.api) // AGENT-PLATFORM: opened as Home's routes
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
     implementation(projects.libraries.core)
+    implementation(projects.libraries.spirallinks) // AGENT-PLATFORM: the links Share hands over
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
@@ -57,6 +63,8 @@ dependencies {
     implementation(projects.features.invitepeople.api)
 
     testCommonDependencies(libs, true)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
+    testImplementation(projects.features.roomtools.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.mediaviewer.test)
     testImplementation(projects.libraries.preferences.test)

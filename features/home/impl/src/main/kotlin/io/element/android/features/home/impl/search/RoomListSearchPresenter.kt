@@ -51,6 +51,10 @@ class RoomListSearchPresenter(
                     isSearchActive = !isSearchActive
                     searchQuery.clearText()
                 }
+                is RoomListSearchEvent.SetSearchVisibility -> if (isSearchActive != event.isVisible) { // AGENT-PLATFORM
+                    isSearchActive = event.isVisible
+                    searchQuery.clearText()
+                }
                 is RoomListSearchEvent.UpdateVisibleRange -> coroutineScope.launch {
                     dataSource.updateVisibleRange(visibleRange = event.range)
                 }

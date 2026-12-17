@@ -15,12 +15,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner // AGENT-PLATFORM
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
@@ -29,7 +29,6 @@ import io.element.android.appconfig.MessageComposerConfig
 import io.element.android.features.location.api.live.ActiveLiveLocationShareManager
 import io.element.android.features.location.api.live.isCurrentlySharing
 import io.element.android.features.messages.api.timeline.HtmlConverterProvider
-import io.element.android.features.messages.impl.MessagesState.Threads
 import io.element.android.features.messages.impl.actionlist.ActionListState
 import io.element.android.features.messages.impl.actionlist.model.TimelineItemAction
 import io.element.android.features.messages.impl.crypto.identity.IdentityChangeState
@@ -37,7 +36,7 @@ import io.element.android.features.messages.impl.link.LinkState
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerEvent
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerState
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerState
-import io.element.android.features.messages.impl.timeline.MarkAsFullyRead
+import io.element.android.features.messages.impl.spiral.drafts.SpiralPostMenu // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.SelectionAction
 import io.element.android.features.messages.impl.timeline.SelectionState
 import io.element.android.features.messages.impl.timeline.TimelineController
@@ -45,10 +44,15 @@ import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineState
 import io.element.android.features.messages.impl.timeline.components.customreaction.CustomReactionState
 import io.element.android.features.messages.impl.timeline.components.reactionsummary.ReactionSummaryState
+import io.element.android.features.messages.impl.timeline.components.receipt.bottomsheet.ReadReceiptBottomSheetEvent // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.components.receipt.bottomsheet.ReadReceiptBottomSheetState
 import io.element.android.features.messages.impl.timeline.isSelectionModeActive
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.TimelineItemReadReceipts // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralDraftContent // AGENT-PLATFORM
+import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
@@ -60,6 +64,8 @@ import io.element.android.features.messages.impl.voicemessages.composer.DefaultV
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationEvent
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationState
+import io.element.android.libraries.agents.api.AgentsStore // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.isOwnAgentPaused // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
@@ -73,10 +79,10 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.designsystem.utils.snackbar.collectSnackbarMessageAsState
-import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.emoji.api.recentemojis.AddRecentEmoji
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
+import io.element.android.libraries.matrix.api.core.EventId // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.toThreadId
 import io.element.android.libraries.matrix.api.encryption.EncryptionService
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
@@ -90,22 +96,23 @@ import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.SendTarget
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
 import io.element.android.libraries.matrix.api.timeline.item.event.toEventOrTransactionId
+import io.element.android.libraries.matrix.ui.messages.reply.InReplyToDetails // AGENT-PLATFORM
 import io.element.android.libraries.matrix.ui.messages.reply.map
 import io.element.android.libraries.matrix.ui.model.dmUserStatus
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.room.getDirectRoomMember
+import io.element.android.libraries.matrix.ui.room.rememberPeopleCount // AGENT-PLATFORM
+import io.element.android.libraries.matrix.ui.spiral.PeoplePresence // AGENT-PLATFORM
+import io.element.android.libraries.matrix.ui.spiral.collectPerson // AGENT-PLATFORM
+import io.element.android.libraries.spiralconnection.SyncConnection // AGENT-PLATFORM
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsService
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.util.concurrent.atomic.AtomicBoolean
 
 @AssistedInject
 class MessagesPresenter(
@@ -135,9 +142,11 @@ class MessagesPresenter(
     private val encryptionService: EncryptionService,
     private val featureFlagService: FeatureFlagService,
     private val addRecentEmoji: AddRecentEmoji,
-    private val markAsFullyRead: MarkAsFullyRead,
     private val liveLocationShareManager: ActiveLiveLocationShareManager,
-    @SessionCoroutineScope private val sessionCoroutineScope: CoroutineScope,
+    private val spiralPostMenu: SpiralPostMenu, // AGENT-PLATFORM: a draft's «Code», «Change» on an own post (I6)
+    private val peoplePresence: PeoplePresence, // AGENT-PLATFORM: the header's presence line (W3 § 14)
+    private val agentsStore: AgentsStore, // AGENT-PLATFORM: the owner's paused agent reads «Paused» in the header
+    private val syncConnection: SyncConnection, // AGENT-PLATFORM: the header's «Connecting…» (operator, 2026-12-12)
 ) : Presenter<MessagesState> {
     @AssistedFactory
     interface Factory {
@@ -154,13 +163,10 @@ class MessagesPresenter(
         timelineMode = timelineController.mainTimelineMode()
     )
 
-    private val markingAsReadAndExiting = AtomicBoolean(false)
-
     @Composable
     override fun present(): MessagesState {
         htmlConverterProvider.Update()
 
-        val coroutineScope = rememberCoroutineScope()
         val roomInfo by room.roomInfoFlow.collectAsState()
         val localCoroutineScope = rememberCoroutineScope()
         val composerState = composerPresenter.present()
@@ -176,13 +182,7 @@ class MessagesPresenter(
         val pinnedMessagesBannerState = pinnedMessagesBannerPresenter.present()
         val roomCallState = roomCallStatePresenter.present()
         val roomMemberModerationState = roomMemberModerationPresenter.present()
-        val threadsList by produceState(persistentListOf()) {
-            room.threadsListService.subscribeToItemUpdates()
-                .onStart { room.threadsListService.paginate() }
-                .collectLatest { value = it.toImmutableList() }
-        }
-
-        val canOpenThreadList by featureFlagService.isFeatureEnabledFlow(FeatureFlags.Threads).collectAsState(initial = false)
+        // AGENT-PLATFORM: no thread list read here: it opens from room details' Threads row (decision 344)
         val isCurrentlySharingLiveLocationInRoom by remember { liveLocationShareManager.isCurrentlySharing(room.roomId) }.collectAsState()
 
         val userEventPermissions by room.permissionsAsState(UserEventPermissions.DEFAULT) { perms ->
@@ -226,7 +226,19 @@ class MessagesPresenter(
         var dmUserVerificationState by remember { mutableStateOf<IdentityState?>(null) }
 
         val membersState by room.membersStateFlow.collectAsState()
+        // AGENT-PLATFORM: the header's people, as «People» counts them (operator, 2026-12-04)
+        val peopleCount = room.rememberPeopleCount(membersState, roomInfo.joinedMembersCount)
         val dmRoomMember by room.getDirectRoomMember(membersState)
+        // AGENT-PLATFORM: a direct chat's other person's or agent's presence, asked as the screen's person (W3 § 14, W10 § 7.5)
+        val dmOther = dmRoomMember?.userId?.takeIf { roomInfo.isDm }
+        val dmPresence = peoplePresence.collectPerson(
+            user = dmOther,
+            isAgentPaused = agentsStore.isOwnAgentPaused(dmOther),
+            lifecycle = LocalLifecycleOwner.current.lifecycle,
+        )
+        // AGENT-PLATFORM: «Connecting…» while sync isn't live; a room opened out of reach says so on its first frame (operator, 2026-12-12)
+        val isConnectingNow = remember { syncConnection.isConnectingNow() }
+        val isConnecting by remember { syncConnection.isConnecting() }.collectAsState(initial = isConnectingNow)
         val roomMemberIdentityStateChanges = identityChangeState.roomMemberIdentityStateChanges
 
         // The top bar should show a "history" icon if:
@@ -260,6 +272,7 @@ class MessagesPresenter(
                         timelineState = timelineState,
                         timelineProtectionState = timelineProtectionState,
                         redactEventAction = redactEventAction,
+                        readReceiptBottomSheetState = readReceiptBottomSheetState, // AGENT-PLATFORM
                     )
                 }
                 is MessagesEvent.ConfirmSelectionAction -> {
@@ -309,21 +322,9 @@ class MessagesPresenter(
                 MessagesEvent.ShowLiveLocationShare -> {
                     navigator.navigateToCurrentLiveLocation()
                 }
-                is MessagesEvent.MarkAsFullyReadAndExit -> if (!markingAsReadAndExiting.getAndSet(true)) {
-                    coroutineScope.launch {
-                        val latestEventId = room.liveTimeline.getLatestEventId().getOrElse {
-                            Timber.w(it, "Failed to get latest event id to mark as fully read")
-                            null
-                        }
-                        latestEventId?.let { eventId ->
-                            sessionCoroutineScope.launch {
-                                markAsFullyRead(room.roomId, eventId)
-                            }
-                        }
-                        navigator.close()
-                    }.invokeOnCompletion {
-                        markingAsReadAndExiting.set(false)
-                    }
+                // AGENT-PLATFORM: Reply from the media viewer (W10 § 6.1), where the person may send
+                is MessagesEvent.ReplyTo -> if (userEventPermissions.canSendMessage) {
+                    localCoroutineScope.launch { handleReplyTo(event.eventId, composerState, timelineProtectionState) }
                 }
             }
         }
@@ -356,11 +357,10 @@ class MessagesPresenter(
             roomMemberModerationState = roomMemberModerationState,
             topBarSharedHistoryIcon = topBarSharedHistoryIcon,
             successorRoom = roomInfo.successorRoom,
-            threads = Threads(
-                hasThreads = canOpenThreadList && threadsList.isNotEmpty(),
-                // TODO calculate this properly based on the thread list and the read state of each thread
-                hasUnreadThreads = false,
-            ),
+            // AGENT-PLATFORM: people, as «People» counts them: this server's agents are in the Agents row (operator, 2026-12-04)
+            peopleCount = peopleCount,
+            dmPresence = dmPresence, // AGENT-PLATFORM
+            isConnecting = isConnecting, // AGENT-PLATFORM
             showLiveLocationShareBanner = isCurrentlySharingLiveLocationInRoom &&
                 timelineState.timelineMode !is Timeline.Mode.Thread &&
                 !timelineState.isSelectionModeActive,
@@ -404,6 +404,7 @@ class MessagesPresenter(
         enableTextFormatting: Boolean,
         timelineState: TimelineState,
         redactEventAction: MutableState<AsyncAction<Unit>>,
+        readReceiptBottomSheetState: ReadReceiptBottomSheetState, // AGENT-PLATFORM
     ) = launch {
         when (action) {
             TimelineItemAction.CopyText -> handleCopyContents(targetEvent)
@@ -441,6 +442,16 @@ class MessagesPresenter(
             TimelineItemAction.ViewInTimeline -> Unit
             TimelineItemAction.RetrySending -> handleRetrySending(targetEvent)
             TimelineItemAction.AbortSending -> handleActionAbortSend(targetEvent)
+            // AGENT-PLATFORM: everyone who reached the message, furthest first, from the room's read progress (W3 § 4)
+            TimelineItemAction.SeenBy -> {
+                val progress = timelineState.readProgress ?: return@launch
+                val eventId = targetEvent.eventId ?: return@launch
+                val readers = TimelineItemReadReceipts(progress.seenBy(eventId))
+                readReceiptBottomSheetState.eventSink(ReadReceiptBottomSheetEvent.EventSelected(targetEvent.copy(readReceiptState = readers)))
+            }
+            // AGENT-PLATFORM: interactive posts (I6 § 2.5.6, § 2.8)
+            TimelineItemAction.SpiralCode -> (targetEvent.content as? SpiralDraftContent)?.draft?.let(spiralPostMenu::showCode)
+            TimelineItemAction.SpiralChangePost -> (targetEvent.content as? SpiralPostContent)?.let(spiralPostMenu::change)
         }
     }
 
@@ -621,13 +632,33 @@ class MessagesPresenter(
     ) {
         if (targetEvent.eventId == null) return
         timelineController.invokeOnCurrentTimeline {
-            val replyToDetails = loadReplyDetails(targetEvent.eventId).map(permalinkParser)
+            val replyToDetails = loadReplyDetails(targetEvent.eventId).map(permalinkParser, room.sessionId) // AGENT-PLATFORM
             val composerMode = MessageComposerMode.Reply(
                 replyToDetails = replyToDetails,
                 hideImage = timelineProtectionState.hideMediaContent(targetEvent.eventId, targetEvent.isMine),
             )
             composerState.eventSink(
                 MessageComposerEvent.SetMode(composerMode)
+            )
+        }
+    }
+
+    // AGENT-PLATFORM: as handleActionReply, by id alone: the picture may not be among the loaded rows (A16 plan § 3.1)
+    private suspend fun handleReplyTo(
+        eventId: EventId,
+        composerState: MessageComposerState,
+        timelineProtectionState: TimelineProtectionState,
+    ) {
+        timelineController.invokeOnCurrentTimeline {
+            val replyToDetails = loadReplyDetails(eventId).map(permalinkParser, room.sessionId)
+            val isMine = (replyToDetails as? InReplyToDetails.Ready)?.senderId == room.sessionId
+            composerState.eventSink(
+                MessageComposerEvent.SetMode(
+                    MessageComposerMode.Reply(
+                        replyToDetails = replyToDetails,
+                        hideImage = timelineProtectionState.hideMediaContent(eventId, isMine),
+                    )
+                )
             )
         }
     }
@@ -658,7 +689,7 @@ class MessagesPresenter(
             },
             onFailure = {
                 Timber.e(it, "Failed to get permalink for event ${event.eventId}")
-                snackbarDispatcher.post(SnackbarMessage(CommonStrings.common_error))
+                snackbarDispatcher.post(SnackbarMessage(CommonStrings.error_failed_creating_the_permalink)) // AGENT-PLATFORM: W2 § 8
             }
         )
     }
@@ -667,6 +698,7 @@ class MessagesPresenter(
         val content = when (event.content) {
             is TimelineItemTextBasedContent -> event.content.body
             is TimelineItemStateContent -> event.content.body
+            is SpiralContent -> event.content.plainBody ?: return // AGENT-PLATFORM: a call summary's body (W3 § 10.4)
             else -> return
         }
         clipboardHelper.copyPlainText(content) {

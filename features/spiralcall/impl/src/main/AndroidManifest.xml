@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- LiveKit's screen capture: Spiral publishes no screen (iPhone 1.0.3 neither), so neither its service nor the
+         permission for its foreground type ships, and Play needs no media-projection declaration (K1-K3 § 6.5). -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
+        tools:node="remove" />
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+
+    <application>
+        <service
+            android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
+            tools:node="remove" />
+
+        <!-- The calls' foreground service (K1-K3 § 6.5): microphone and camera only, never the phone-call or media-projection types. -->
+        <service
+            android:name=".service.SpiralCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera"
+            android:stopWithTask="false" />
+
+        <receiver
+            android:name=".service.SpiralCallActionReceiver"
+            android:exported="false" />
+
+        <!-- The call's screen (K1-K3 § 6.7), in the call's task with the ring's screen; not exported, opened by our own intents.
+             Picture-in-picture while video is live; the window's resizes are configuration changes, never a recreation. -->
+        <activity
+            android:name=".ui.SpiralCallActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:taskAffinity="${applicationId}.call" />
+    </application>
+
+</manifest>

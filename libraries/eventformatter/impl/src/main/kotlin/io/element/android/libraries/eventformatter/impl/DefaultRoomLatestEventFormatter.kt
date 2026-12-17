@@ -12,7 +12,10 @@ import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.core.extensions.DEFAULT_SAFE_LENGTH
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.eventformatter.api.RoomLatestEventFormatter
+import io.element.android.libraries.eventformatter.api.SpiralPlainText
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.eventformatter.impl.mode.RenderingMode
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
 import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
@@ -36,6 +39,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
 import io.element.android.libraries.matrix.api.timeline.item.event.RedactedContent
 import io.element.android.libraries.matrix.api.timeline.item.event.RoomMembershipContent
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
@@ -57,6 +61,8 @@ class DefaultRoomLatestEventFormatter(
     private val stateContentFormatter: StateContentFormatter,
     private val rtcNotificationContentFormatter: RtcNotificationContentFormatter,
     private val permalinkParser: PermalinkParser,
+    private val sessionId: SessionId, // AGENT-PLATFORM: whose server's agents word their notices
+    private val templateTitles: SpiralTemplateTitles, // AGENT-PLATFORM: a catalogue post in the reader's language (I7 § 2.5)
 ) : RoomLatestEventFormatter {
     override fun format(
         latestEvent: LatestEventValue.Local,
@@ -88,7 +94,10 @@ class DefaultRoomLatestEventFormatter(
         senderDisambiguatedDisplayName: String
     ): CharSequence? {
         return when (content) {
-            is MessageContent -> content.process(senderDisambiguatedDisplayName, isDmRoom, isOutgoing)
+            // AGENT-PLATFORM: W3 § 10.2
+            is MessageContent -> SpiralPlainText.of(content.type, senderId, sessionId, templateTitles) { id, args -> sp.getString(id, *args) }
+                ?.prefixIfNeeded(senderDisambiguatedDisplayName, isDmRoom, isOutgoing)
+                ?: content.process(senderDisambiguatedDisplayName, isDmRoom, isOutgoing)
             is RedactedContent -> {
                 val message = sp.getString(CommonStrings.common_message_removed)
                 message.prefixIfNeeded(senderDisambiguatedDisplayName, isDmRoom, isOutgoing)
@@ -168,6 +177,7 @@ class DefaultRoomLatestEventFormatter(
             is OtherMessageType -> {
                 messageType.body
             }
+            is SpiralMessageType -> messageType.body // AGENT-PLATFORM
             is GalleryMessageType -> {
                 messageType.body.prefixWith(sp.getString(CommonStrings.common_gallery))
             }

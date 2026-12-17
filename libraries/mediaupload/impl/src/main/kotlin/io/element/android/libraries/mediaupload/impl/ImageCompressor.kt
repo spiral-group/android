@@ -40,13 +40,14 @@ class ImageCompressor(
         mimeType: String,
         orientation: Int = ExifInterface.ORIENTATION_UNDEFINED,
         desiredQuality: Int = 78,
+        dir: File, // AGENT-PLATFORM: the pre-processing job's own folder
     ): Result<ImageCompressionResult> = withContext(dispatchers.io) {
         runCatchingExceptions {
             val format = mimeTypeToCompressFormat(mimeType)
             val extension = mimeTypeToCompressFileExtension(mimeType)
             val compressedBitmap = compressToBitmap(inputStreamProvider, resizeMode, orientation).getOrThrow()
             // Encode bitmap to the destination temporary file
-            val tmpFile = context.createTmpFile(extension = extension)
+            val tmpFile = context.createTmpFile(baseDir = dir, extension = extension) // AGENT-PLATFORM: in the job's folder
             tmpFile.outputStream().use {
                 compressedBitmap.compress(format, desiredQuality, it)
             }

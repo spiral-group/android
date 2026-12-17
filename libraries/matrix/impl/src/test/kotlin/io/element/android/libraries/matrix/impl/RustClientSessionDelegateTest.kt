@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import uniffi.matrix_sdk_common.BackgroundTaskFailureReason
+import kotlin.coroutines.EmptyCoroutineContext // AGENT-PLATFORM
 
 class RustClientSessionDelegateTest {
     @Test
@@ -75,4 +76,6 @@ fun TestScope.aRustClientSessionDelegate(
     sessionStore = sessionStore,
     appCoroutineScope = this,
     analyticsService = analyticsService,
+    // AGENT-PLATFORM: replays run on the test's scheduler
+    replayContext = EmptyCoroutineContext,
 )

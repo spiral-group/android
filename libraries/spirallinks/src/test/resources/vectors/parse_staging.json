@@ -1,0 +1,8 @@
+[
+  ["https://staging.spiral.md/@alice", "user", "@alice:staging.spiral.md"],
+  ["https://spiral.md/@alice", null],
+  ["spiral:///@alice", "user", "@alice:staging.spiral.md"],
+  ["https://staging.spiral.md/!PGBmctdJNFwoAOHtvM", "room", "!PGBmctdJNFwoAOHtvM:staging.spiral.md"],
+  ["https://staging.spiral.md/join/Qz8Hf72Kd91", "invite", "Qz8Hf72Kd91"],
+  ["https://staging.spiral.md/catalog/poll", "catalog", "poll"]
+]

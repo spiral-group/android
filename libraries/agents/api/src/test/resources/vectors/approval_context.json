@@ -1,0 +1,13 @@
+[
+ {"snapshot":{"visitor_mxid":"@a:s"},"type":"first_contact","counterpart":"@a:s"},
+ {"snapshot":{"visitor_mxid":""},"type":"generic","counterpart":null},
+ {"snapshot":{"sender_mxid":" @b:s "},"type":"generic","counterpart":"@b:s"},
+ {"snapshot":{"sender_mxid":"b"},"type":"generic","counterpart":null},
+ {"snapshot":{},"type":"generic","counterpart":null},
+ {"snapshot":{"kind":"cold_outreach","target_mxid":"@c:s","warnings":["first_contact",1]},"type":"cold_outreach","counterpart":"@c:s","warnings":["first_contact"]},
+ {"snapshot":{"kind":"cold_outreach"},"type":"cold_outreach","counterpart":null,"warnings":[]},
+ {"snapshot":{"kind":"block_sender","target_mxid":"@d:s","room_kind":"direct_message","reason":"R","user_message":"M","room_id":"!r:s"},"type":"block_request","counterpart":"@d:s","room":"!r:s","direct":true,"reason":"R","message":"M"},
+ {"snapshot":{"kind":"block_sender","target_mxid":"@d:s","room_kind":"group_room","reason":" "},"type":"block_request","counterpart":"@d:s","room":"!t:s","direct":false,"reason":"D","message":null},
+ {"snapshot":{"kind":"block_sender","target_mxid":"d"},"type":"unknown","counterpart":null},
+ {"snapshot":{"kind":"later","visitor_mxid":"@a:s"},"type":"unknown","counterpart":null}
+]

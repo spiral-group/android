@@ -96,9 +96,10 @@ interface Timeline : AutoCloseable {
      * Fails with a `CannotPaginate` error when the corresponding status does not allow it, for instance because a pagination is already running.
      *
      * @param direction whether to load older or newer events.
+     * @param pageSize how many events to ask for; null for the default page.
      * @return whether the end of the timeline has been reached in that direction.
      */
-    suspend fun paginate(direction: PaginationDirection): Result<Boolean>
+    suspend fun paginate(direction: PaginationDirection, pageSize: Int? = null): Result<Boolean> // AGENT-PLATFORM: the opening's own page (W3 § 3.7)
 
     /** Whether older events are being loaded and whether more remain; pinned event timelines start with nothing more to load. */
     val backwardPaginationStatus: StateFlow<PaginationStatus>

@@ -21,4 +21,7 @@ dependencies {
     implementation(libs.metro.gradle.plugin)
     implementation(libs.ksp.gradle.plugin)
     implementation(libs.compose.compiler.plugin)
+    // AGENT-PLATFORM: the tests of what Spiral adds here.
+    testImplementation(libs.test.junit)
+    testImplementation(libs.test.truth)
 }

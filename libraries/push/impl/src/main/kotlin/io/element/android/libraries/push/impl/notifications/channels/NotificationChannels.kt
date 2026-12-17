@@ -34,11 +34,12 @@ import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.push.api.notifications.NotificationSoundUpdater
 import io.element.android.libraries.push.impl.R
+import io.element.android.libraries.spiralpush.api.SpiralChannels
 import io.element.android.services.toolbox.api.strings.StringProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicReference
 
 /* ==========================================================================================
  * IDs for channels
@@ -64,6 +65,14 @@ internal fun ringingCallNotificationChannelId(version: Int): String =
  * channels when the user picks a new sound URI in settings.
  */
 interface NotificationChannels : NotificationSoundUpdater {
+    /**
+     * Creates the channels, reading the sound settings first. Suspends on storage and makes binder calls: never from the main
+     * thread. Spiral's `SpiralNotificationChannels.create` is the one caller. Until it has run in this process, the ids below
+     * are the versions the system already has, which an earlier process created, so a notification posted from a process that
+     * a tap on a notification started finds its channel.
+     */
+    suspend fun createNotificationChannels() // AGENT-PLATFORM: no longer in the constructor, which the main thread ran (ANR)
+
     /**
      * Get the channel for incoming call.
      * @param ring true if the device should ring when receiving the call.
@@ -99,20 +108,20 @@ class DefaultNotificationChannels(
     private val enterpriseService: EnterpriseService,
     private val appPreferencesStore: AppPreferencesStore,
 ) : NotificationChannels {
-    @Volatile private var currentNoisyChannelId: String = NOISY_NOTIFICATION_CHANNEL_ID_BASE
-    @Volatile private var currentRingingCallChannelId: String = RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE
+    // AGENT-PLATFORM: unknown until the channels are created or found in the system (see noisyChannelId)
+    private val currentNoisyChannelId = AtomicReference<String?>(null)
+    private val currentRingingCallChannelId = AtomicReference<String?>(null)
 
     // Serializes concurrent recreate* calls; readers stay lock-free via @Volatile on the id fields.
     private val recreateLock = Any()
 
-    init {
-        createNotificationChannels()
-    }
+    // AGENT-PLATFORM: the constructor creates nothing. Run on the main thread by the DI graph at the first sign-in, its
+    // runBlocking waited for a DataStore edit queued behind one whose transform needed the main thread: an ANR (ANDROID-PLAN).
 
     /**
      * Create notification channels.
      */
-    private fun createNotificationChannels() {
+    override suspend fun createNotificationChannels() { // AGENT-PLATFORM: suspends instead of blocking
         if (!supportNotificationChannels()) {
             return
         }
@@ -121,22 +130,21 @@ class DefaultNotificationChannels(
 
         // Single-snapshot read; keep this path minimal — extra ContentResolver lookups here would
         // risk a cold-start ANR.
-        val config = runBlocking {
-            val initial = appPreferencesStore.getNotificationSoundChannelConfig()
-            // Pre-dialog builds mapped the noisy `SystemDefault` to our bundled message.mp3.
-            // Now `SystemDefault` means Android's system tone, so untouched legacy state would
-            // silently flip sound. Promote it to `ElementDefault` once, gated on version==0 so the
-            // migration is idempotent.
-            if (initial.messageSoundVersion == 0 && initial.messageSound == NotificationSound.SystemDefault) {
-                appPreferencesStore.setMessageSoundAndIncrementVersion(NotificationSound.ElementDefault, title = null)
-                appPreferencesStore.getNotificationSoundChannelConfig()
-            } else {
-                initial
-            }
+        // AGENT-PLATFORM: suspends, where upstream's runBlocking held the main thread
+        val initial = appPreferencesStore.getNotificationSoundChannelConfig()
+        // Pre-dialog builds mapped the noisy `SystemDefault` to our bundled message.mp3.
+        // Now `SystemDefault` means Android's system tone, so untouched legacy state would
+        // silently flip sound. Promote it to `ElementDefault` once, gated on version==0 so the
+        // migration is idempotent.
+        val config = if (initial.messageSoundVersion == 0 && initial.messageSound == NotificationSound.SystemDefault) {
+            appPreferencesStore.setMessageSoundAndIncrementVersion(NotificationSound.ElementDefault, title = null)
+            appPreferencesStore.getNotificationSoundChannelConfig()
+        } else {
+            initial
         }
 
-        currentNoisyChannelId = noisyNotificationChannelId(config.messageSoundVersion)
-        currentRingingCallChannelId = ringingCallNotificationChannelId(config.callRingtoneVersion)
+        val noisyChannelId = noisyNotificationChannelId(config.messageSoundVersion) // AGENT-PLATFORM: locals, the fields are nullable
+        val ringingCallChannelId = ringingCallNotificationChannelId(config.callRingtoneVersion) // AGENT-PLATFORM
 
         // Migration - the noisy channel was deleted and recreated when sound preference was changed (id was DEFAULT_NOISY_NOTIFICATION_CHANNEL_ID_BASE
         // + currentTimeMillis).
@@ -154,6 +162,7 @@ class DefaultNotificationChannels(
             "DEFAULT_NOISY_NOTIFICATION_CHANNEL_ID",
             "CALL_NOTIFICATION_CHANNEL_ID",
             "CALL_NOTIFICATION_CHANNEL_ID_V2",
+            CALL_NOTIFICATION_CHANNEL_ID, // AGENT-PLATFORM: not created any more (AD35); deleted where an earlier build made it
             "LISTEN_FOR_EVENTS_NOTIFICATION_CHANNEL_ID",
         )) {
             notificationManager.getNotificationChannel(channelId)?.let {
@@ -161,15 +170,15 @@ class DefaultNotificationChannels(
             }
         }
         // Drop older versioned channels; only the current one remains.
-        deleteStaleVersionedChannels(NOISY_NOTIFICATION_CHANNEL_ID_BASE, currentNoisyChannelId)
-        deleteStaleVersionedChannels(RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE, currentRingingCallChannelId)
+        deleteStaleVersionedChannels(NOISY_NOTIFICATION_CHANNEL_ID_BASE, noisyChannelId) // AGENT-PLATFORM
+        deleteStaleVersionedChannels(RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE, ringingCallChannelId) // AGENT-PLATFORM
 
         // Default notification importance: shows everywhere, makes noise, but does not visually intrude.
         val noisySoundUri = resolveNoisySoundUri(config.messageSound)
         grantSoundUriToSystem(noisySoundUri)
         notificationManager.createNotificationChannel(
             buildNoisyChannel(
-                channelId = currentNoisyChannelId,
+                channelId = noisyChannelId, // AGENT-PLATFORM
                 soundUri = noisySoundUri,
                 accentColor = accentColor,
             )
@@ -189,34 +198,47 @@ class DefaultNotificationChannels(
                 .build()
         )
 
-        // Register a channel for incoming and in progress call notifications with no ringing
-        notificationManager.createNotificationChannel(
-            NotificationChannelCompat.Builder(
-                CALL_NOTIFICATION_CHANNEL_ID,
-                NotificationManagerCompat.IMPORTANCE_HIGH
-            )
-                .setName(stringProvider.getString(R.string.notification_channel_call).ifEmpty { "Call" })
-                .setDescription(stringProvider.getString(R.string.notification_channel_call))
-                .setVibrationEnabled(true)
-                .setLightsEnabled(true)
-                .setLightColor(accentColor)
-                .build()
-        )
+        // AGENT-PLATFORM: no channel for calls that don't ring: a missed call and a non-ringing notice go to Messages (AD35, W1 § 4)
 
         // Register a channel for incoming call notifications which will ring the device when received
         val ringingSoundUri = resolveRingingSoundUri(config.callRingtone)
         grantSoundUriToSystem(ringingSoundUri)
         notificationManager.createNotificationChannel(
             buildRingingCallChannel(
-                channelId = currentRingingCallChannelId,
+                channelId = ringingCallChannelId, // AGENT-PLATFORM
                 soundUri = ringingSoundUri,
                 accentColor = accentColor,
             )
         )
+        // AGENT-PLATFORM: published once the channels exist, as recreate* does
+        currentNoisyChannelId.set(noisyChannelId)
+        currentRingingCallChannelId.set(ringingCallChannelId)
+    }
+
+    // AGENT-PLATFORM: before this process created the channels (a process that a tap on a notification started), the version
+    // the system has, which deleteStaleVersionedChannels keeps alone; the base id when there is none, not remembered. What it
+    // finds is kept only while nothing else was published meanwhile: a create() or recreate* that ran during the lookup wins.
+    private fun noisyChannelId(): String = currentOrExisting(currentNoisyChannelId, NOISY_NOTIFICATION_CHANNEL_ID_BASE)
+
+    private fun ringingCallChannelId(): String = currentOrExisting(currentRingingCallChannelId, RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE)
+
+    private fun currentOrExisting(current: AtomicReference<String?>, baseId: String): String {
+        current.get()?.let { return it }
+        val found = existingVersionOf(baseId) ?: return current.get() ?: baseId
+        return if (current.compareAndSet(null, found)) found else current.get() ?: found
+    }
+
+    private fun existingVersionOf(baseId: String): String? {
+        if (!supportNotificationChannels()) return null
+        return notificationManager.notificationChannels
+            .map { it.id }
+            .filter { it == baseId || it.startsWith("${baseId}_v") }
+            .maxByOrNull { it.removePrefix(baseId).removePrefix("_v").toIntOrNull() ?: 0 }
     }
 
     private fun buildNoisyChannel(channelId: String, soundUri: Uri?, accentColor: Int): NotificationChannelCompat {
-        val builder = NotificationChannelCompat.Builder(channelId, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+        // AGENT-PLATFORM: HIGH, a banner over the screen as on iPhone (AD35)
+        val builder = NotificationChannelCompat.Builder(channelId, NotificationManagerCompat.IMPORTANCE_HIGH)
             .setName(stringProvider.getString(R.string.notification_channel_noisy).ifEmpty { "Noisy notifications" })
             .setDescription(stringProvider.getString(R.string.notification_channel_noisy))
             .setVibrationEnabled(true)
@@ -240,6 +262,7 @@ class DefaultNotificationChannels(
         val builder = NotificationChannelCompat.Builder(channelId, NotificationManagerCompat.IMPORTANCE_MAX)
             .setName(stringProvider.getString(R.string.notification_channel_ringing_calls).ifEmpty { "Ringing calls" })
             .setDescription(stringProvider.getString(R.string.notification_channel_ringing_calls))
+            .setGroup(SpiralChannels.CALLS_GROUP) // AGENT-PLATFORM: with the other calls (AD35); SpiralNotificationChannels makes the group first
             .setVibrationEnabled(true)
             .setLightsEnabled(true)
             .setLightColor(accentColor)
@@ -317,19 +340,19 @@ class DefaultNotificationChannels(
     }
 
     override fun getChannelForIncomingCall(ring: Boolean): String {
-        return if (ring) currentRingingCallChannelId else CALL_NOTIFICATION_CHANNEL_ID
+        return if (ring) ringingCallChannelId() else noisyChannelId() // AGENT-PLATFORM: Messages (AD35); see noisyChannelId
     }
 
     override fun getChannelIdForMessage(sessionId: SessionId, noisy: Boolean): String {
         return if (noisy) {
             enterpriseService.getNoisyNotificationChannelId(sessionId)
-                ?: currentNoisyChannelId
+                ?: noisyChannelId() // AGENT-PLATFORM: see noisyChannelId
         } else {
             SILENT_NOTIFICATION_CHANNEL_ID
         }
     }
 
-    override fun getChannelIdForTest(): String = currentNoisyChannelId
+    override fun getChannelIdForTest(): String = noisyChannelId() // AGENT-PLATFORM: see noisyChannelId
 
     override fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
         if (!supportNotificationChannels()) return
@@ -343,7 +366,7 @@ class DefaultNotificationChannels(
             notificationManager.createNotificationChannel(
                 buildNoisyChannel(newChannelId, soundUri, accentColor)
             )
-            currentNoisyChannelId = newChannelId
+            currentNoisyChannelId.set(newChannelId) // AGENT-PLATFORM: an AtomicReference, see noisyChannelId
             deleteStaleVersionedChannels(NOISY_NOTIFICATION_CHANNEL_ID_BASE, newChannelId)
         }
     }
@@ -359,14 +382,14 @@ class DefaultNotificationChannels(
             notificationManager.createNotificationChannel(
                 buildRingingCallChannel(newChannelId, soundUri, accentColor)
             )
-            currentRingingCallChannelId = newChannelId
+            currentRingingCallChannelId.set(newChannelId) // AGENT-PLATFORM: an AtomicReference, see noisyChannelId
             deleteStaleVersionedChannels(RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE, newChannelId)
         }
     }
 
     override suspend fun readNoisyChannelSound(): NotificationSound? {
         return readChannelSound(
-            channelId = currentNoisyChannelId,
+            channelId = noisyChannelId(), // AGENT-PLATFORM: see noisyChannelId
             bundledUri = bundledMessageSoundUri(),
             bundledFadeUri = bundledFadeSoundUri(),
             systemDefaultUri = Settings.System.DEFAULT_NOTIFICATION_URI,
@@ -375,7 +398,7 @@ class DefaultNotificationChannels(
 
     override suspend fun readRingingCallChannelSound(): NotificationSound? {
         return readChannelSound(
-            channelId = currentRingingCallChannelId,
+            channelId = ringingCallChannelId(), // AGENT-PLATFORM: see noisyChannelId
             bundledUri = null,
             bundledFadeUri = null,
             systemDefaultUri = Settings.System.DEFAULT_RINGTONE_URI,

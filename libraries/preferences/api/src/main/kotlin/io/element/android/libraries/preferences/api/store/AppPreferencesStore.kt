@@ -28,13 +28,7 @@ interface AppPreferencesStore {
     /** Whether developer mode is on; defaults to `true` on debug builds and `false` otherwise. */
     fun isDeveloperModeEnabledFlow(): Flow<Boolean>
 
-    /**
-     * @param string the Element Call deployment to use, or `null` to go back to the one from the homeserver.
-     */
-    suspend fun setCustomElementCallBaseUrl(string: String?)
-
-    /** The Element Call URL the user has overridden, or `null` when the homeserver's own value should be used. */
-    fun getCustomElementCallBaseUrlFlow(): Flow<String?>
+    // AGENT-PLATFORM: no custom Element Call base URL: Element Call is gone (K3-1)
 
     /**
      * @param theme the name of the theme to apply: light, dark, or follow the system.

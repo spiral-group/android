@@ -12,6 +12,7 @@ import android.content.Context
 import androidx.compose.ui.text.AnnotatedString
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.ImageInfo
 import io.element.android.libraries.matrix.api.media.MediaSource
@@ -24,6 +25,8 @@ import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParse
 import io.element.android.libraries.matrix.api.timeline.item.event.FileMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractivePostMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MembershipChange
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
@@ -32,6 +35,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessage
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherState
 import io.element.android.libraries.matrix.api.timeline.item.event.RedactedContent
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
@@ -39,6 +43,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.UnableToDecry
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
+import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.media.aMediaSource
@@ -71,6 +76,8 @@ class DefaultPinnedMessagesBannerFormatterTest : RobolectricTest() {
         formatter = DefaultPinnedMessagesBannerFormatter(
             sp = stringProvider,
             permalinkParser = FakePermalinkParser(),
+            sessionId = A_SESSION_ID, // AGENT-PLATFORM
+            templateTitles = SpiralTemplateTitles.None, // AGENT-PLATFORM
         )
         unsupportedEvent = stringProvider.getString(CommonStrings.common_unsupported_event)
     }
@@ -127,6 +134,24 @@ class DefaultPinnedMessagesBannerFormatterTest : RobolectricTest() {
 
     // region Message contents
 
+    // AGENT-PLATFORM
+    @Test
+    @Config(qualifiers = "en")
+    fun `a notice is worded only from an agent of the reader's server (AD66)`() {
+        val notice =
+            MessageContent(
+                "fallback",
+                null,
+                false,
+                null,
+                OtherMessageType("com.spiral.notice", "fallback", """{"com.spiral.notice":{"kind":"reply_failed"}}""")
+            )
+        val ours = anEventTimelineItem(sender = UserId("@assistant-alice:${A_SESSION_ID.domainName}"), content = notice)
+        assertThat(formatter.format(ours).toString()).isEqualTo("Couldn't answer")
+        val theirs = anEventTimelineItem(sender = UserId("@assistant-bob:elsewhere.org"), content = notice)
+        assertThat(formatter.format(theirs).toString()).isEqualTo("fallback")
+    }
+
     @Test
     @Config(qualifiers = "en")
     fun `Message contents`() {
@@ -148,6 +173,9 @@ class DefaultPinnedMessagesBannerFormatterTest : RobolectricTest() {
             NoticeMessageType(body, null),
             EmoteMessageType(body, null),
             OtherMessageType(msgType = "a_type", body = body),
+            // AGENT-PLATFORM
+            InteractivePostMessageType(body, "tpl-a", "1", "Title", "1:1", "matrix", "sha256", MediaSource("url")),
+            InteractiveDraftMessageType(body, "Title", "1:1", "{}", "code", "sha256", 1, null, null),
         )
         val results = mutableListOf<Pair<MessageType, CharSequence?>>()
 
@@ -172,6 +200,7 @@ class DefaultPinnedMessagesBannerFormatterTest : RobolectricTest() {
                 is EmoteMessageType,
                 is TextMessageType,
                 is NoticeMessageType,
+                is SpiralMessageType, // AGENT-PLATFORM
                 is OtherMessageType -> String::class.java
             }
             assertThat(result).isInstanceOf(expectedResult)
@@ -191,6 +220,8 @@ class DefaultPinnedMessagesBannerFormatterTest : RobolectricTest() {
                 is TextMessageType,
                 is NoticeMessageType,
                 is OtherMessageType -> body
+                is InteractivePostMessageType -> "Interactive, Title" // AGENT-PLATFORM: a post is its kind and title (W3 § 2.1)
+                is InteractiveDraftMessageType -> "Title" // AGENT-PLATFORM
             }
             assertWithMessage("$type was not properly handled").that(result.toString()).isEqualTo(expectedResult)
         }

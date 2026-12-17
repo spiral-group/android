@@ -9,6 +9,7 @@
 package io.element.android.libraries.designsystem.utils.snackbar
 
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -65,8 +66,9 @@ fun SnackbarDispatcher.collectSnackbarMessageAsState(): State<SnackbarMessage?> 
 fun rememberSnackbarHostState(snackbarMessage: SnackbarMessage?): SnackbarHostState {
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarMessageText = snackbarMessage?.let {
-        stringResource(id = snackbarMessage.messageResId)
+        it.spiralText?.string() ?: stringResource(id = snackbarMessage.messageResId) // AGENT-PLATFORM: a text with arguments
     } ?: return snackbarHostState
+    val actionLabel = snackbarMessage.actionResId?.let { stringResource(id = it) } // AGENT-PLATFORM: a message's action is shown
 
     val dispatcher = LocalSnackbarDispatcher.current
     LaunchedEffect(snackbarMessage.id) {
@@ -74,10 +76,13 @@ fun rememberSnackbarHostState(snackbarMessage: SnackbarMessage?): SnackbarHostSt
         // This will prevent the message from appearing in any other active SnackbarHosts
         if (snackbarMessage.isDisplayed.getAndSet(true).not()) {
             try {
-                snackbarHostState.showSnackbar(
+                val result = snackbarHostState.showSnackbar(
                     message = snackbarMessageText,
+                    actionLabel = actionLabel, // AGENT-PLATFORM: a message's action is shown, and done when tapped
                     duration = snackbarMessage.duration,
+                    withDismissAction = snackbarMessage.withDismissAction, // AGENT-PLATFORM: a close, for a message that may stay
                 )
+                if (result == SnackbarResult.ActionPerformed) snackbarMessage.action() // AGENT-PLATFORM
                 // The snackbar item was displayed and dismissed, clear its message
                 dispatcher.clear()
             } catch (e: CancellationException) {

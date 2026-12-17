@@ -11,6 +11,7 @@
 package io.element.android.libraries.pushproviders.firebase
 
 import android.os.Bundle
+import com.google.common.truth.Truth.assertThat
 import com.google.firebase.messaging.RemoteMessage
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
@@ -19,6 +20,7 @@ import io.element.android.libraries.push.test.push.FakeFetchPushForegroundServic
 import io.element.android.libraries.push.test.test.FakePushHandler
 import io.element.android.libraries.pushproviders.api.PushData
 import io.element.android.libraries.pushproviders.api.PushHandler
+import io.element.android.libraries.spiralpush.api.SpiralPushReceiver
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -48,8 +50,75 @@ class VectorFirebaseMessagingServiceTest : RobolectricTest() {
         lambda.assertions().isCalledOnce()
             .with(
                 value(FirebaseConfig.NAME),
-                value("a: A\nb: B"),
+                // AGENT-PLATFORM: keys only (A13 § 4.4); was "a: A\nb: B"
+                value("a, b"),
             )
+    }
+
+    @Test
+    fun `a claimed push goes to Spiral's receiver only`() = runTest {
+        val receive = lambdaRecorder<Map<String, String?>, String, Unit> { _, _ -> }
+        val lock = lambdaRecorder<Boolean> { true }
+        val handle = lambdaRecorder<PushData, String, Boolean> { _, _ -> true }
+        val handleInvalid = lambdaRecorder<String, String, Unit> { _, _ -> }
+        val spiralPushReceiver = FakeSpiralPushReceiver(claimsResult = { true }, receiveResult = receive)
+        val service = createVectorFirebaseMessagingService(
+            pushHandler = FakePushHandler(handleResult = handle, handleInvalidResult = handleInvalid),
+            pushHandlingWakeLock = FakeFetchPushForegroundServiceManager(lock = lock),
+            spiralPushReceiver = spiralPushReceiver,
+        )
+        // A direct push with cs, event_id and room_id would pass upstream's parser as a Matrix push (W1 § 1.2)
+        val data = mapOf(
+            "spiral_kind" to "approval",
+            "spiral_id" to "a1",
+            "event_id" to "\$spiral-a1",
+            "room_id" to "!spiral-approval:spiral.internal",
+            "cs" to A_SECRET,
+            "google.priority" to "high",
+        )
+        service.onMessageReceived(
+            RemoteMessage(
+                Bundle().apply {
+                    data.forEach { (k, v) -> putString(k, v) }
+                    putLong("google.sent_time", 1_234L)
+                }
+            )
+        )
+        advanceUntilIdle()
+        receive.assertions().isCalledOnce().with(value(data - "google.priority"), value(FirebaseConfig.NAME))
+        // When Firebase says it was sent: an approval more than a day old gets no buttons (W1 § 8)
+        assertThat(spiralPushReceiver.sentAts).containsExactly(1_234L)
+        lock.assertions().isNeverCalled()
+        handle.assertions().isNeverCalled()
+        handleInvalid.assertions().isNeverCalled()
+    }
+
+    @Test
+    fun `a malformed id is invalid data, not a crash`() = runTest {
+        val handleInvalid = lambdaRecorder<String, String, Unit> { _, _ -> }
+        val service = createVectorFirebaseMessagingService(
+            pushHandler = FakePushHandler(handleInvalidResult = handleInvalid),
+        )
+        service.onMessageReceived(
+            RemoteMessage(
+                Bundle().apply {
+                    putString("event_id", "not an event id")
+                    putString("room_id", "not a room id")
+                    putString("cs", A_SECRET)
+                }
+            )
+        )
+        advanceUntilIdle()
+        handleInvalid.assertions().isCalledOnce().with(value(FirebaseConfig.NAME), value("cs, event_id, room_id"))
+    }
+
+    @Test
+    fun `firebase dropping messages is told to Spiral's receiver`() = runTest {
+        val deleted = lambdaRecorder<Unit> { }
+        val service = createVectorFirebaseMessagingService(spiralPushReceiver = FakeSpiralPushReceiver(onDeletedMessagesResult = deleted))
+        service.onDeletedMessages()
+        advanceUntilIdle()
+        deleted.assertions().isCalledOnce()
     }
 
     @Test
@@ -184,6 +253,7 @@ class VectorFirebaseMessagingServiceTest : RobolectricTest() {
         firebaseNewInstallationIdHandler: FirebaseNewInstallationIdHandler = FakeFirebaseNewInstallationIdHandler(),
         pushHandler: PushHandler = FakePushHandler(),
         pushHandlingWakeLock: FakeFetchPushForegroundServiceManager = FakeFetchPushForegroundServiceManager(),
+        spiralPushReceiver: SpiralPushReceiver = FakeSpiralPushReceiver(), // AGENT-PLATFORM
     ): VectorFirebaseMessagingService {
         return VectorFirebaseMessagingService().apply {
             this.firebaseNewInstallationIdHandler = firebaseNewInstallationIdHandler
@@ -191,6 +261,7 @@ class VectorFirebaseMessagingServiceTest : RobolectricTest() {
             this.pushHandler = pushHandler
             this.coroutineScope = this@createVectorFirebaseMessagingService
             this.fetchPushForegroundServiceManager = pushHandlingWakeLock
+            this.spiralPushReceiver = spiralPushReceiver // AGENT-PLATFORM
         }
     }
 }

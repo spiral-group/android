@@ -24,4 +24,7 @@ data class PushData(
     val roomId: RoomId,
     val unread: Int?,
     val clientSecret: String,
-)
+) {
+    // AGENT-PLATFORM: the client secret maps pushes to an account; no log of a PushData carries it (security baseline N3)
+    override fun toString() = "PushData(eventId=$eventId, roomId=$roomId, unread=$unread)"
+}

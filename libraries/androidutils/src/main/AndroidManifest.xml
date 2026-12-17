@@ -9,4 +9,6 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- AGENT-PLATFORM: baseline F13, OverlayWindow hides other apps' overlays over the screens where one tap decides (a normal permission) -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 </manifest>

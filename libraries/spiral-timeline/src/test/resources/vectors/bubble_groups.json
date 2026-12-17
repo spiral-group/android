@@ -1,0 +1,13 @@
+[
+{"rows":["a@0","a@299"],"groups":["first","last"]},
+{"rows":["a@0","a@300"],"groups":["single","single"]},
+{"rows":["a@0","a@10","a@20"],"groups":["first","middle","last"]},
+{"rows":["a@0r","a@10"],"groups":["single","single"]},
+{"rows":["a@0","a@10r"],"groups":["first","last"]},
+{"rows":["a@0","S","a@10"],"groups":["single","single","single"]},
+{"rows":["a@0","N","a@10"],"groups":["single","single","single"]},
+{"rows":["a@0","C","a@10"],"groups":["single","single","single"]},
+{"rows":["a@0","F","a@10"],"groups":["single","single","single"]},
+{"rows":["a@0","hidden","a@10"],"groups":["first","last"],"note":"upstream Android gets this one wrong: it looks at SDK neighbours"},
+{"rows":["a@0","b@1","b@2"],"groups":["single","first","last"]}
+]

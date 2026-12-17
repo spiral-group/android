@@ -123,6 +123,11 @@ fun DependencyHandlerScope.allLibrariesImpl() {
     implementation(project(":libraries:oauth:impl"))
     implementation(project(":libraries:workmanager:impl"))
     implementation(project(":libraries:emoji:impl"))
+    implementation(project(":libraries:agentplatform:impl")) // AGENT-PLATFORM: the Spiral platform REST client
+    implementation(project(":libraries:platformsync:impl")) // AGENT-PLATFORM: what keeps the platform's stores current
+    implementation(project(":libraries:agents:impl")) // AGENT-PLATFORM: the agents' store and repositories
+    implementation(project(":libraries:feed:impl")) // AGENT-PLATFORM: the feed's service, store and caches
+    implementation(project(":libraries:spiralpush:impl")) // AGENT-PLATFORM: Spiral's notification channels and pushes (A13)
 }
 
 fun DependencyHandlerScope.allServicesImpl(project: Project) {

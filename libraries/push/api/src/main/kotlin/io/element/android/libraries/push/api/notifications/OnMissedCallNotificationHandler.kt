@@ -22,10 +22,12 @@ interface OnMissedCallNotificationHandler {
      * @param sessionId the session the call was received on.
      * @param roomId the room the call took place in.
      * @param eventId the call notification event that went unanswered.
+     * @param duringCall another Spiral call was live: «missed while in a call» (W7 § 8.3).
      */
     suspend fun addMissedCallNotification(
         sessionId: SessionId,
         roomId: RoomId,
         eventId: EventId,
+        duringCall: Boolean = false, // AGENT-PLATFORM: W7 § 8.3
     )
 }

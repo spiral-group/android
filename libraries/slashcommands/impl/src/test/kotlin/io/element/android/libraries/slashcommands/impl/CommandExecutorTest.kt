@@ -8,8 +8,11 @@
 package io.element.android.libraries.slashcommands.impl
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.agents.api.AssistantChatGuard // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
+import io.element.android.libraries.matrix.api.core.UserId // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.timeline.MsgType
 import io.element.android.libraries.matrix.test.AN_AVATAR_URL
 import io.element.android.libraries.matrix.test.A_MESSAGE
@@ -351,6 +354,47 @@ class CommandExecutorTest {
         assertThat(joinRes.isSuccess).isTrue()
         assertThat(joined).isTrue()
     }
+
+    @Test // AGENT-PLATFORM
+    fun `leave refuses the own assistant's chat`() = runTest {
+        var left = false
+        val leave = {
+            left = true
+            Result.success(Unit)
+        }
+        val joinedRoom = FakeJoinedRoom(baseRoom = FakeBaseRoom(leaveRoomLambda = leave))
+        val sut = createCommandExecutor(joinedRoom = joinedRoom, assistantChatGuard = FakeAssistantChatGuard(result = { false }))
+        assertThat(sut.proceedAdmin(SlashCommand.LeaveRoom).isFailure).isTrue()
+        assertThat(left).isFalse()
+    }
+
+    @Test // AGENT-PLATFORM
+    fun `ignore, kick and ban refuse the own assistant`() = runTest {
+        val assistant = UserId("@assistant-ann:spiral.md")
+        var sent = 0
+        val joinedRoom = FakeJoinedRoom(
+            kickUserResult = { _, _ ->
+                sent++
+                Result.success(Unit)
+            },
+            banUserResult = { _, _ ->
+                sent++
+                Result.success(Unit)
+            },
+        )
+        val matrixClient = FakeMatrixClient(ignoreUserResult = {
+            sent++
+            Result.success(Unit)
+        })
+        val guard = FakeAssistantChatGuard(blockResult = { false }, removeResult = { false })
+        val sut = createCommandExecutor(matrixClient = matrixClient, joinedRoom = joinedRoom, assistantChatGuard = guard)
+        assertThat(sut.proceedAdmin(SlashCommand.IgnoreUser(assistant)).isFailure).isTrue()
+        assertThat(sut.proceedAdmin(SlashCommand.RemoveUser(assistant, null)).isFailure).isTrue()
+        assertThat(sut.proceedAdmin(SlashCommand.BanUser(assistant, null)).isFailure).isTrue()
+        assertThat(sent).isEqualTo(0)
+        assertThat(guard.blockChecked).containsExactly(assistant)
+        assertThat(guard.removeChecked).containsExactly(assistant, assistant)
+    }
 }
 
 fun createCommandExecutor(
@@ -358,9 +402,11 @@ fun createCommandExecutor(
     joinedRoom: FakeJoinedRoom = FakeJoinedRoom(),
     rainbowGenerator: RainbowGenerator = RainbowGenerator(),
     stringProvider: StringProvider = FakeStringProvider(),
+    assistantChatGuard: AssistantChatGuard = FakeAssistantChatGuard(), // AGENT-PLATFORM
 ) = CommandExecutor(
     matrixClient = matrixClient,
     joinedRoom = joinedRoom,
     rainbowGenerator = rainbowGenerator,
     stringProvider = stringProvider,
+    assistantChatGuard = assistantChatGuard, // AGENT-PLATFORM
 )

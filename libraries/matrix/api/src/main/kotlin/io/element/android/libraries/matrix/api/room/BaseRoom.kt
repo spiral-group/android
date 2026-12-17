@@ -18,6 +18,7 @@ import io.element.android.libraries.matrix.api.room.powerlevels.RoomPermissions
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevelsValues
 import io.element.android.libraries.matrix.api.room.tombstone.PredecessorRoom
 import io.element.android.libraries.matrix.api.roomdirectory.RoomVisibility
+import io.element.android.libraries.matrix.api.spiral.SpiralRoom
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,11 @@ interface BaseRoom : Closeable {
      * The id of the room.
      */
     val roomId: RoomId
+
+    // AGENT-PLATFORM
+
+    /** What Spiral's SDK fork adds to a room. */
+    val spiral: SpiralRoom
 
     /**
      * The coroutine scope that will handle all jobs related to this room.
@@ -248,6 +254,12 @@ interface BaseRoom : Closeable {
      * @return the thread root id, or `null` if the event is not part of a thread.
      */
     suspend fun threadRootIdForEvent(eventId: EventId): Result<ThreadId?>
+
+    /**
+     * AGENT-PLATFORM: when the given event was sent, in milliseconds, fetching it from the server if it isn't cached locally. It places
+     * `m.fully_read` when that event has no row (W3 § 3.5).
+     */
+    suspend fun eventTimestamp(eventId: EventId): Result<Long>
 
     /**
      * Destroy the room and release all resources associated to it.

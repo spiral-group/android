@@ -33,6 +33,12 @@ interface MediaViewerEntryPoint : FeatureEntryPoint {
         fun onDone()
         fun viewInTimeline(eventId: EventId)
         fun forwardEvent(eventId: EventId)
+
+        /** Whether a composer stands behind the viewer; read when a page shows. */
+        val canReply: Boolean get() = false // AGENT-PLATFORM: Reply in the viewer (W10 § 6.1)
+
+        /** Replies to [eventId] in the composer behind the viewer; the viewer closes itself through [onDone], once. */
+        fun reply(eventId: EventId) = Unit // AGENT-PLATFORM: Reply in the viewer (W10 § 6.1)
     }
 
     sealed interface Params : NodeInputs {

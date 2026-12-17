@@ -17,6 +17,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.ftue.impl.spiral.SpiralNotificationsOptInView
 import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.architecture.inputs
 
@@ -38,10 +39,6 @@ class NotificationsOptInNode(
     @Composable
     override fun View(modifier: Modifier) {
         val state = presenter.present()
-        NotificationsOptInView(
-            state = state,
-            onBack = { callback.onNotificationsOptInFinished() },
-            modifier = modifier
-        )
+        SpiralNotificationsOptInView(state = state, modifier = modifier) // AGENT-PLATFORM: Spiral's page (board 2.3), and no way back
     }
 }

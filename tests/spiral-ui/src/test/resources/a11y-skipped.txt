@@ -1,0 +1,22 @@
+# Previews that SpiralA11yTest leaves out, one a line: File.kt|function|reason. Only for a preview the test can't lay out; a
+# Spiral preview's state has to be checked some other way, which the reason names. A line that names no preview fails
+# SpiralA11yKnownFailuresTest.
+
+DeleteAccountView.kt|DeleteAccountHandleDialogPreview|upstream's ListDialog never settles in Robolectric (its measure loops), so the test times out; the dialog is drawn for preview.sh only, and the screen under it is checked by DeleteAccountView's previews
+
+# Element's previews that never settle in Robolectric: each case waits a minute and fails, which would cost the gate minutes and
+# check nothing. Element's own screens, unchanged by Spiral; a TalkBack walk is where they are heard.
+ListDialog.kt|ListDialogPreview|Element's dialog never settles in Robolectric (its measure loops), the case times out after a minute
+TextFieldDialog.kt|TextFieldDialogPreview|Element's dialog never settles in Robolectric, the case times out after a minute
+TextFieldDialog.kt|TextFieldDialogWithErrorPreview|Element's dialog never settles in Robolectric, the case times out after a minute
+TextComposerLinkDialog.kt|TextComposerLinkDialogCreateLinkPreview|Element's dialog never settles in Robolectric, the case times out after a minute
+TextComposerLinkDialog.kt|TextComposerLinkDialogCreateLinkWithoutTextPreview|Element's dialog never settles in Robolectric, the case times out after a minute
+TextComposerLinkDialog.kt|TextComposerLinkDialogEditLinkPreview|Element's dialog never settles in Robolectric, the case times out after a minute
+MessagesView.kt|MessagesViewPreview_Day_12|the state with Element's dialog open never settles in Robolectric, the case times out after a minute; the timeline's other states are checked
+RoomMemberModerationView.kt|RoomMemberModerationViewPreview_Day_4|the state with Element's dialog open never settles in Robolectric, the case times out after a minute
+RoomMemberModerationView.kt|RoomMemberModerationViewPreview_Day_6|the state with Element's dialog open never settles in Robolectric, the case times out after a minute
+RoomMemberModerationView.kt|RoomMemberModerationViewPreview_Day_8|the state with Element's dialog open never settles in Robolectric, the case times out after a minute
+# Element's QR scanners ask CameraX for its provider even in a preview (QrCodeCameraView's LaunchedEffect); the future, collected
+# later, fails whichever case runs next on the same looper (seen on RageshakePreferencesViewPreview_Day_1).
+QrCodeScanView.kt|QrCodeScanViewPreview|Element's QR scanner starts CameraX in a preview, which fails a later case of the run
+ScanQrCodeView.kt|ScanQrCodeViewPreview|Element's QR scanner starts CameraX in a preview, which fails a later case of the run

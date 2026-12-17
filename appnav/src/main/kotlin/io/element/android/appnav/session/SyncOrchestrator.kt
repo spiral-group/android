@@ -12,6 +12,9 @@ import androidx.annotation.VisibleForTesting
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.element.android.features.agecheck.api.AppClosed // AGENT-PLATFORM
+import io.element.android.features.agecheck.api.AppClosedState // AGENT-PLATFORM
+import io.element.android.features.agecheck.api.isClosed // AGENT-PLATFORM
 import io.element.android.features.networkmonitor.api.NetworkMonitor
 import io.element.android.features.networkmonitor.api.NetworkStatus
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
@@ -47,6 +50,7 @@ class SyncOrchestrator(
     private val networkMonitor: NetworkMonitor,
     dispatchers: CoroutineDispatchers,
     private val analyticsService: AnalyticsService,
+    private val appClosed: AppClosed, // AGENT-PLATFORM: age-signal-check.md § 13
 ) {
     @AssistedFactory
     interface Factory {
@@ -82,6 +86,11 @@ class SyncOrchestrator(
         }
 
         coroutineScope.launch {
+            // AGENT-PLATFORM: a closed app starts no sync
+            if (appClosed.isClosed()) {
+                observeStates()
+                return@launch
+            }
             // Perform an initial sync if the sync service is not running, to check whether the homeserver is accessible
             // Otherwise, if the device is offline the sync service will never start and the SyncState will be Idle, not Offline
             Timber.tag(tag).d("performing initial sync attempt")
@@ -119,7 +128,13 @@ class SyncOrchestrator(
             appForegroundStateService.hasRingingCall,
             appForegroundStateService.isSharingLiveLocation,
         )
-        val isAppActiveFlow = combine(isAppActiveFlows) { actives -> actives.any { it } }
+        // AGENT-PLATFORM: a closed app isn't active, but for a call that was on, which goes on to its end on its own screen, and for an
+        // account's page, whose sign-out can't ask its question without a sync
+        val isAnyActiveFlow = combine(isAppActiveFlows) { actives -> actives.any { it } }
+        val isClosedAppActiveFlow = combine(appForegroundStateService.isInCall, appClosed.isAccountOpen) { call, account -> call || account }
+        val isAppActiveFlow = combine(isAnyActiveFlow, appClosed.state, isClosedAppActiveFlow) { isActive, closed, isClosedAppActive ->
+            if (closed is AppClosedState.Closed) isClosedAppActive else isActive
+        }
         combine(
             // small debounce to avoid spamming startSync when the state is changing quickly in case of error.
             syncService.syncState.debounce(100.milliseconds),

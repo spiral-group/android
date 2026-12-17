@@ -13,13 +13,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Inject
 import io.element.android.compound.theme.Theme
 import io.element.android.compound.theme.mapToTheme
 import io.element.android.features.location.api.LocationService
+import io.element.android.features.networkmonitor.api.NetworkMonitor
+import io.element.android.features.networkmonitor.api.NetworkStatus
 import io.element.android.features.preferences.impl.account.PreferencesAccountState
 import io.element.android.features.preferences.impl.userstatus.UserStatusState
 import io.element.android.features.preferences.impl.utils.ShowDeveloperSettingsProvider
@@ -50,6 +54,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Inject
@@ -66,6 +71,7 @@ class PreferencesRootPresenter(
     private val appPreferencesStore: AppPreferencesStore,
     private val userStatusPresenter: Presenter<UserStatusState>,
     private val preferencesAccountPresenter: Presenter<PreferencesAccountState>,
+    private val networkMonitor: NetworkMonitor, // AGENT-PLATFORM: user status's check, asked again when the network comes back
     @SessionCoroutineScope
     private val sessionCoroutineScope: CoroutineScope,
 ) : Presenter<PreferencesRootState> {
@@ -84,10 +90,30 @@ class PreferencesRootPresenter(
         val isOtherAccountsSectionExpanded by remember {
             appPreferencesStore.isOtherAccountsExpandedFlow()
         }.collectAsState(initial = true)
-        val isUserStatusSupported by produceState(false) {
-            value = matrixClient.isUserStatusSupported().getOrDefault(false)
+        // AGENT-PLATFORM: the row holds its place while the homeserver is asked, and a check that failed hides it (as iOS) until the
+        // tab's next visit or the network's return asks again, the row holding its place once more; an answer is kept
+        var userStatusSupport by remember { mutableStateOf(UserStatusSupport.Checking) }
+        var userStatusCheck by remember { mutableIntStateOf(0) }
+        fun askUserStatusAgain() {
+            if (userStatusSupport == UserStatusSupport.Failed) {
+                userStatusSupport = UserStatusSupport.Checking
+                userStatusCheck++
+            }
         }
-        val userStatusState = if (isUserStatusSupported) userStatusPresenter.present() else null
+        val connectivity by networkMonitor.connectivity.collectAsState()
+        LaunchedEffect(connectivity) {
+            if (connectivity == NetworkStatus.Connected) askUserStatusAgain()
+        }
+        LaunchedEffect(userStatusCheck) {
+            userStatusSupport = matrixClient.isUserStatusSupported().fold(
+                onSuccess = { if (it) UserStatusSupport.Supported else UserStatusSupport.Unsupported },
+                onFailure = {
+                    Timber.w(it, "Could not check the user status support")
+                    UserStatusSupport.Failed
+                },
+            )
+        }
+        val userStatusState = if (userStatusSupport == UserStatusSupport.Supported) userStatusPresenter.present() else null // AGENT-PLATFORM: as asked above
         val isBlackThemeAllowed by remember {
             featureFlagService.isFeatureEnabledFlow(FeatureFlags.AllowBlackTheme)
         }.collectAsState(initial = false)
@@ -145,6 +171,7 @@ class PreferencesRootPresenter(
                 PreferencesRootEvent.ToggleOtherAccountsExpanded -> coroutineScope.launch {
                     appPreferencesStore.setOtherAccountsExpanded(!isOtherAccountsSectionExpanded)
                 }
+                PreferencesRootEvent.Visit -> askUserStatusAgain() // AGENT-PLATFORM: a visit asks a failed check again
                 is PreferencesRootEvent.SetTheme -> sessionCoroutineScope.launch {
                     when (event.theme) {
                         ThemeOption.System -> appPreferencesStore.setTheme(Theme.System.name)
@@ -159,6 +186,7 @@ class PreferencesRootPresenter(
         return PreferencesRootState(
             myUser = matrixUser.value,
             userStatusState = userStatusState,
+            isUserStatusChecking = userStatusSupport == UserStatusSupport.Checking, // AGENT-PLATFORM: the row holds its place while asked
             preferencesAccountState = preferencesAccountState,
             theme = themeOption,
             availableThemeOptions = availableThemeOptions,
@@ -196,3 +224,6 @@ class PreferencesRootPresenter(
         }
     }
 }
+
+// AGENT-PLATFORM: what the homeserver answered about user status
+private enum class UserStatusSupport { Checking, Supported, Unsupported, Failed }

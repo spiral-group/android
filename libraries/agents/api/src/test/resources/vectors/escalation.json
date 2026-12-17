@@ -1,0 +1,13 @@
+[
+ {"reason":"personal_agent_first_contact","kind":null,"hasVisitor":true,"card":"screen_approval_detail_escalation_first_contact","push":"notification_approval_body_first_contact"},
+ {"reason":"cold_outreach_first_contact","kind":"cold_outreach","hasVisitor":false,"card":"screen_approval_detail_escalation_cold_outreach","push":"notification_approval_body_cold_outreach"},
+ {"reason":"always","kind":null,"hasVisitor":false,"card":"screen_approval_detail_escalation_every_reply","push":"notification_approval_body_rule_match"},
+ {"reason":"message_contains(price, invoice)","kind":null,"hasVisitor":false,"card":"screen_approval_detail_escalation_keywords","arg":"price, invoice","push":"notification_approval_body_rule_match"},
+ {"reason":"message_contains( )","kind":null,"hasVisitor":false,"card":"screen_approval_detail_escalation_rule_match","push":"notification_approval_body_rule_match"},
+ {"reason":"any_of","kind":null,"hasVisitor":false,"card":"screen_approval_detail_escalation_rule_match","push":"notification_approval_body_rule_match"},
+ {"reason":"block_sender","kind":"block_sender","hasVisitor":false,"card":"screen_approval_detail_escalation_block_sender","push":"notification_approval_body_block_sender"},
+ {"reason":"newer_tag","kind":"cold_outreach","hasVisitor":false,"card":"screen_approval_detail_escalation_cold_outreach","push":"notification_approval_body_cold_outreach"},
+ {"reason":null,"kind":null,"hasVisitor":true,"card":"screen_approval_detail_escalation_first_contact","push":"notification_approval_body_first_contact"},
+ {"reason":"newer_tag","kind":"newer_kind","hasVisitor":true,"card":"screen_approval_detail_escalation_unknown","push":"notification_approval_body"},
+ {"reason":null,"kind":null,"hasVisitor":false,"card":"screen_approval_detail_escalation_unknown","push":"notification_approval_body"}
+]

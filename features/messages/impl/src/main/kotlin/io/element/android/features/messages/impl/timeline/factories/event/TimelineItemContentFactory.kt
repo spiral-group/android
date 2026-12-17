@@ -10,6 +10,7 @@ package io.element.android.features.messages.impl.timeline.factories.event
 
 import dev.zacsweers.metro.Inject
 import io.element.android.features.location.api.Location
+import io.element.android.features.messages.impl.spiral.content.SpiralContentFactory
 import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
@@ -57,6 +58,7 @@ class TimelineItemContentFactory(
     private val sessionId: SessionId,
     private val dateFormatter: DateFormatter,
     private val stringProvider: StringProvider,
+    private val spiralContentFactory: SpiralContentFactory, // AGENT-PLATFORM
 ) {
     suspend fun create(eventTimelineItem: EventTimelineItem): TimelineItemEventContent {
         return create(
@@ -65,6 +67,8 @@ class TimelineItemContentFactory(
             isEditable = eventTimelineItem.isEditable,
             sender = eventTimelineItem.sender,
             senderProfile = eventTimelineItem.senderProfile,
+            timestamp = eventTimelineItem.timestamp, // AGENT-PLATFORM
+            rawJson = { eventTimelineItem.timelineItemDebugInfoProvider().originalJson }, // AGENT-PLATFORM
         )
     }
 
@@ -74,7 +78,16 @@ class TimelineItemContentFactory(
         isEditable: Boolean,
         sender: UserId,
         senderProfile: ProfileDetails,
+        timestamp: Long = 0, // AGENT-PLATFORM
+        rawJson: (() -> String?)? = null, // AGENT-PLATFORM: null where there is no event to read, as in a thread's latest reply
     ): TimelineItemEventContent {
+        // AGENT-PLATFORM: Spiral's rows first (W3 § 2.1); a hidden one never gets here, but in a reply or a summary it reads as unsupported
+        when (val spiral = spiralContentFactory.create(itemContent, eventId, sender, senderProfile.getDisambiguatedDisplayName(sender), timestamp, rawJson)) {
+            is SpiralContentFactory.Result.Row -> return spiral.content
+            is SpiralContentFactory.Result.Text -> return spiral.content // AGENT-PLATFORM: our own marker's text, no phone links
+            SpiralContentFactory.Result.Hidden -> return TimelineItemUnknownContent
+            SpiralContentFactory.Result.Upstream -> Unit
+        }
         val isOutgoing = sessionId == sender
         return when (itemContent) {
             is FailedToParseMessageLikeContent -> failedToParseMessageFactory.create(itemContent)

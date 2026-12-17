@@ -37,9 +37,9 @@ import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.tokens.compoundTypography
 import io.element.android.compound.tokens.generated.SemanticColors
 import io.element.android.compound.tokens.generated.TypographyTokens
-import io.element.android.compound.tokens.generated.compoundColorsDark
-import io.element.android.compound.tokens.generated.compoundColorsLight
-import io.element.android.compound.tokens.generated.internal.DarkColorTokens
+import io.element.android.compound.tokens.spiral.generated.SpiralDarkColorTokens as DarkColorTokens // AGENT-PLATFORM: Spiral's palette
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsDark as compoundColorsDark // AGENT-PLATFORM: Spiral's palette
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsLight as compoundColorsLight // AGENT-PLATFORM: Spiral's palette
 
 /**
  * Inspired from https://medium.com/@lucasyujideveloper/54cbcbde1ace

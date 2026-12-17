@@ -9,6 +9,8 @@
 package io.element.android.features.messages.impl.timeline.groups
 
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralToolRowContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
@@ -78,6 +80,8 @@ internal fun TimelineItem.Event.canBeGrouped(): Boolean {
         is TimelineItemProfileChangeContent,
         is TimelineItemRoomMembershipContent,
         is TimelineItemStateEventContent -> true
+        // AGENT-PLATFORM: a tools state row folds with the other state rows; its stand-in message and the other Spiral rows don't
+        is SpiralContent -> content is SpiralToolRowContent && content.isState
     }
 }
 

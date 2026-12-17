@@ -27,12 +27,16 @@ android {
 setupDependencyInjection()
 
 dependencies {
+    implementation(projects.features.hometabs.api) // AGENT-PLATFORM: Invite to Spiral as Home's route (A16-6)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
     implementation(projects.libraries.core)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.deeplink.api)
     implementation(projects.libraries.usersearch.api)
@@ -45,6 +49,7 @@ dependencies {
     testCommonDependencies(libs, true)
     testImplementation(projects.services.analytics.test)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.usersearch.test)
     testImplementation(projects.features.createroom.test)
     testImplementation(projects.features.startchat.test)

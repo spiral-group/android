@@ -124,11 +124,10 @@ class LoggedInPresenter(
             }.launchIn(this)
         }
 
-        LaunchedEffect(Unit) {
-            // Keep automatic call status (m.call) in sync with homeserver support.
-            val enabled = matrixClient.isUserStatusSupported().getOrDefault(false)
-            matrixClient.enableAutomaticCallStatus(enabled)
-        }
+        // AGENT-PLATFORM: no `enableAutomaticCallStatus` — the automatic «in a call» status (MSC4426 m.call,
+        // written to the profile for everyone) stays off whatever the homeserver supports, as on iOS
+        // (DECISIONS.md 2026-11-30). The SDK's switch is off by default and kept in memory only; no server announced
+        // org.matrix.msc4262 before this, so no build of ours ever turned it on.
 
         val networkConnectivity by networkMonitor.connectivity.collectAsState()
         LaunchedEffect(networkConnectivity) {

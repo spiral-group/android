@@ -47,7 +47,7 @@ fun DisplayNameWithStatus(
                 .clipToBounds(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = style,
+            style = style.forMatrixIdIfOne(name), // AGENT-PLATFORM: without a name the ID stands in, left to right in RTL
             color = nameColor,
             fontStyle = nameFontStyle,
         )

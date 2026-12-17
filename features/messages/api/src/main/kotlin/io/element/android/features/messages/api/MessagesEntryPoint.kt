@@ -30,6 +30,18 @@ interface MessagesEntryPoint : FeatureEntryPoint {
 
         @Parcelize
         data object PinnedMessages : InitialTarget
+
+        // AGENT-PLATFORM: the threads list opens from room details' Threads row, not from the room's header (W3 § 6.4, decision 344)
+        @Parcelize
+        data object ThreadsList : InitialTarget
+
+        // AGENT-PLATFORM: a thread alone, Back leaving the room: a generation thread over the chat it was opened from (I6 § 2.2 step 7)
+        @Parcelize
+        data class Thread(val threadId: ThreadId) : InitialTarget
+
+        // AGENT-PLATFORM: the catalogue of ready posts over the room, on [templateId]'s page for a catalogue link (I7 § 5, § 6)
+        @Parcelize
+        data class Catalogue(val templateId: String?) : InitialTarget
     }
 
     interface Callback : Plugin {

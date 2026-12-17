@@ -16,4 +16,6 @@ android {
 dependencies {
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
+    implementation(libs.kotlinx.collections.immutable) // AGENT-PLATFORM: RoomSelectFilter reads a room's heroes
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM: the feed's share leaves bridged chats out
 }

@@ -21,6 +21,7 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.preferences.api)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
     implementation(projects.libraries.core)
     implementation(projects.libraries.matrix.api)
     api(projects.libraries.slashcommands.api)
@@ -33,5 +34,6 @@ dependencies {
     testImplementation(projects.libraries.featureflag.test)
     testImplementation(projects.libraries.preferences.test)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
     testImplementation(projects.services.toolbox.test)
 }

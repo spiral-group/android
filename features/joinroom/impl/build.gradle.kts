@@ -27,6 +27,7 @@ setupDependencyInjection()
 
 dependencies {
     api(projects.features.joinroom.api)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
     implementation(projects.libraries.core)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.androidutils)
@@ -34,12 +35,14 @@ dependencies {
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.uiStrings)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
     implementation(projects.features.invite.api)
     implementation(projects.features.roomdirectory.api)
     implementation(projects.services.analytics.api)
 
     testCommonDependencies(libs, true)
     testImplementation(projects.features.invite.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.previewutils)
 }

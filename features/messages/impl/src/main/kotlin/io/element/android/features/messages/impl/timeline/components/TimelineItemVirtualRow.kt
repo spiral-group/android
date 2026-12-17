@@ -15,20 +15,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import io.element.android.features.messages.impl.spiral.ui.SpiralDaySeparator // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralReadMarker // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
-import io.element.android.features.messages.impl.timeline.components.virtual.TimelineItemDaySeparatorView
-import io.element.android.features.messages.impl.timeline.components.virtual.TimelineItemReadMarkerView
 import io.element.android.features.messages.impl.timeline.components.virtual.TimelineItemRoomBeginningView
 import io.element.android.features.messages.impl.timeline.components.virtual.TimelineLoadingMoreIndicator
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemDaySeparatorModel
+import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemHiddenModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemLastForwardIndicatorModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemLoadingIndicatorModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemReadMarkerModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemRoomBeginningModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemTypingNotificationModel
-import io.element.android.features.messages.impl.typing.TypingNotificationView
 import timber.log.Timber
 
 @Composable
@@ -40,8 +40,8 @@ fun TimelineItemVirtualRow(
 ) {
     Box(modifier = modifier) {
         when (virtual.model) {
-            is TimelineItemDaySeparatorModel -> TimelineItemDaySeparatorView(virtual.model)
-            TimelineItemReadMarkerModel -> TimelineItemReadMarkerView()
+            is TimelineItemDaySeparatorModel -> SpiralDaySeparator(virtual.model) // AGENT-PLATFORM: iOS's day line (W3 § 6.1)
+            TimelineItemReadMarkerModel -> SpiralReadMarker() // AGENT-PLATFORM: iOS's "New" (W3 § 3)
             TimelineItemRoomBeginningModel -> {
                 TimelineItemRoomBeginningView(
                     predecessorRoom = timelineRoomInfo.predecessorRoom,
@@ -60,15 +60,13 @@ fun TimelineItemVirtualRow(
                     latestEventSink(TimelineEvent.LoadMore(virtual.model.direction))
                 }
             }
+            TimelineItemHiddenModel -> Unit // AGENT-PLATFORM: never emitted
             // Empty model trick to avoid timeline jumping during forward pagination.
             is TimelineItemLastForwardIndicatorModel -> {
                 Spacer(modifier = Modifier)
             }
-            is TimelineItemTypingNotificationModel -> {
-                TypingNotificationView(
-                    state = timelineRoomInfo.typingNotificationState,
-                )
-            }
+            // AGENT-PLATFORM: typing is the header's line (W3 § 14); the SDK's row is no longer made, the arm stays for the `when`
+            is TimelineItemTypingNotificationModel -> Spacer(modifier = Modifier)
         }
     }
 }

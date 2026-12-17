@@ -51,7 +51,7 @@ class TimelineItemGrouperTest {
         threadInfo = null,
         origin = null,
         timelineItemDebugInfoProvider = { aTimelineItemDebugInfo() },
-        messageShieldProvider = { null },
+        messageShield = null, // AGENT-PLATFORM
         sendHandleProvider = { FakeSendHandle() },
         forwarder = null,
         forwarderProfile = null,

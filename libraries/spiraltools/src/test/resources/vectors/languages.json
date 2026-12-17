@@ -1,0 +1,238 @@
+{
+  "closestLanguage": [
+    {
+      "id": "uk_UA",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "uk"
+    },
+    {
+      "id": "pt_BR",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "pt-BR"
+    },
+    {
+      "id": "pt-PT",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "pt-PT"
+    },
+    {
+      "id": "zh-Hans-CN",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "zh-Hans"
+    },
+    {
+      "id": "zh-Hant_TW",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "zh-Hant"
+    },
+    {
+      "id": "en-GB",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "en"
+    },
+    {
+      "id": "EN",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "en"
+    },
+    {
+      "id": "pt",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": "pt-BR"
+    },
+    {
+      "id": "ka_GE",
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT",
+        "zh-Hans",
+        "zh-Hant"
+      ],
+      "code": null
+    }
+  ],
+  "suggestedLanguages": [
+    {
+      "selected": "pt-PT",
+      "phone": [
+        "pt-BR",
+        "uk-UA"
+      ],
+      "keyboards": [
+        "emoji",
+        "en-US",
+        "uk"
+      ],
+      "catalog": [
+        "en",
+        "uk",
+        "pt-BR",
+        "pt-PT"
+      ],
+      "limit": 5,
+      "codes": [
+        "pt-PT",
+        "uk",
+        "en"
+      ]
+    },
+    {
+      "selected": "",
+      "phone": [
+        "ka-GE"
+      ],
+      "keyboards": [
+        "dictation"
+      ],
+      "catalog": [
+        "en",
+        "uk"
+      ],
+      "limit": 5,
+      "codes": []
+    },
+    {
+      "selected": "de",
+      "phone": [
+        "en",
+        "uk",
+        "fr",
+        "es",
+        "it"
+      ],
+      "keyboards": [],
+      "catalog": [
+        "de",
+        "en",
+        "es",
+        "fr",
+        "it",
+        "uk"
+      ],
+      "limit": 5,
+      "codes": [
+        "de",
+        "en",
+        "uk",
+        "fr",
+        "es"
+      ]
+    }
+  ],
+  "languageSearch": [
+    {
+      "query": "deutsch",
+      "code": "de",
+      "shown": "German",
+      "native": "Deutsch",
+      "ok": true
+    },
+    {
+      "query": "francais",
+      "code": "fr",
+      "shown": "French",
+      "native": "français",
+      "ok": true
+    },
+    {
+      "query": "pt_BR",
+      "code": "pt-BR",
+      "shown": "Portuguese",
+      "native": "português (Brasil)",
+      "ok": true
+    },
+    {
+      "query": "zh-h",
+      "code": "zh-Hans",
+      "shown": "Chinese",
+      "native": "简体中文",
+      "ok": true
+    },
+    {
+      "query": "ans",
+      "code": "zh-Hans",
+      "shown": "Chinese",
+      "native": "简体中文",
+      "ok": false
+    },
+    {
+      "query": " german ",
+      "code": "de",
+      "shown": "German",
+      "native": "Deutsch",
+      "ok": true
+    },
+    {
+      "query": "",
+      "code": "de",
+      "shown": "German",
+      "native": "Deutsch",
+      "ok": true
+    },
+    {
+      "query": "xyz",
+      "code": "de",
+      "shown": "German",
+      "native": "Deutsch",
+      "ok": false
+    }
+  ]
+}

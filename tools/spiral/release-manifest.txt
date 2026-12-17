@@ -1,0 +1,68 @@
+# Copyright 2026 the Spiral authors.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What the store file may hold (security baseline § 17, G1): read by release_check.py. One entry a line, its reason after #; a line
+# without a reason is refused. Anything in the file that isn't here fails G1, so a library that adds a permission or an exported
+# component is seen before an upload. The permissions are those Play's forms are filled for (play-package.md § 4.2). $APP is the
+# application id. Kinds:
+#   permission <name> [max-sdk <n>]           a uses-permission, with the maxSdkVersion the manifest bounds it to (both must match)
+#   declares <name> <protectionLevel>         a permission the app defines
+#   exported <tag> <class> <permission or ->  a component other apps can start, and the permission they need
+#   cleartext <host>                          a host the network config lets the app reach without TLS, besides the CRL hosts that
+#                                             app/src/main/res/xml/network_security_config.xml imports from rustls-platform-verifier
+#   crl <count> <sha256>                      those CRL hosts, pinned: how many, and the sha256 of their sorted list joined by
+#                                             newlines; release_check.py prints both when they change (one line)
+#   upload-cert <sha256>                      the upload key's certificate, lower-case hex without colons; G7 passes no other signer
+#                                             (--preflight shows another as PREFLIGHT, never ok). Public, not a secret
+#   debug-cert <sha256>                       a signing certificate that fails G7 (a public debug key)
+#   string <label> <entry glob> <word> <n>    a G5 finding allowed in those entries of the file, at most n times in each
+
+permission android.permission.INTERNET  # the server
+permission android.permission.ACCESS_NETWORK_STATE  # offline state, sync on reconnect
+permission android.permission.VIBRATE  # notifications and the ring
+permission android.permission.WAKE_LOCK  # push handling, WorkManager, calls
+permission android.permission.RECEIVE_BOOT_COMPLETED  # WorkManager's rescheduling after a restart
+permission android.permission.POST_NOTIFICATIONS  # messages, approvals, calls; asked on Spiral's own screen (A12)
+permission android.permission.RECORD_AUDIO  # calls and voice messages, asked when used
+permission android.permission.CAMERA  # calls with video and photos, asked when used
+permission android.permission.MODIFY_AUDIO_SETTINGS  # the call's audio route
+permission android.permission.BLUETOOTH max-sdk 30  # LiveKit's audioswitch, maxSdkVersion 30: a call's audio to a Bluetooth headset on Android 11 and older
+permission android.permission.FOREGROUND_SERVICE  # the call service and shortService push fetches
+permission android.permission.FOREGROUND_SERVICE_MICROPHONE  # the call service, declared in Play (play-package.md § 4.4)
+permission android.permission.FOREGROUND_SERVICE_CAMERA  # the call service while the camera is on, declared in Play (§ 4.4)
+permission android.permission.USE_FULL_SCREEN_INTENT  # the incoming call ring, declared in Play (§ 4.3)
+permission android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS  # push reliability (AD25)
+permission android.permission.USE_BIOMETRIC  # the app lock
+permission android.permission.USE_FINGERPRINT  # the app lock on older Android
+permission android.permission.HIDE_OVERLAY_WINDOWS  # baseline F13: other apps' overlays hidden where one tap decides
+permission com.google.android.c2dm.permission.RECEIVE  # Firebase Cloud Messaging (gplay)
+permission com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE  # the Install Referrer library (AD17)
+permission $APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION  # AndroidX's guard of the app's own runtime receivers
+declares $APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION 0x00000002  # the same, signature level: no other app holds it
+
+exported activity io.element.android.x.MainActivity -  # the launcher and Spiral's links (W2)
+exported receiver androidx.profileinstaller.ProfileInstallReceiver android.permission.DUMP  # AndroidX, only the shell holds DUMP
+exported receiver androidx.work.impl.diagnostics.DiagnosticsReceiver android.permission.DUMP  # WorkManager, only the shell holds DUMP
+exported service androidx.work.impl.background.systemjob.SystemJobService android.permission.BIND_JOB_SERVICE  # WorkManager, only the system binds it
+exported receiver com.google.firebase.iid.FirebaseInstanceIdReceiver com.google.android.c2dm.permission.SEND  # FCM, only Play services sends
+exported receiver io.element.android.libraries.pushproviders.unifiedpush.VectorUnifiedPushMessagingReceiver -  # upstream's UnifiedPush receiver: the distributor is another app (status 2026-12-07)
+exported receiver org.unifiedpush.android.connector.internal.MessagingReceiverImpl -  # the UnifiedPush connector's receiver, as upstream
+exported service org.unifiedpush.android.connector.internal.RaiseToForegroundService -  # the UnifiedPush connector's foreground raise, as upstream
+
+cleartext localhost  # upstream's network config, kept by AD41
+cleartext 127.0.0.1  # upstream's network config, kept by AD41
+cleartext 10.0.2.2  # upstream's network config, kept by AD41 (the emulator's host)
+cleartext onion  # upstream's network config, kept by AD41
+cleartext home.arpa  # upstream's network config, kept by AD41 (LAN names)
+cleartext local  # upstream's network config, kept by AD41 (LAN names)
+cleartext test  # upstream's network config, kept by AD41 (LAN names)
+cleartext home  # upstream's network config, kept by AD41 (LAN names)
+cleartext lan  # upstream's network config, kept by AD41 (LAN names)
+cleartext localdomain  # upstream's network config, kept by AD41 (LAN names)
+crl 376 9f17c51cbcbce4e33a59ea7a99446d5d07266ca8cd79caae13e0574af8736a3b  # rustls-platform-verifier 0.2.0's CRL hosts as the importer wrote them
+
+upload-cert 0ffec09e1dea1c5095680280c058ca8bcad9efcb40f1d5018b060d48adc72100  # Spiral's Play upload key, created 2026-12-14 (CN=Spiral)
+debug-cert b0b051dc565c812fe17f6f3e945b4d79047123ab0da61286769eb2949197130e  # app/signature/debug.keystore, public in the repository (F1)
+
+string Element_Classic *classes*.dex im.vector.app 1  # login's BuildConfig.elementClassicPackage: read only by Element Classic's import, which SpiralElementClassicConnection never finds (its <queries> entries are removed)
+string element.io *lib/*/libmatrix_sdk_ffi.so https://call.element.io 1  # the SDK's UniFFI doc text of element_call_url ("E.g. <…>"); the app builds no Element Call widget

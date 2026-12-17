@@ -17,6 +17,7 @@ import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.room.RoomLeaveWork // AGENT-PLATFORM
 import io.element.android.libraries.push.api.PushService
 import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 import kotlinx.coroutines.withContext
@@ -36,10 +37,12 @@ class DefaultClearCacheUseCase(
     private val pushService: PushService,
     private val seenInvitesStore: SeenInvitesStore,
     private val activeRoomsHolder: ActiveRoomsHolder,
+    private val roomLeaveWork: RoomLeaveWork, // AGENT-PLATFORM: chats left during a share wait there, not in the holder
 ) : ClearCacheUseCase {
     override suspend fun invoke() = withContext(coroutineDispatchers.io) {
         // Active rooms should be disposed of before clearing the cache
         activeRoomsHolder.clear(matrixClient.sessionId)
+        roomLeaveWork.destroyNow(matrixClient.sessionId) // AGENT-PLATFORM: and so should rooms left during a share, before the wipe
         // Clear Matrix cache
         matrixClient.clearCache()
         // Clear Coil cache

@@ -10,6 +10,8 @@ package io.element.android.features.reportroom.impl
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.reportroom.impl.fakes.FakeReportRoom
+import io.element.android.libraries.agents.api.AssistantChatGuard // AGENT-PLATFORM
+import io.element.android.libraries.agents.test.FakeAssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.test.A_ROOM_ID
@@ -56,6 +58,18 @@ class ReportRoomPresenterTest {
                 assertThat(state.canReport).isTrue()
                 assertThat(state.canReport).isTrue()
             }
+        }
+    }
+
+    @Test // AGENT-PLATFORM
+    fun `present - Leave is offered only once the guard lets the chat go`() = runTest {
+        createReportRoomPresenter(assistantChatGuard = FakeAssistantChatGuard(result = { false })).test {
+            assertThat(awaitItem().canLeaveRoom).isFalse()
+            expectNoEvents()
+        }
+        createReportRoomPresenter(assistantChatGuard = FakeAssistantChatGuard(result = { true })).test {
+            assertThat(awaitItem().canLeaveRoom).isFalse()
+            assertThat(awaitItem().canLeaveRoom).isTrue()
         }
     }
 
@@ -146,7 +160,8 @@ class ReportRoomPresenterTest {
 
 internal fun createReportRoomPresenter(
     roomId: RoomId = A_ROOM_ID,
-    reportRoom: ReportRoom = FakeReportRoom()
+    reportRoom: ReportRoom = FakeReportRoom(),
+    assistantChatGuard: AssistantChatGuard = FakeAssistantChatGuard(result = { false }), // AGENT-PLATFORM
 ): ReportRoomPresenter {
-    return ReportRoomPresenter(roomId, reportRoom)
+    return ReportRoomPresenter(roomId, reportRoom, assistantChatGuard) // AGENT-PLATFORM
 }

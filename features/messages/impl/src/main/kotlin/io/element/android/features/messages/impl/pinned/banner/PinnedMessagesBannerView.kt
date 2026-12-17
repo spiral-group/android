@@ -68,6 +68,7 @@ fun PinnedMessagesBannerView(
     onClick: (EventId) -> Unit,
     onViewAllClick: () -> Unit,
     modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {}, // AGENT-PLATFORM: the room tools' chip, between the message and View all (W6 § 6.4)
 ) {
     when (state) {
         PinnedMessagesBannerState.Hidden -> Unit
@@ -77,6 +78,7 @@ fun PinnedMessagesBannerView(
                 onClick = onClick,
                 onViewAllClick = onViewAllClick,
                 modifier = modifier,
+                trailing = trailing, // AGENT-PLATFORM
             )
         }
     }
@@ -88,6 +90,7 @@ private fun PinnedMessagesBannerRow(
     onClick: (EventId) -> Unit,
     onViewAllClick: () -> Unit,
     modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {}, // AGENT-PLATFORM
 ) {
     val analyticsService = LocalAnalyticsService.current
     val borderColor = ElementTheme.colors.pinnedMessageBannerBorder
@@ -126,6 +129,7 @@ private fun PinnedMessagesBannerRow(
             message = state.formattedMessage(),
             modifier = Modifier.weight(1f)
         )
+        trailing() // AGENT-PLATFORM
         ViewAllButton(
             state = state,
             onViewAllClick = {

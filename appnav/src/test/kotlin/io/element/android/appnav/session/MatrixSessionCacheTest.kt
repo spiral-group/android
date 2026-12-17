@@ -10,14 +10,24 @@ package io.element.android.appnav.session
 
 import com.bumble.appyx.core.state.MutableSavedStateMapImpl
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.agecheck.test.FakeAppClosed // AGENT-PLATFORM
 import io.element.android.features.migration.api.AppMigrationRunner
 import io.element.android.features.migration.test.FakeAppMigrationRunner
 import io.element.android.features.networkmonitor.test.FakeNetworkMonitor
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.room.RoomLeaveWork
+import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.A_SESSION_ID_2
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.auth.FakeMatrixAuthenticationService
+import io.element.android.libraries.matrix.test.room.FakeBaseRoom
+import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
+import io.element.android.libraries.matrix.test.room.FakeRoomLeaveWork
 import io.element.android.services.analytics.test.FakeAnalyticsService
+import io.element.android.services.appnavstate.api.ActiveRoomsHolder
+import io.element.android.services.appnavstate.impl.DefaultActiveRoomsHolder
+import io.element.android.services.appnavstate.test.FakeActiveRoomsHolder
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +124,57 @@ class MatrixSessionCacheTest {
         assertThat(matrixSessionCache.matrixClients.value).isEmpty()
     }
 
+    // AGENT-PLATFORM: a session's held rooms end with it
+    @Test
+    fun `a signed-out session's held rooms are destroyed, and another session's stay`() = runTest {
+        val holder = DefaultActiveRoomsHolder()
+        val mine = FakeBaseRoom()
+        val theirs = FakeBaseRoom(sessionId = A_SESSION_ID_2)
+        holder.addRoom("a chat flow", FakeJoinedRoom(baseRoom = mine))
+        holder.addRoom("another account's chat flow", FakeJoinedRoom(baseRoom = theirs))
+        val matrixSessionCache = createMatrixSessionCache(activeRoomsHolder = holder)
+
+        // WHEN the session is signed out (or its cache cleared), and the cache lets it go
+        matrixSessionCache.remove(A_SESSION_ID)
+
+        // THEN after the next sign-in nothing hands out a room of the dead client: no notification action, no feed share
+        assertThat(holder.getActiveRoomMatching(A_SESSION_ID, A_ROOM_ID)).isNull()
+        assertThat(holder.getActiveRoom(A_SESSION_ID)).isNull()
+        mine.assertDestroyed()
+        assertThat(holder.getActiveRoomMatching(A_SESSION_ID_2, A_ROOM_ID)).isNotNull()
+    }
+
+    // AGENT-PLATFORM: the same, when every session goes
+    @Test
+    fun `removing every session destroys their held rooms`() = runTest {
+        val fakeAuthenticationService = FakeMatrixAuthenticationService()
+        val holder = DefaultActiveRoomsHolder()
+        val matrixSessionCache = createMatrixSessionCache(fakeAuthenticationService, activeRoomsHolder = holder)
+        fakeAuthenticationService.givenMatrixClient(FakeMatrixClient(sessionCoroutineScope = backgroundScope, userIdServerNameLambda = { "domain" }))
+        matrixSessionCache.getOrRestore(A_SESSION_ID)
+        val mine = FakeBaseRoom()
+        holder.addRoom("a chat flow", FakeJoinedRoom(baseRoom = mine))
+
+        matrixSessionCache.removeAll()
+
+        assertThat(holder.getActiveRoom(A_SESSION_ID)).isNull()
+        mine.assertDestroyed()
+    }
+
+    // AGENT-PLATFORM: a chat left while a share sends into it is no longer held; its room waits in RoomLeaveWork, and goes with the session
+    @Test
+    fun `a session that ends lets its left rooms go at once, also when every session goes`() = runTest {
+        val leaveWork = FakeRoomLeaveWork()
+        val fakeAuthenticationService = FakeMatrixAuthenticationService()
+        val matrixSessionCache = createMatrixSessionCache(fakeAuthenticationService, roomLeaveWork = leaveWork)
+        matrixSessionCache.remove(A_SESSION_ID)
+        assertThat(leaveWork.sessionsEnded).containsExactly(A_SESSION_ID)
+        fakeAuthenticationService.givenMatrixClient(FakeMatrixClient(sessionCoroutineScope = backgroundScope, userIdServerNameLambda = { "domain" }))
+        matrixSessionCache.getOrRestore(A_SESSION_ID)
+        matrixSessionCache.removeAll()
+        assertThat(leaveWork.sessionsEnded).containsExactly(A_SESSION_ID, A_SESSION_ID).inOrder()
+    }
+
     @Test
     fun `test save and restore`() = runTest {
         val fakeAuthenticationService = FakeMatrixAuthenticationService()
@@ -154,11 +215,15 @@ class MatrixSessionCacheTest {
         syncOrchestratorFactory: SyncOrchestrator.Factory = createSyncOrchestratorFactory(),
         analyticsService: FakeAnalyticsService = FakeAnalyticsService(),
         appMigrationRunner: AppMigrationRunner = FakeAppMigrationRunner(),
+        activeRoomsHolder: ActiveRoomsHolder = FakeActiveRoomsHolder(), // AGENT-PLATFORM: a session's held rooms end with it
+        roomLeaveWork: RoomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM: and its left rooms
     ) = MatrixSessionCache(
         authenticationService = authenticationService,
         syncOrchestratorFactory = syncOrchestratorFactory,
         analyticsService = analyticsService,
         appMigrationRunner = appMigrationRunner,
+        activeRoomsHolder = activeRoomsHolder, // AGENT-PLATFORM: the same
+        roomLeaveWork = roomLeaveWork, // AGENT-PLATFORM: the same
     )
 
     private fun TestScope.createSyncOrchestratorFactory(): SyncOrchestrator.Factory {
@@ -176,6 +241,7 @@ class MatrixSessionCacheTest {
                     networkMonitor = FakeNetworkMonitor(),
                     dispatchers = dispatchers,
                     analyticsService = FakeAnalyticsService(),
+                    appClosed = FakeAppClosed(), // AGENT-PLATFORM
                 )
             }
         }

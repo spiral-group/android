@@ -10,6 +10,7 @@ package io.element.android.libraries.matrix.ui.messages.reply
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,18 +20,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember // AGENT-PLATFORM
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color // AGENT-PLATFORM
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection // AGENT-PLATFORM
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.core.extensions.toSafeLength
@@ -51,6 +59,7 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.NotFoundCo
 import io.element.android.libraries.matrix.ui.messages.sender.SenderName
 import io.element.android.libraries.matrix.ui.messages.sender.SenderNameMode
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.ui.utils.text.detect // AGENT-PLATFORM
 
 /**
  * https://www.figma.com/design/G1xy0HDZKJf5TCRFmKb5d5/Compound-Android-Components?node-id=2019-6286
@@ -62,6 +71,7 @@ fun InReplyToView(
     contentValidationValue: ContentValidationValue,
     modifier: Modifier = Modifier,
     maxLines: Int = 2,
+    senderNameColor: Color = Color.Unspecified, // AGENT-PLATFORM: the quoted sender's hue (W3 § 6.3)
 ) {
     when (inReplyTo) {
         is InReplyToDetails.Ready -> when (contentValidationValue) {
@@ -71,6 +81,7 @@ fun InReplyToView(
                 metadata = inReplyTo.metadata(hideImage),
                 maxLines = maxLines,
                 modifier = modifier,
+                senderNameColor = senderNameColor, // AGENT-PLATFORM
             )
             ContentValidationValue.Invalid -> ReplyToInvalidContent()
             is ContentValidationValue.UnrecoverableError -> ReplyToNotFoundContent()
@@ -90,6 +101,7 @@ private fun ReplyToReadyContent(
     metadata: InReplyToMetadata?,
     maxLines: Int,
     modifier: Modifier = Modifier,
+    senderNameColor: Color = Color.Unspecified, // AGENT-PLATFORM
 ) {
     val paddings = if (metadata is InReplyToMetadata.Thumbnail) {
         PaddingValues(end = 8.dp)
@@ -120,6 +132,7 @@ private fun ReplyToReadyContent(
                 senderId = senderId,
                 senderProfile = senderProfile,
                 senderNameMode = SenderNameMode.Reply,
+                mainColor = senderNameColor, // AGENT-PLATFORM
                 modifier = Modifier.semantics {
                     contentDescription = a11InReplyToText
                     isTraversalGroup = true
@@ -131,20 +144,31 @@ private fun ReplyToReadyContent(
     }
 }
 
+// AGENT-PLATFORM: the loaded quote's own lines, the sender's and one of text, so that nothing jumps when it arrives, at any text size
+// (the operator's rule: placeholders at their final size)
 @Composable
 private fun ReplyToLoadingContent(
     modifier: Modifier = Modifier,
 ) {
-    val paddings = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
     Row(
         modifier
             .background(ElementTheme.colors.bgCanvasDefault)
-            .padding(paddings)
+            .padding(horizontal = 8.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PlaceholderAtom(width = 80.dp, height = 12.dp)
-            PlaceholderAtom(width = 140.dp, height = 14.dp)
+        // AGENT-PLATFORM: the sender's line, then one of text
+        Column {
+            PlaceholderLine(style = ElementTheme.typography.fontBodySmMedium, width = 80.dp, height = 12.dp)
+            PlaceholderLine(style = ElementTheme.typography.fontBodyMdRegular, width = 140.dp, height = 14.dp)
         }
+    }
+}
+
+// AGENT-PLATFORM: a line of [style]'s height with a placeholder in it
+@Composable
+private fun PlaceholderLine(style: TextStyle, width: Dp, height: Dp) {
+    Box(contentAlignment = Alignment.CenterStart) {
+        Text(text = " ", style = style, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+        PlaceholderAtom(width = width, height = height)
     }
 }
 
@@ -200,9 +224,11 @@ private fun ReplyToContentText(
             )
             Spacer(modifier = Modifier.width(4.dp))
         }
+        // AGENT-PLATFORM: the quoted text runs the way it is written, detected as a bubble's text is, not the screen's way
+        val textDirection = remember(text) { TextDirection.detect(text) }
         Text(
             text = text,
-            style = ElementTheme.typography.fontBodyMdRegular,
+            style = ElementTheme.typography.fontBodyMdRegular.copy(textDirection = textDirection), // AGENT-PLATFORM
             fontStyle = fontStyle,
             textAlign = TextAlign.Start,
             color = ElementTheme.colors.textSecondary,

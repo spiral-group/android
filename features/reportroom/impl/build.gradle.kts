@@ -27,6 +27,7 @@ setupDependencyInjection()
 
 dependencies {
     api(projects.features.reportroom.api)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.designsystem)
@@ -34,4 +35,5 @@ dependencies {
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
 }

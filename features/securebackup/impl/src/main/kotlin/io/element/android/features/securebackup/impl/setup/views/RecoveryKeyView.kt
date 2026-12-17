@@ -53,6 +53,7 @@ import io.element.android.libraries.designsystem.theme.components.PasswordVisibi
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TextFieldValidity
+import io.element.android.libraries.designsystem.utils.SecureScreen
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -70,6 +71,7 @@ internal fun RecoveryKeyView(
     errorText: String? = null,
     hideFooter: Boolean = false,
 ) {
+    SecureScreen() // AGENT-PLATFORM: the recovery key is kept out of screenshots, recordings and recents (security baseline F8)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)

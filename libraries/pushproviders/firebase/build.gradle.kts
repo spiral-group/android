@@ -8,6 +8,8 @@
 
 @file:Suppress("UnstableApiUsage")
 
+import config.SpiralFirebase // AGENT-PLATFORM
+import config.SpiralServer // AGENT-PLATFORM
 import extension.setupDependencyInjection
 import extension.testCommonDependencies
 import org.gradle.kotlin.dsl.withType
@@ -22,6 +24,14 @@ android {
 
     buildFeatures {
         resValues = true
+    }
+
+    // AGENT-PLATFORM: Spiral's Firebase project instead of Element's firebase.xml files.
+    defaultConfig {
+        resValue("string", "google_app_id", SpiralServer.current.firebaseAppId.orEmpty())
+        resValue("string", "gcm_defaultSenderId", SpiralFirebase.SENDER_ID)
+        resValue("string", "google_api_key", SpiralFirebase.API_KEY)
+        resValue("string", "project_id", SpiralFirebase.PROJECT_ID)
     }
 
     buildTypes {
@@ -51,6 +61,7 @@ dependencies {
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.push.api)
     implementation(projects.libraries.sessionStorage.api)
+    implementation(projects.libraries.spiralpush.api) // AGENT-PLATFORM: direct pushes are taken first (W1 § 1.2)
     implementation(projects.libraries.troubleshoot.api)
     implementation(projects.services.toolbox.api)
 

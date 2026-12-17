@@ -23,6 +23,7 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.preview.USER_NAME_BOB
+import io.element.android.libraries.designsystem.text.readWithoutIsolates
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.ui.model.InviteSender
@@ -44,8 +45,10 @@ fun InviteSenderView(
                 hideImage = hideAvatarImage,
             )
         }
+        val text = inviteSender.annotatedString() // AGENT-PLATFORM: the sentence's isolated ID is read without the isolates
         Text(
-            text = inviteSender.annotatedString(),
+            modifier = Modifier.readWithoutIsolates(text.text), // AGENT-PLATFORM
+            text = text, // AGENT-PLATFORM
             style = ElementTheme.typography.fontBodyMdRegular,
             color = ElementTheme.colors.textSecondary,
         )

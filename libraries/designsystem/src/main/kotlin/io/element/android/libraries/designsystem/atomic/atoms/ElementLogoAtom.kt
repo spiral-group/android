@@ -83,7 +83,7 @@ fun ElementLogoAtom(
         )
         Image(
             modifier = Modifier
-                .size(size.logoSize)
+                .size(size.outerSize) // AGENT-PLATFORM: Spiral's logo is the whole tile
                 // Do the same double shadow than on Figma...
                 .shadow(
                     elevation = 35.dp,
@@ -97,7 +97,7 @@ fun ElementLogoAtom(
                     shape = CircleShape,
                     ambientColor = Color(0x80000000),
                 ),
-            painter = painterResource(id = R.drawable.element_logo),
+            painter = painterResource(id = R.drawable.spiral_logo), // AGENT-PLATFORM: Spiral's logo
             contentDescription = null
         )
     }

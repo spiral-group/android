@@ -99,7 +99,7 @@ fun aRedactedMatrixTimeline(eventId: EventId) = listOf<MatrixTimelineItem>(
                     latestEditedJson = null,
                 )
             },
-            messageShieldProvider = { null },
+            messageShield = null, // AGENT-PLATFORM
             sendHandleProvider = { FakeSendHandle() },
             forwarder = null,
             forwarderProfile = null,

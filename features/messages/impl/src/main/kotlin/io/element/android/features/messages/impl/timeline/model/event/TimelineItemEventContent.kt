@@ -57,7 +57,8 @@ sealed interface TimelineItemEventContentWithAttachment :
  * Only text based content can be copied.
  */
 fun TimelineItemEventContent.canBeCopied(): Boolean =
-    this is TimelineItemTextBasedContent
+    this is TimelineItemTextBasedContent ||
+        this is SpiralCallSummaryContent // AGENT-PLATFORM: its body (W3 § 10.4)
 
 /**
  * Returns true if the event content can be forwarded.
@@ -78,6 +79,7 @@ fun TimelineItemEventContent.canBeForwarded(): Boolean =
         // Stickers can't be forwarded (yet) so we don't show the option
         // See https://github.com/element-hq/element-x-android/issues/2161
         is TimelineItemStickerContent -> false
+        is SpiralCallSummaryContent -> true // AGENT-PLATFORM: as plain text, its body (W3 § 10.4)
         else -> false
     }
 
@@ -104,6 +106,7 @@ fun TimelineItemEventContent.canReact(): Boolean =
         is TimelineItemLegacyCallInviteContent,
         is TimelineItemRtcNotificationContent,
         TimelineItemUnknownContent -> false
+        is SpiralContent -> isMessage // AGENT-PLATFORM: a card, a tile, a tools row take none
     }
 
 /**

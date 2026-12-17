@@ -12,8 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
-import io.element.android.libraries.designsystem.colors.AvatarColorsProvider
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
+import io.element.android.libraries.designsystem.spiral.SpiralPlaceholderAvatar // AGENT-PLATFORM
 
 @Composable
 internal fun InitialLetterAvatar(
@@ -23,13 +23,12 @@ internal fun InitialLetterAvatar(
     contentDescription: String?,
     modifier: Modifier = Modifier,
 ) {
-    val avatarColors = AvatarColorsProvider.provide(avatarData.id)
-    TextAvatar(
-        text = avatarData.initialLetter,
+    // AGENT-PLATFORM: one monogram for people and rooms, the Peek for agents
+    SpiralPlaceholderAvatar(
+        avatarData = avatarData,
         size = forcedAvatarSize ?: avatarData.size.dp,
-        avatarShape = avatarShape,
-        colors = avatarColors,
+        shape = avatarShape,
         contentDescription = contentDescription,
-        modifier = modifier
+        modifier = modifier,
     )
 }

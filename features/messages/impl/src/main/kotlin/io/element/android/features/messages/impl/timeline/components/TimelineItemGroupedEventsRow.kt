@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import io.element.android.features.messages.impl.R
+import io.element.android.features.messages.impl.spiral.ui.isToolChangesGroup
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.aGroupedEvents
@@ -35,6 +36,7 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.spiral.strings.SpiralPlurals
 import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
 import io.element.android.wysiwyg.link.Link
 
@@ -156,6 +158,8 @@ private fun TimelineItemGroupedEventsRowContent(
         // and showing the original authors would be misleading.
         val headerText = if (timelineItem.isRedactedMessagesGroup()) {
             pluralStringResource(R.plurals.screen_room_timeline_redacted_messages, count, count)
+        } else if (timelineItem.isToolChangesGroup()) { // AGENT-PLATFORM: only an agent's tools changed (W3 § 11)
+            pluralStringResource(SpiralPlurals.screen_room_timeline_tool_changes, count, count)
         } else {
             pluralStringResource(R.plurals.screen_room_timeline_state_changes, count, count)
         }

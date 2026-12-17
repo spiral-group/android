@@ -27,10 +27,12 @@ open class ReportMessageStatePreviewParam : PreviewParameterProvider<ReportMessa
 fun aReportMessageState(
     reason: String = "",
     blockUser: Boolean = false,
+    offersBlockUser: Boolean? = true, // AGENT-PLATFORM
     result: AsyncAction<Unit> = AsyncAction.Uninitialized,
 ) = ReportMessageState(
     reason = reason,
     blockUser = blockUser,
+    offersBlockUser = offersBlockUser, // AGENT-PLATFORM
     result = result,
     eventSink = {}
 )

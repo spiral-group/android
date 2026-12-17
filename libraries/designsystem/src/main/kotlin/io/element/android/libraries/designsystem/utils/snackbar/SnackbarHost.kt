@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.components.button.ButtonVisuals
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.Snackbar
+import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
 fun SnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
@@ -28,7 +30,8 @@ fun SnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
             action = data.visuals.actionLabel?.let { ButtonVisuals.Text(it, data::performAction) },
             dismissAction = if (data.visuals.withDismissAction) {
                 ButtonVisuals.Icon(
-                    IconSource.Vector(CompoundIcons.Close()),
+                    // AGENT-PLATFORM: named, so a screen reader says what it does
+                    IconSource.Vector(CompoundIcons.Close(), contentDescription = stringResource(CommonStrings.action_close)),
                     data::dismiss
                 )
             } else {

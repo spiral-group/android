@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright 2026 the Spiral authors.
+  SPDX-License-Identifier: AGPL-3.0-or-later
+
+  AGENT-PLATFORM: Gradle trusts whatever a repository serves; this pins Spiral's Kotlin SDK (A4), the one module of
+  spiral-group/matrix-rust-components-kotlin's releases, to the sha256 its PROVENANCE.json records, whichever repository serves it
+  (settings.gradle.kts: the sibling working copy's build/dist, or GitHub). Every other artifact stays trusted as before. A new SDK
+  release changes the version and the four values together. The POM is read too (licence reports resolve it), so it is pinned with
+  the AAR, the module and the sources jar. Spiral's LiveKit fork (io.livekit:livekit-android, K1-K3 § 1) is pinned the same way;
+  LiveKit's other modules stay trusted. LiveKit's audioswitch comes from JitPack by commit, which JitPack could rebuild under the
+  same name: pinned to the build first fetched, since LiveKit reaches release builds (K3-1). Google's Play Age Signals is a closed beta
+  library that says whether a person may use Spiral, so the one that was read is the one that is built in; Play's other modules stay trusted.
+-->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!org\.matrix\.rustcomponents$|io\.livekit$|com\.github\.davidliu$|com\.google\.android\.play$).*" regex="true"/>
+         <trust group="io.livekit" name="^(?!livekit-android$).*" regex="true"/>
+         <trust group="com.google.android.play" name="^(?!age-signals$).*" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="org.matrix.rustcomponents" name="sdk-android" version="26.11.17-spiral.37">
+         <artifact name="sdk-android-26.11.17-spiral.37.aar">
+            <sha256 value="6345284132758b2ab2c1ba3d5d9ab54409d7ca8a1e311be60f17a05f1ebbee1b" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+         </artifact>
+         <artifact name="sdk-android-26.11.17-spiral.37.module">
+            <sha256 value="3180aa99ccd4d92ac32d8092d45931d40cc596eef83357bbc36620448fe9f13a" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+         </artifact>
+         <artifact name="sdk-android-26.11.17-spiral.37.pom">
+            <sha256 value="0452be91ea2288835511a16756e65b03dc5d2c158a1906a64b3227ce244e3a26" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+         </artifact>
+         <artifact name="sdk-android-26.11.17-spiral.37-sources.jar">
+            <sha256 value="ab88643a62e2fbb12f014eec84245dcf9816d967d1cb4f5a84f89ba769712c2f" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+         </artifact>
+      </component>
+      <component group="io.livekit" name="livekit-android" version="2.31.0-spiral.7">
+         <artifact name="livekit-android-2.31.0-spiral.7.aar">
+            <sha256 value="b7330c6ddeed76df125565f0a27c1d43f20928e888b69d81ab57aa5ecd9ed89b" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+         </artifact>
+         <artifact name="livekit-android-2.31.0-spiral.7.module">
+            <sha256 value="6df46dbc73e7c9dd81c71af70a9806f9a17e7f377a7e19871cf82f52beb5a618" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+         </artifact>
+         <artifact name="livekit-android-2.31.0-spiral.7.pom">
+            <sha256 value="06b48836ab1fa4ee5bc7bda83cbfe16c178d4d4580b634e7b2f1cc5cfb04041a" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+         </artifact>
+         <artifact name="livekit-android-2.31.0-spiral.7-sources.jar">
+            <sha256 value="87bdf417b24990873c7d00107d4fa468c7198f17750de232b1c25cdf8abc47e4" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+         </artifact>
+      </component>
+      <component group="com.github.davidliu" name="audioswitch" version="039a35aefab7747c557242fa216c9ea11743b604">
+         <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.aar">
+            <sha256 value="c8240221daa9a96d4ea01a4dc6f6f6b10b4903d2a71f9b57f838bdfeb6c3fcbc" origin="JitPack's build of the commit, first fetched for K1 (2026-12-01); JitPack serves no checksum"/>
+         </artifact>
+         <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.pom">
+            <sha256 value="b01278803fe0a007591a44143e1919a406c0c529794b13aa30e86a87532095fd" origin="JitPack's build of the commit, first fetched for K1 (2026-12-01); JitPack serves no checksum"/>
+         </artifact>
+      </component>
+      <component group="com.google.android.play" name="age-signals" version="0.0.6">
+         <artifact name="age-signals-0.0.6.aar">
+            <sha256 value="d4cd5e5db6b53f3c51b784bd9ae648b1a2b4eb51b5d9b5dee276809bf0a8e36d" origin="dl.google.com, first fetched 2026-12-15"/>
+         </artifact>
+         <artifact name="age-signals-0.0.6.pom">
+            <sha256 value="b444d3c4594ed34262ce9779dea023d5cfdbbd6e834414cf3e1b1cf1b23c90a0" origin="dl.google.com, first fetched 2026-12-15"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

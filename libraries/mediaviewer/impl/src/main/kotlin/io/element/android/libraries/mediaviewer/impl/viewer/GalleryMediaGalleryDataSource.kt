@@ -30,7 +30,7 @@ class GalleryMediaGalleryDataSource(
     override fun start(coroutineScope: CoroutineScope) = Unit
     override fun groupedMediaItemsFlow() = flowOf(AsyncData.Success(data))
     override fun getLastData(): AsyncData<GroupedMediaItems> = AsyncData.Success(data)
-    override suspend fun loadMore(direction: Timeline.PaginationDirection) = Unit
+    override suspend fun loadMore(direction: Timeline.PaginationDirection) = Result.success(Unit) // AGENT-PLATFORM
     override suspend fun deleteItem(eventId: EventId) = Unit
 
     companion object {

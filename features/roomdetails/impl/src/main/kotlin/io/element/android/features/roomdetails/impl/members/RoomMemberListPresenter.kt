@@ -17,14 +17,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope // AGENT-PLATFORM
 import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Inject
+import io.element.android.appconfig.SpiralEnvironment // AGENT-PLATFORM
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationEvent.ShowActionsForUser
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationState
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.architecture.map
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher // AGENT-PLATFORM
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage // AGENT-PLATFORM
+import io.element.android.libraries.designsystem.utils.snackbar.collectSnackbarMessageAsState // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.encryption.EncryptionService
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
@@ -37,6 +42,9 @@ import io.element.android.libraries.matrix.api.room.roomMembers
 import io.element.android.libraries.matrix.api.room.toMatrixUser
 import io.element.android.libraries.matrix.ui.room.PowerLevelRoomMemberComparator
 import io.element.android.libraries.matrix.ui.room.roomMemberIdentityStateChange
+import io.element.android.libraries.matrix.ui.spiral.PeoplePresence // AGENT-PLATFORM
+import io.element.android.libraries.spiralrules.people.SpiralAgentId // AGENT-PLATFORM
+import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
@@ -44,6 +52,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch // AGENT-PLATFORM
 import kotlinx.coroutines.withContext
 
 @Inject
@@ -52,11 +61,16 @@ class RoomMemberListPresenter(
     private val coroutineDispatchers: CoroutineDispatchers,
     private val roomMembersModerationPresenter: Presenter<RoomMemberModerationState>,
     private val encryptionService: EncryptionService,
+    private val snackbarDispatcher: SnackbarDispatcher, // AGENT-PLATFORM: a read that failed with members cached says so
+    private val peoplePresence: PeoplePresence, // AGENT-PLATFORM: each row's presence line (W10 § 7.2)
 ) : Presenter<RoomMemberListState> {
     private val powerLevelRoomMemberComparator = PowerLevelRoomMemberComparator()
 
     @Composable
     override fun present(): RoomMemberListState {
+        val scope = rememberCoroutineScope() // AGENT-PLATFORM
+        // AGENT-PLATFORM: a read that failed while members are cached keeps them and says so (A16-2 § 4.2)
+        val snackbarMessage by snackbarDispatcher.collectSnackbarMessageAsState()
         val searchQuery = rememberTextFieldState()
         val membersState by room.membersStateFlow.collectAsState()
         val roomInfo by room.roomInfoFlow.collectAsState()
@@ -72,6 +86,9 @@ class RoomMemberListPresenter(
         }
 
         var selectedSection by remember { mutableStateOf(SelectedSection.MEMBERS) }
+        // AGENT-PLATFORM: the presence of the rows on the screen, asked as list rows are once the scrolling settles (W10 § 7.2, § 7.5)
+        var visibleMembers by remember { mutableStateOf(emptySet<UserId>()) }
+        val presences = peoplePresence.rememberRowsPresence { visibleMembers }
         var roomMembers: AsyncData<RoomMembers> by remember { mutableStateOf(AsyncData.Loading()) }
         var filteredRoomMembers: AsyncData<RoomMembers> by remember { mutableStateOf(AsyncData.Loading()) }
         val activeCallParticipants = roomInfo.activeRoomCallParticipants
@@ -83,6 +100,14 @@ class RoomMemberListPresenter(
         // Update the room members when the screen is loaded
         LaunchedEffect(Unit) {
             room.updateMembers()
+        }
+
+        // AGENT-PLATFORM: the cached members stay, and a snackbar says the read failed, once per failure
+        LaunchedEffect(membersState) {
+            val failed = membersState
+            if (failed is RoomMembersState.Error && failed.roomMembers().orEmpty().isNotEmpty()) {
+                snackbarDispatcher.post(SnackbarMessage(CommonStrings.error_unknown))
+            }
         }
 
         LaunchedEffect(membersState, roomMemberIdentityStates, activeCallParticipants) {
@@ -102,11 +127,19 @@ class RoomMemberListPresenter(
                     // This result will come from the timeline loading membership events, and it'll be wrong.
                     return@withContext
                 }
+                // AGENT-PLATFORM: «People» lists people: this server's agents are in the Agents row (operator, 2026-12-04, iOS the same). A joined
+                // one is what the room's member hint names, the rule that leaves it out of the room's name; an invited agent isn't hinted
+                // yet, so it is known by its id, and a direct chat keeps it. The banned stay, so a ban can be lifted
+                val isInvitedPerson = { member: RoomMember ->
+                    roomInfo.isDm || !SpiralAgentId.isAgentOf(member.userId.value, SpiralEnvironment.SERVER_NAME)
+                }
                 val result = RoomMembers(
                     invited = members.getOrDefault(RoomMembershipState.INVITE, emptyList())
+                        .filter(isInvitedPerson) // AGENT-PLATFORM
                         .map { it.withIdentityState(roomMemberIdentityStates, activeCallParticipants) }
                         .toImmutableList(),
                     joined = members.getOrDefault(RoomMembershipState.JOIN, emptyList())
+                        .filterNot(RoomMember::isServiceMember) // AGENT-PLATFORM
                         .sortedWith(comparator)
                         // .sortedWith(powerLevelRoomMemberComparator)
                         .map { it.withIdentityState(roomMemberIdentityStates, activeCallParticipants) }
@@ -137,6 +170,12 @@ class RoomMemberListPresenter(
                 is RoomMemberListEvent.RoomMemberSelected ->
                     roomModerationState.eventSink(ShowActionsForUser(event.roomMember.toMatrixUser()))
                 is RoomMemberListEvent.ChangeSelectedSection -> selectedSection = event.section
+                // AGENT-PLATFORM: the placeholders again, while the members are read again
+                RoomMemberListEvent.Retry -> {
+                    roomMembers = AsyncData.Loading()
+                    scope.launch { room.updateMembers() }
+                }
+                is RoomMemberListEvent.VisibleMembersChanged -> visibleMembers = event.userIds // AGENT-PLATFORM
             }
         }
 
@@ -144,9 +183,12 @@ class RoomMemberListPresenter(
             roomMembers = roomMembers,
             filteredRoomMembers = filteredRoomMembers,
             searchQuery = searchQuery,
-            canInvite = canInvite,
+            // AGENT-PLATFORM: no Invite in a direct chat, as on iOS (AD64): it makes a new room with the chat's members
+            canInvite = canInvite && !roomInfo.isDm,
             moderationState = roomModerationState,
             selectedSection = selectedSection,
+            snackbarMessage = snackbarMessage, // AGENT-PLATFORM
+            presences = presences, // AGENT-PLATFORM
             eventSink = ::handleEvent,
         )
         if (!state.showBannedSection && selectedSection == SelectedSection.BANNED) {

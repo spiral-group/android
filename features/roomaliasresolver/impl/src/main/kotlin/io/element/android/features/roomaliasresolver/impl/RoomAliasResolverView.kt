@@ -37,6 +37,7 @@ import io.element.android.libraries.designsystem.theme.components.CircularProgre
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.room.alias.ResolvedRoomAlias
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -92,7 +93,7 @@ private fun ResolvedRoomAliasView(
             if (resolvedRoomAlias.error is RoomAliasResolverFailures.UnknownAlias) {
                 ErrorDialog(
                     title = stringResource(id = R.string.screen_join_room_loading_alert_title),
-                    content = stringResource(id = R.string.screen_room_alias_resolver_resolve_alias_failure),
+                    content = stringResource(id = SpiralStrings.screen_room_alias_link_not_found), // AGENT-PLATFORM: Spiral's words (W2, § 3)
                     onSubmit = onDismissError
                 )
             } else {

@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.test.A_MESSAGE
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
+import io.element.android.libraries.matrix.test.room.FakeRoomLeaveWork
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProviderFactory
 import io.element.android.libraries.mediaupload.api.MediaSenderRoomFactory
@@ -116,4 +117,6 @@ private fun createDefaultShareDataSender(
     mediaOptimizationConfigProviderFactory = mediaOptimizationConfigProviderFactory,
     activeRoomsHolder = activeRoomsHolder,
     onSharedData = onSharedData,
+    roomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM: the share registers its send on a borrowed room
+    sharedFileGuard = { SharedFilesCheck(it, withheld = false) }, // AGENT-PLATFORM: every file is outside our private storage here
 )

@@ -13,8 +13,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
 import com.google.common.truth.Truth.assertThat
-import io.element.android.features.login.api.LoginParams
-import io.element.android.features.login.test.FakeLoginIntentResolver
 import io.element.android.features.share.api.ShareIntentData
 import io.element.android.features.share.api.UriToShare
 import io.element.android.features.share.test.FakeShareIntentHandler
@@ -28,6 +26,7 @@ import io.element.android.libraries.matrix.test.A_THREAD_ID
 import io.element.android.libraries.matrix.test.permalink.FakePermalinkParser
 import io.element.android.libraries.oauth.api.OAuthAction
 import io.element.android.libraries.oauth.test.FakeOAuthIntentResolver
+import io.element.android.libraries.spirallinks.SpiralLinks
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
@@ -202,19 +201,19 @@ class IntentResolverTest : RobolectricTest() {
         )
     }
 
+    // AGENT-PLATFORM: from outside, a permalink is a Spiral link (W2, § 7)
     @Test
     fun `test resolve external permalink`() {
         val permalinkData = PermalinkData.UserLink(
-            userId = UserId("@alice:matrix.org")
+            userId = UserId("@alice:spiral.md")
         )
         val sut = createIntentResolver(
-            loginIntentResolverResult = { null },
             permalinkParserResult = { permalinkData },
             oAuthIntentResolverResult = { null },
         )
         val intent = Intent(RuntimeEnvironment.getApplication(), Activity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = "https://matrix.to/#/@alice:matrix.org".toUri()
+            data = "https://spiral.md/@alice".toUri() // AGENT-PLATFORM
         }
         val result = sut.resolve(intent)
         assertThat(result).isEqualTo(
@@ -224,11 +223,11 @@ class IntentResolverTest : RobolectricTest() {
         )
     }
 
+    // AGENT-PLATFORM: matrix.to opens nothing from outside, whatever its parser says (W2, § 7)
     @Test
-    fun `test resolve external permalink, FallbackLink should be ignored`() {
+    fun `test resolve external permalink, matrix to should be ignored`() {
         val sut = createIntentResolver(
-            permalinkParserResult = { PermalinkData.FallbackLink(Uri.parse("https://matrix.org")) },
-            loginIntentResolverResult = { null },
+            permalinkParserResult = { PermalinkData.UserLink(UserId("@alice:matrix.org")) },
             oAuthIntentResolverResult = { null },
         )
         val intent = Intent(RuntimeEnvironment.getApplication(), Activity::class.java).apply {
@@ -292,7 +291,6 @@ class IntentResolverTest : RobolectricTest() {
     fun `test resolve invalid`() {
         val sut = createIntentResolver(
             permalinkParserResult = { PermalinkData.FallbackLink(Uri.parse("https://matrix.org")) },
-            loginIntentResolverResult = { null },
             oAuthIntentResolverResult = { null },
         )
         val intent = Intent(RuntimeEnvironment.getApplication(), Activity::class.java).apply {
@@ -303,33 +301,14 @@ class IntentResolverTest : RobolectricTest() {
         assertThat(result).isNull()
     }
 
-    @Test
-    fun `test resolve login param`() {
-        val aLoginParams = LoginParams("accountProvider", null)
-        val sut = createIntentResolver(
-            loginIntentResolverResult = { aLoginParams },
-            oAuthIntentResolverResult = { null },
-        )
-        val intent = Intent(RuntimeEnvironment.getApplication(), Activity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = "".toUri()
-        }
-        val result = sut.resolve(intent)
-        assertThat(result).isEqualTo(ResolvedIntent.Login(aLoginParams))
-    }
-
     private fun createIntentResolver(
         deeplinkParserResult: DeeplinkData? = null,
         permalinkParserResult: (String) -> PermalinkData = { lambdaError() },
-        loginIntentResolverResult: (String) -> LoginParams? = { lambdaError() },
         oAuthIntentResolverResult: (Intent) -> OAuthAction? = { lambdaError() },
         onIncomingShareIntent: (Intent) -> ShareIntentData? = { null },
     ): IntentResolver {
         return IntentResolver(
             deeplinkParser = { deeplinkParserResult },
-            loginIntentResolver = FakeLoginIntentResolver(
-                parseResult = loginIntentResolverResult,
-            ),
             oAuthIntentResolver = FakeOAuthIntentResolver(
                 resolveResult = oAuthIntentResolverResult,
             ),
@@ -339,6 +318,8 @@ class IntentResolverTest : RobolectricTest() {
             shareIntentHandler = FakeShareIntentHandler(
                 onIncomingShareIntent = onIncomingShareIntent,
             ),
+            spiralLinks = SpiralLinks("spiral.md"), // AGENT-PLATFORM
+            identityPageReturns = { false },
         )
     }
 }

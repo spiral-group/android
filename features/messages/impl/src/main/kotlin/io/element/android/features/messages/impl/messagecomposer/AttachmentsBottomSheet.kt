@@ -38,6 +38,8 @@ import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.Text
 
+// AGENT-PLATFORM: onSendLocationClick is kept so that upstream's callers stay as they are; Spiral offers no location (A15 § 9.3)
+@Suppress("UnusedParameter")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AttachmentsBottomSheet(
@@ -46,6 +48,7 @@ internal fun AttachmentsBottomSheet(
     onCreatePollClick: () -> Unit,
     enableTextFormatting: Boolean,
     modifier: Modifier = Modifier,
+    extraItems: @Composable (dismiss: () -> Unit) -> Unit = {}, // AGENT-PLATFORM: Spiral's rows after Poll (W6 § 3)
 ) {
     val localView = LocalView.current
     var isVisible by rememberSaveable { mutableStateOf(state.showAttachmentSourcePicker) }
@@ -83,8 +86,8 @@ internal fun AttachmentsBottomSheet(
             AttachmentSourcePickerMenu(
                 state = state,
                 enableTextFormatting = enableTextFormatting,
-                onSendLocationClick = onSendLocationClick,
                 onCreatePollClick = onCreatePollClick,
+                extraItems = { extraItems { isVisible = false } }, // AGENT-PLATFORM
             )
         }
     }
@@ -93,9 +96,9 @@ internal fun AttachmentsBottomSheet(
 @Composable
 private fun AttachmentSourcePickerMenu(
     state: MessageComposerState,
-    onSendLocationClick: () -> Unit,
     onCreatePollClick: () -> Unit,
     enableTextFormatting: Boolean,
+    extraItems: @Composable () -> Unit = {}, // AGENT-PLATFORM
 ) {
     Column(
         modifier = Modifier
@@ -123,16 +126,7 @@ private fun AttachmentSourcePickerMenu(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Attachment())),
             content = { Text(stringResource(R.string.screen_room_attachment_source_files)) },
         )
-        if (state.canShareLocation) {
-            ListItem(
-                modifier = Modifier.clickable {
-                    state.eventSink(MessageComposerEvent.PickAttachmentSource.Location)
-                    onSendLocationClick()
-                },
-                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.LocationPin())),
-                content = { Text(stringResource(R.string.screen_room_attachment_source_location)) },
-            )
-        }
+        // AGENT-PLATFORM: no location in Spiral (W3 § 15.4, A15 § 9.3)
         ListItem(
             modifier = Modifier.clickable {
                 state.eventSink(MessageComposerEvent.PickAttachmentSource.Poll)
@@ -141,6 +135,7 @@ private fun AttachmentSourcePickerMenu(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Polls())),
             content = { Text(stringResource(R.string.screen_room_attachment_source_poll)) },
         )
+        extraItems() // AGENT-PLATFORM
         if (enableTextFormatting) {
             ListItem(
                 modifier = Modifier.clickable { state.eventSink(MessageComposerEvent.ToggleTextFormatting(enabled = true)) },

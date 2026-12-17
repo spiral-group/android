@@ -20,17 +20,20 @@ import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteS
 import io.element.android.features.invite.api.acceptdecline.ConfirmingDeclineInvite
 import io.element.android.features.invite.impl.AcceptInvite
 import io.element.android.features.invite.impl.DeclineInvite
+import io.element.android.libraries.agents.api.AssistantInviteGuard // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.architecture.runUpdatingState
 import io.element.android.libraries.matrix.api.core.RoomId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import timber.log.Timber // AGENT-PLATFORM
 
 @Inject
 class AcceptDeclineInvitePresenter(
     private val acceptInvite: AcceptInvite,
     private val declineInvite: DeclineInvite,
+    private val assistantInviteGuard: AssistantInviteGuard, // AGENT-PLATFORM
 ) : Presenter<AcceptDeclineInviteState> {
     @Composable
     override fun present(): AcceptDeclineInviteState {
@@ -49,7 +52,16 @@ class AcceptDeclineInvitePresenter(
                 is AcceptDeclineInviteEvent.DeclineInvite -> {
                     val inviteData = event.invite
                     if (event.shouldConfirm) {
-                        declinedAction.value = ConfirmingDeclineInvite(inviteData, event.blockUser)
+                        // AGENT-PLATFORM: asked when the dialog opens, and again by the decline itself (W5 § 12 rule 6)
+                        localCoroutineScope.launch {
+                            val assistantInvite = assistantInviteGuard.check(inviteData.roomId)
+                            if (assistantInvite.allowsDecline) {
+                                declinedAction.value = ConfirmingDeclineInvite(inviteData, event.blockUser, assistantInvite.declineNeedsWarning)
+                            } else {
+                                Timber.w("Not asking to decline an invite that may be the person's own assistant's")
+                                declinedAction.value = AsyncAction.Failure(DeclineInvite.Exception.MayBeOwnAssistants)
+                            }
+                        }
                     } else {
                         localCoroutineScope.declineInvite(
                             inviteData = inviteData,
@@ -58,6 +70,11 @@ class AcceptDeclineInvitePresenter(
                         )
                     }
                 }
+                // AGENT-PLATFORM
+                AcceptDeclineInviteEvent.DismissDialog -> listOf(acceptedAction, declinedAction).forEach {
+                    if (it.value.isConfirming() || it.value.isFailure()) it.value = AsyncAction.Uninitialized
+                }
+
                 is InternalAcceptDeclineInviteEvent.ClearAcceptActionState -> {
                     acceptedAction.value = AsyncAction.Uninitialized
                 }

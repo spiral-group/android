@@ -157,14 +157,19 @@ class TimelineEventContentMapper(
                     declinedBy = it.declinedBy.map(::UserId),
                     activeMembers = it.activeMembers.map(::UserId),
                     callStartTsMillis = it.callStartTsMillis?.toLong(),
-                    isJoined = it.isJoined
+                    isJoined = it.isJoined,
+                    // AGENT-PLATFORM
+                    notificationType = it.notificationType,
+                    lifetimeMillis = it.lifetimeMs?.toLong(),
+                    outcome = it.outcome.map(),
                 )
             }
         }
     }
 
     private fun extractThreadInfo(content: MsgLikeContent): EventThreadInfo? {
-        val threadSummary = extractThreadSummary(content.threadSummary)
+        // AGENT-PLATFORM: opening a thread makes the SDK keep a summary without replies, which is no thread (W3 § 6.4)
+        val threadSummary = extractThreadSummary(content.threadSummary)?.takeIf { it.numberOfReplies > 0 }
         val threadRootId = content.threadRoot?.let(::ThreadId)
         return when {
             threadSummary != null -> EventThreadInfo.ThreadRoot(threadSummary)

@@ -8,6 +8,7 @@
 
 package io.element.android.libraries.mediaupload.api
 
+import io.element.android.libraries.androidutils.file.safeDelete
 import io.element.android.libraries.matrix.api.media.AudioInfo
 import io.element.android.libraries.matrix.api.media.FileInfo
 import io.element.android.libraries.matrix.api.media.GalleryItemInfo
@@ -59,3 +60,26 @@ fun MediaUploadInfo.toGalleryItemInfo(): GalleryItemInfo {
         )
     }
 }
+
+// AGENT-PLATFORM: the pre-processor writes each job's outputs into its own folder, uploads/<job-uuid>/; null for an output made
+// elsewhere (a test's). Its sender deletes it whole when the send ends.
+val MediaUploadInfo.jobFolder: File?
+    get() = file.parentFile?.takeIf { folder ->
+        folder.parentFile?.name == UPLOADS_FOLDER && JOB_FOLDER_NAME.matches(folder.name)
+    }
+
+// AGENT-PLATFORM: deletes what this job made and nothing else: its files, and its folder when it has one
+fun MediaUploadInfo.deleteJob() {
+    allFiles().forEach { it.safeDelete() }
+    jobFolder?.deleteRecursively()
+}
+
+// AGENT-PLATFORM: what was prepared to be read in one go (an avatar): its bytes, and its job deleted, whatever happens
+fun MediaUploadInfo.readBytesAndDelete(): ByteArray = try {
+    file.readBytes()
+} finally {
+    deleteJob()
+}
+
+private const val UPLOADS_FOLDER = "uploads"
+private val JOB_FOLDER_NAME = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

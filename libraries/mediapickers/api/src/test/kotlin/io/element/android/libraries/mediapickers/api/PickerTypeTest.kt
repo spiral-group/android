@@ -9,11 +9,14 @@
 package io.element.android.libraries.mediapickers.api
 
 import android.net.Uri
+import android.provider.MediaStore // AGENT-PLATFORM
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment // AGENT-PLATFORM
+import org.robolectric.annotation.Config // AGENT-PLATFORM
 
 class PickerTypeTest : RobolectricTest() {
     @Test
@@ -49,5 +52,14 @@ class PickerTypeTest : RobolectricTest() {
         val pickerType = PickerType.Camera.Video(uri)
         assertThat(pickerType.getContract()).isInstanceOf(ActivityResultContracts.CaptureVideo::class.java)
         assertThat(pickerType.getDefaultRequest()).isEqualTo(uri)
+    }
+
+    // AGENT-PLATFORM: ten at most, as iOS (W10 § 6.2)
+    @Test
+    @Config(sdk = [34])
+    fun `ImageAndVideoMulti - picks at most ten`() {
+        val pickerType = PickerType.ImageAndVideoMulti
+        val intent = pickerType.getContract().createIntent(RuntimeEnvironment.getApplication(), pickerType.getDefaultRequest())
+        assertThat(intent.getIntExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, -1)).isEqualTo(10)
     }
 }

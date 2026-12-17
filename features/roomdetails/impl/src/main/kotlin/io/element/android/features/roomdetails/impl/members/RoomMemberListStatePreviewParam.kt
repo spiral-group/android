@@ -24,12 +24,17 @@ import io.element.android.libraries.designsystem.preview.USER_NAME_MALLORY
 import io.element.android.libraries.designsystem.preview.USER_NAME_SUSIE
 import io.element.android.libraries.designsystem.preview.USER_NAME_VICTOR
 import io.element.android.libraries.designsystem.preview.USER_NAME_WALTER
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
+import io.element.android.libraries.matrix.api.user.UserStatus
+import io.element.android.libraries.spiralrules.presence.Presence // AGENT-PLATFORM
+import kotlinx.collections.immutable.ImmutableMap // AGENT-PLATFORM
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf // AGENT-PLATFORM
 
 internal class RoomMemberListStatePreviewParam : PreviewParameterProvider<RoomMemberListState> {
     override val values: Sequence<RoomMemberListState>
@@ -66,6 +71,43 @@ internal class RoomMemberListStatePreviewParam : PreviewParameterProvider<RoomMe
                 searchQuery = "something-with-no-results",
                 selectedSection = SelectedSection.MEMBERS,
             ),
+            // AGENT-PLATFORM: people with a status (1.0.4): the emoji after the name, a long name gives way first
+            aRoomMemberListState(
+                roomMembers = AsyncData.Success(
+                    RoomMembers(
+                        invited = persistentListOf(),
+                        joined = persistentListOf(
+                            aDavid().copy(displayedStatus = DisplayedStatus.UserSet(UserStatus(emoji = "🌴", text = "Away"))).withIdentity(),
+                            aRoomMember(
+                                userId = UserId("@alexandra:server.org"),
+                                displayName = "Alexandra Konstantinopolskaya-Whitfield",
+                                displayedStatus = DisplayedStatus.UserSet(UserStatus(emoji = "💬", text = "In a meeting")),
+                            ).withIdentity(),
+                        ),
+                        banned = persistentListOf(),
+                    )
+                ),
+                selectedSection = SelectedSection.MEMBERS,
+            ),
+            // AGENT-PLATFORM: a banned member keeps a hidden profile, the identity warning and the status included (as iOS)
+            aRoomMemberListState(
+                roomMembers = AsyncData.Success(
+                    RoomMembers(
+                        invited = persistentListOf(),
+                        joined = persistentListOf(),
+                        banned = persistentListOf(
+                            aRoomMember(
+                                userId = UserId("@fake:server.org"),
+                                displayName = "President",
+                                membership = RoomMembershipState.BAN,
+                                displayedStatus = DisplayedStatus.UserSet(UserStatus(emoji = "👑", text = "In charge")),
+                            ).withIdentity(identityState = IdentityState.VerificationViolation),
+                        ),
+                    )
+                ),
+                selectedSection = SelectedSection.BANNED,
+                moderationState = aRoomMemberModerationState(canBan = true),
+            ),
         )
 }
 
@@ -96,6 +138,8 @@ internal fun aRoomMemberListState(
     searchQuery: String = "",
     canInvite: Boolean = false,
     eventSink: (RoomMemberListEvent) -> Unit = {},
+    snackbarMessage: SnackbarMessage? = null, // AGENT-PLATFORM
+    presences: ImmutableMap<UserId, Presence> = persistentMapOf(), // AGENT-PLATFORM
 ) = RoomMemberListState(
     roomMembers = roomMembers,
     filteredRoomMembers = roomMembers.map { it.filter(searchQuery) },
@@ -103,6 +147,8 @@ internal fun aRoomMemberListState(
     canInvite = canInvite,
     moderationState = moderationState,
     selectedSection = selectedSection,
+    snackbarMessage = snackbarMessage, // AGENT-PLATFORM
+    presences = presences, // AGENT-PLATFORM
     eventSink = eventSink
 )
 

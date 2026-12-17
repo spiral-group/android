@@ -47,7 +47,8 @@ class RoomCallStatePresenter(
         val currentCall by currentCallService.currentCall.collectAsState()
         val isUserLocallyInTheCall by remember {
             derivedStateOf {
-                (currentCall as? CurrentCall.RoomCall)?.roomId == room.roomId
+                // AGENT-PLATFORM: a held call is this device's too
+                (currentCall as? CurrentCall.RoomCall)?.let { it.roomId == room.roomId || it.heldRoomId == room.roomId } == true
             }
         }
         val callState by remember {

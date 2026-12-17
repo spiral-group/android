@@ -10,14 +10,21 @@
 
 package io.element.android.features.roommembermoderation.impl
 
+import android.content.pm.ApplicationInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.google.common.truth.Truth.assertThat
 import io.element.android.features.roommembermoderation.api.ModerationAction
 import io.element.android.features.roommembermoderation.api.ModerationActionState
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationEvent
 import io.element.android.libraries.architecture.AsyncAction
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
@@ -25,10 +32,13 @@ import io.element.android.tests.testutils.EnsureNeverCalledWithTwoParams
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.clickOn
 import io.element.android.tests.testutils.ensureCalledOnceWithTwoParams
+import io.element.android.tests.testutils.paragraphDirectionsOf
 import io.element.android.tests.testutils.pressTag
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
 import org.junit.Test
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 class RoomMemberModerationViewTest : RobolectricTest() {
     @Test
@@ -212,6 +222,30 @@ class RoomMemberModerationViewTest : RobolectricTest() {
             ),
         )
         clickOn(R.string.screen_bottom_sheet_manage_room_member_remove)
+    }
+
+    /** AGENT-PLATFORM: A member without a name is headed by the ID in the sheet: left to right on an RTL screen. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    // The sheet is its own window: its direction comes from the configuration (Arabic, RTL), not from the composition
+    @Config(qualifiers = "ar-ldrtl")
+    fun `a nameless member's ID heads the sheet left to right on a right-to-left screen`() = runAndroidComposeUiTest<ComponentActivity> {
+        val user = MatrixUser(userId = UserId("@ali:server.org"), displayName = null)
+        // The app declares supportsRtl; Robolectric's test application doesn't, so the sheet's window would stay left to right
+        activity!!.applicationInfo.flags = activity!!.applicationInfo.flags or ApplicationInfo.FLAG_SUPPORTS_RTL
+        setSafeContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                RoomMemberModerationView(
+                    state = aRoomMembersModerationState(
+                        selectedUser = user,
+                        actions = listOf(ModerationActionState(action = ModerationAction.DisplayProfile, isEnabled = true)),
+                    ),
+                    onSelectAction = { _, _ -> },
+                    onAvatarClick = {},
+                )
+            }
+        }
+        assertThat(paragraphDirectionsOf("@ali:server.org")).containsExactly(ResolvedTextDirection.Ltr)
     }
 }
 

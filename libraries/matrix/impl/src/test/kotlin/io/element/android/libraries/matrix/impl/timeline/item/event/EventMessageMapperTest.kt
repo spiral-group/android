@@ -74,7 +74,7 @@ class EventMessageMapperTest {
     @Test
     fun `mapMessageType with Other returns OtherMessageType`() {
         val result = sut.mapMessageType(
-            MessageType.Other(msgtype = "m.custom", body = "custom body")
+            MessageType.Other(msgtype = "m.custom", body = "custom body", data = "{}") // AGENT-PLATFORM: data
         )
         assertThat(result).isEqualTo(OtherMessageType(msgType = "m.custom", body = "custom body"))
     }

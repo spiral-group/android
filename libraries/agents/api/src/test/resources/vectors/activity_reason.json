@@ -1,0 +1,8 @@
+[
+ {"capability":"messenger.reply_in_room","reason":"owner_bypass","text":"screen_agent_activity_reason_owner_bypass"},
+ {"capability":"messenger.notice_brand_new","reason":"owner_bypass","text":null},
+ {"capability":"tool.fire","reason":"owner_bypass","text":null},
+ {"capability":"tool.fire","reason":"tool_armed_by_owner","text":"screen_agent_activity_reason_tool_armed_by_owner"},
+ {"capability":"voice.record_call","reason":"recording_covered","action":"screen_agent_activity_action_record_call","text":"screen_agent_activity_reason_recording_covered"},
+ {"capability":"tool.disable","reason":"tool_member_unavailable","action":"screen_agent_activity_action_turned_off_tool","text":"screen_agent_activity_reason_tool_member_unavailable"}
+]

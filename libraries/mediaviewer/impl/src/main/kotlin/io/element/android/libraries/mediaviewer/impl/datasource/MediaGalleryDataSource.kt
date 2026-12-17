@@ -19,8 +19,12 @@ import io.element.android.libraries.matrix.api.timeline.item.event.toEventOrTran
 import io.element.android.libraries.mediaviewer.impl.model.GroupedMediaItems
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job // AGENT-PLATFORM
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow // AGENT-PLATFORM
+import kotlinx.coroutines.flow.StateFlow // AGENT-PLATFORM
+import kotlinx.coroutines.flow.asStateFlow // AGENT-PLATFORM
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -36,7 +40,18 @@ interface MediaGalleryDataSource {
     fun start(coroutineScope: CoroutineScope)
     fun groupedMediaItemsFlow(): Flow<AsyncData<GroupedMediaItems>>
     fun getLastData(): AsyncData<GroupedMediaItems>
-    suspend fun loadMore(direction: Timeline.PaginationDirection)
+
+    // AGENT-PLATFORM: says whether the page came, so Media and files can offer Retry (W10 § 6.3)
+    suspend fun loadMore(direction: Timeline.PaginationDirection): Result<Unit>
+
+    // AGENT-PLATFORM: starts again after a first load that failed (W10 § 6.3)
+    fun restart(coroutineScope: CoroutineScope) = start(coroutineScope)
+
+    /**
+     * AGENT-PLATFORM: why the timeline couldn't be read while what was already known stays shown (a focused viewer keeps the
+     * item it was opened on), so that the ends say so with Retry instead of loading for ever; null otherwise.
+     */
+    val readFailure: StateFlow<Throwable?> get() = NO_READ_FAILURE
     suspend fun deleteItem(eventId: EventId)
 }
 
@@ -59,6 +74,16 @@ class TimelineMediaGalleryDataSource(
         ?: AsyncData.Uninitialized
 
     private val isStarted = AtomicBoolean(false)
+
+    // AGENT-PLATFORM: the running read of the timeline, so that a Retry starts no second one beside it
+    private var running: Job? = null
+
+    // AGENT-PLATFORM: the first read failed, and one Retry may start another
+    private val firstReadFailed = AtomicBoolean(false)
+
+    // AGENT-PLATFORM
+    private val readFailureFlow = MutableStateFlow<Throwable?>(null)
+    override val readFailure: StateFlow<Throwable?> = readFailureFlow.asStateFlow()
 
     override val isReady: Boolean get() = isStarted.get() && timeline != null
 
@@ -83,8 +108,11 @@ class TimelineMediaGalleryDataSource(
                 },
                 {
                     Timber.e(it, "Failed to get media timeline for room ${room.roomId}")
+                    firstReadFailed.set(true) // AGENT-PLATFORM
                     if (cache == null) {
                         groupedMediaItemsFlow.emit(AsyncData.Failure(it))
+                    } else {
+                        readFailureFlow.value = it // AGENT-PLATFORM: the known items stay, their ends offer Retry
                     }
                 },
             )
@@ -112,10 +140,28 @@ class TimelineMediaGalleryDataSource(
                 }
             }
             .launchIn(coroutineScope)
+            .also { running = it } // AGENT-PLATFORM
     }
 
-    override suspend fun loadMore(direction: Timeline.PaginationDirection) {
-        timeline?.paginate(direction) ?: Timber.w("Timeline is not ready yet, cannot load more media items for room ${room.roomId}")
+    override suspend fun loadMore(direction: Timeline.PaginationDirection): Result<Unit> { // AGENT-PLATFORM: with its result
+        val timeline = timeline ?: return Result.success(Unit).also {
+            Timber.w("Timeline is not ready yet, cannot load more media items for room ${room.roomId}")
+        }
+        return timeline.paginate(direction).map { } // AGENT-PLATFORM
+    }
+
+    // AGENT-PLATFORM: a first load that failed completed the flow; the next start may run (W10 § 6.3)
+    override fun restart(coroutineScope: CoroutineScope) {
+        // Once per failure, or when nothing is reading any more: a second Retry tap starts no second read beside the first
+        val mayRestart = firstReadFailed.compareAndSet(true, false) || running?.isActive != true
+        if (!mayRestart) {
+            Timber.w("The media timeline of room ${room.roomId} is still being read, ignoring the restart")
+            return
+        }
+        running?.cancel()
+        readFailureFlow.value = null
+        isStarted.set(false)
+        start(coroutineScope)
     }
 
     override suspend fun deleteItem(eventId: EventId) {
@@ -125,3 +171,6 @@ class TimelineMediaGalleryDataSource(
         ) ?: Timber.w("Timeline is not ready yet, cannot delete media item with eventId $eventId for room ${room.roomId}")
     }
 }
+
+// AGENT-PLATFORM: the read failure of a data source that never fails while showing known items
+private val NO_READ_FAILURE: StateFlow<Throwable?> = MutableStateFlow(null)

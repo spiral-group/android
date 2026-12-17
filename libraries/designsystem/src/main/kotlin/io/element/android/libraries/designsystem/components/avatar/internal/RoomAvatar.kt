@@ -24,21 +24,22 @@ internal fun RoomAvatar(
     hideAvatarImage: Boolean = false,
     forcedAvatarSize: Dp? = null,
     contentDescription: String? = null,
+    showsAgentBadge: Boolean = true, // AGENT-PLATFORM
 ) {
     when {
         avatarType.isTombstoned -> {
             TombstonedRoomAvatar(
                 size = forcedAvatarSize ?: avatarData.size.dp,
                 modifier = modifier,
-                avatarShape = avatarType.avatarShape(),
+                avatarShape = avatarType.avatarShape(forcedAvatarSize ?: avatarData.size.dp), // AGENT-PLATFORM
                 contentDescription = contentDescription
             )
         }
-        avatarData.url != null || avatarType.heroes.isEmpty() -> {
+        avatarData.url != null || !avatarType.isPerson || avatarType.heroes.isEmpty() -> { // AGENT-PLATFORM: a group has no cluster of faces
             InitialOrImageAvatar(
                 avatarData = avatarData,
                 hideAvatarImage = hideAvatarImage,
-                avatarShape = avatarType.avatarShape(),
+                avatarShape = avatarType.avatarShape(forcedAvatarSize ?: avatarData.size.dp), // AGENT-PLATFORM
                 forcedAvatarSize = forcedAvatarSize,
                 modifier = modifier,
                 contentDescription = contentDescription,
@@ -52,7 +53,8 @@ internal fun RoomAvatar(
                 avatarType = AvatarType.User,
                 modifier = modifier,
                 hideAvatarImages = hideAvatarImage,
-                contentDescription = contentDescription
+                contentDescription = contentDescription,
+                showsAgentBadge = showsAgentBadge, // AGENT-PLATFORM
             )
         }
     }

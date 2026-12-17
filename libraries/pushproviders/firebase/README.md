@@ -4,4 +4,4 @@
 
 In order to make only this module know about Firebase, the plugin `com.google.gms.google-services` has been disabled from the `app` module.
 
-To be able to change the values set to `google_app_id` in the file `build.gradle.kts` of this module, you should enable the plugin `com.google.gms.google-services` again, copy the file `google-services.json` to the folder `/app`, build the project, and check the generated file `app/build/generated/res/google-services/<buildtype>/values/values.xml` to import the generated values into the `firebase.xml` files.
+Spiral (2026-12-01): there are no `firebase.xml` files and no `google-services.json`; the tree check of Spiral's private repository refuses a `firebase.xml`. Spiral's Firebase values (project `spiral-md`) are in `plugins/src/main/kotlin/config/SpiralServer.kt`: `SpiralFirebase` for the project, and each server's `firebaseAppId`, none for the dev stack. This module's `build.gradle.kts` writes them as `resValue`, under the names `FirebaseOptions` reads.

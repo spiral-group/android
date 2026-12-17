@@ -28,7 +28,6 @@ object OAuthConfig {
     const val POLICY_URI = BuildConfig.POLICY_URI
 
     // Some homeservers/auth issuers don't support dynamic client registration, and have to be registered manually
-    val STATIC_REGISTRATIONS = mapOf(
-        "https://id.thirdroom.io/realms/thirdroom" to "elementx",
-    )
+    // AGENT-PLATFORM: none, Spiral's MAS registers its clients dynamically.
+    val STATIC_REGISTRATIONS = emptyMap<String, String>()
 }

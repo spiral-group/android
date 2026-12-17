@@ -8,6 +8,7 @@
 
 package io.element.android.libraries.push.impl
 
+import android.os.Build // AGENT-PLATFORM
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.core.extensions.mapFailure
@@ -23,6 +24,7 @@ import io.element.android.libraries.pushproviders.api.RegistrationFailure
 import io.element.android.libraries.pushstore.api.UserPushStoreFactory
 import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecret
 import timber.log.Timber
+import java.util.Locale // AGENT-PLATFORM
 
 private val loggerTag = LoggerTag("DefaultPusherSubscriber", LoggerTag.PushLoggerTag)
 
@@ -73,11 +75,9 @@ class DefaultPusherSubscriber(
             pushKey = pushKey,
             appId = BuildConfig.PUSHER_APP_ID,
             profileTag = null,
-            // TODO localeProvider.current().language
-            lang = "en",
+            lang = Locale.getDefault().toLanguageTag(), // AGENT-PLATFORM: the app's language, not "en" (W1 § 9.1)
             appDisplayName = buildMeta.applicationName,
-            // TODO getDeviceInfoUseCase.execute().displayName().orEmpty()
-            deviceDisplayName = "MyDevice",
+            deviceDisplayName = Build.MODEL ?: "Android", // AGENT-PLATFORM: the phone's model, not "MyDevice" (W1 § 9.1)
             url = gateway,
             defaultPayload = createDefaultPayload(pushClientSecret.getSecretForUser(userId)),
             append = false,

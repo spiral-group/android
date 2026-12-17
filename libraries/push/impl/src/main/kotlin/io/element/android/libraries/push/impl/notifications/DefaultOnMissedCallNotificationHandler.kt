@@ -26,6 +26,7 @@ class DefaultOnMissedCallNotificationHandler(
         sessionId: SessionId,
         roomId: RoomId,
         eventId: EventId,
+        duringCall: Boolean, // AGENT-PLATFORM
     ) {
         // Resolve the event and add a notification for it, at this point it should no longer be a ringing one
         val notificationData = matrixClientProvider.getOrRestore(sessionId).getOrNull()
@@ -41,6 +42,7 @@ class DefaultOnMissedCallNotificationHandler(
             notificationData = notificationData,
             // Make sure the notifiable event is not a ringing one
             forceNotify = true,
+            duringCall = duringCall, // AGENT-PLATFORM
         ).getOrNull()
         notifiableEvent?.let { defaultNotificationDrawerManager.onNotifiableEventReceived(it) }
     }

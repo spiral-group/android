@@ -16,4 +16,7 @@ import io.element.android.features.invite.api.InviteData
 interface AcceptDeclineInviteEvent {
     data class AcceptInvite(val invite: InviteData) : AcceptDeclineInviteEvent
     data class DeclineInvite(val invite: InviteData, val blockUser: Boolean, val shouldConfirm: Boolean) : AcceptDeclineInviteEvent
+
+    // AGENT-PLATFORM: a route from outside leaves no question and no error over where it leads. What was answered goes on.
+    data object DismissDialog : AcceptDeclineInviteEvent
 }

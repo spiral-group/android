@@ -18,5 +18,6 @@ data class EditNotificationSettingRoomInfo(
     val name: String?,
     val heroesAvatar: ImmutableList<AvatarData>,
     val avatarData: AvatarData,
-    val notificationMode: RoomNotificationMode?
+    val notificationMode: RoomNotificationMode?,
+    val isDm: Boolean = false, // AGENT-PLATFORM
 )

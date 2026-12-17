@@ -48,6 +48,7 @@ import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent // AGENT-PLATFORM
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -172,6 +173,57 @@ class TimelineMediaGalleryDataSourceTest {
         }
     }
 
+    // AGENT-PLATFORM: Retry after a first load that failed reads the timeline again (W10 § 6.3)
+    @Test
+    fun `test - a restart after a failed first load tries the timeline again`() = runTest {
+        var attempts = 0
+        val sut = createTimelineMediaGalleryDataSource(
+            room = FakeJoinedRoom(
+                createTimelineResult = {
+                    attempts++
+                    Result.failure(AN_EXCEPTION)
+                },
+                roomCoroutineScope = backgroundScope,
+            )
+        )
+        sut.start(backgroundScope)
+        sut.groupedMediaItemsFlow().test {
+            assertThat(awaitItem().isLoading()).isTrue()
+            assertThat(awaitItem()).isEqualTo(AsyncData.Failure<GroupedMediaItems>(AN_EXCEPTION))
+            // Two taps on Retry: one more read
+            sut.restart(backgroundScope)
+            sut.restart(backgroundScope)
+            assertThat(awaitItem().isLoading()).isTrue()
+            assertThat(awaitItem()).isEqualTo(AsyncData.Failure<GroupedMediaItems>(AN_EXCEPTION))
+        }
+        assertThat(attempts).isEqualTo(2)
+    }
+
+    // AGENT-PLATFORM: a Retry while the timeline is being read starts no second read beside it (review of A16-1)
+    @Test
+    fun `test - a restart while the timeline is read starts nothing more`() = runTest {
+        var attempts = 0
+        val sut = createTimelineMediaGalleryDataSource(
+            room = FakeJoinedRoom(
+                createTimelineResult = {
+                    attempts++
+                    Result.success(FakeTimeline())
+                },
+                roomCoroutineScope = backgroundScope,
+            )
+        )
+        sut.start(backgroundScope)
+        sut.groupedMediaItemsFlow().test {
+            assertThat(awaitItem().isLoading()).isTrue()
+            awaitItem()
+            sut.restart(backgroundScope)
+            sut.restart(backgroundScope)
+            this@runTest.runCurrent()
+            expectNoEvents()
+        }
+        assertThat(attempts).isEqualTo(1)
+    }
+
     @Test
     fun `test - failing to load a focused timeline keeps the item that was opened`() = runTest {
         val room = FakeJoinedRoom(
@@ -196,6 +248,39 @@ class TimelineMediaGalleryDataSourceTest {
             expectNoEvents()
         }
         assertThat(sut.getLastData().isFailure()).isFalse()
+    }
+
+    // AGENT-PLATFORM: a focused viewer keeps its item, and says the timeline couldn't be read (review of A16-1)
+    @Test
+    fun `test - failing to load a focused timeline says why, and a restart clears it`() = runTest {
+        var attempts = 0
+        val room = FakeJoinedRoom(
+            createTimelineResult = {
+                attempts++
+                Result.failure(AN_EXCEPTION)
+            },
+            roomCoroutineScope = backgroundScope,
+        )
+        val sut = createTimelineMediaGalleryDataSource(
+            room = room,
+            mediaTimeline = FocusedMediaTimeline(room = room, eventId = AN_EVENT_ID, onlyPinnedEvents = false, initialMediaItem = aMediaItemImage()),
+        )
+        sut.start(backgroundScope)
+        sut.groupedMediaItemsFlow().test {
+            assertThat(awaitItem().isSuccess()).isTrue()
+            sut.readFailure.test {
+                assertThat(expectMostRecentItem() ?: awaitItem()).isEqualTo(AN_EXCEPTION)
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+        sut.restart(backgroundScope)
+        assertThat(sut.readFailure.value).isNull()
+        // The restart reads the timeline a second time, and says why again when it fails again
+        sut.readFailure.test {
+            assertThat(awaitItem()).isNull()
+            assertThat(awaitItem()).isEqualTo(AN_EXCEPTION)
+        }
+        assertThat(attempts).isEqualTo(2)
     }
 
     @Test
@@ -273,6 +358,7 @@ class TimelineMediaGalleryDataSourceTest {
                                     senderAvatar = null,
                                     dateSent = "0 Day false",
                                     dateSentFull = "0 Full false",
+                                    sentTimeMillis = 0L, // AGENT-PLATFORM
                                     waveform = null,
                                     duration = null
                                 ),

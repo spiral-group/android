@@ -12,6 +12,8 @@ import android.content.Context
 import android.media.MediaCodecInfo
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Size
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -45,13 +47,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Inject
-class VideoCompressor(
+open class VideoCompressor( // AGENT-PLATFORM: open, so that a test can make the transcode fail
     @ApplicationContext private val context: Context,
 ) {
+    // AGENT-PLATFORM: open, and the output in the pre-processing job's own folder (dir)
     @OptIn(UnstableApi::class)
-    fun compress(uri: Uri, videoCompressionPreset: VideoCompressionPreset): Flow<VideoTranscodingEvent> = callbackFlow {
+    open fun compress(uri: Uri, videoCompressionPreset: VideoCompressionPreset, dir: File): Flow<VideoTranscodingEvent> = callbackFlow {
         val metadata = getVideoMetadata(uri)
 
         val videoCompressorConfig = VideoCompressorConfigFactory.create(
@@ -59,7 +63,7 @@ class VideoCompressor(
             preset = videoCompressionPreset,
         )
 
-        val tmpFile = context.createTmpFile(extension = "mp4")
+        val tmpFile = context.createTmpFile(baseDir = dir, extension = "mp4") // AGENT-PLATFORM: in the job's folder
 
         val width = metadata?.width ?: Int.MAX_VALUE
         val height = metadata?.height ?: Int.MAX_VALUE
@@ -109,6 +113,8 @@ class VideoCompressor(
             )
             .build()
 
+        // AGENT-PLATFORM: a transcode stopped before its end stops the transformer and leaves no output
+        val isCompleted = AtomicBoolean(false)
         val videoTransformer = Transformer.Builder(context)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -117,6 +123,7 @@ class VideoCompressor(
             .setMuxerFactory(removeMetadataMuxer)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    isCompleted.set(true) // AGENT-PLATFORM
                     trySend(VideoTranscodingEvent.Completed(tmpFile))
                     close()
                 }
@@ -152,6 +159,13 @@ class VideoCompressor(
 
         awaitClose {
             progressJob.cancel()
+            // AGENT-PLATFORM: the transformer lives on the main thread
+            if (!isCompleted.get()) {
+                Handler(Looper.getMainLooper()).post {
+                    videoTransformer.cancel()
+                    tmpFile.safeDelete()
+                }
+            }
         }
     }
 

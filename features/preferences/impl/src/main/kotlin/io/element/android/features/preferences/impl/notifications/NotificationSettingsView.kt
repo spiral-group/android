@@ -59,6 +59,7 @@ import io.element.android.libraries.designsystem.utils.OnLifecycleEvent
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsEvent
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.preferences.api.store.NotificationSound
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -74,6 +75,8 @@ fun NotificationSettingsView(
     onTroubleshootNotificationsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // AGENT-PLATFORM: another feature's part (W10 § 8.4): the feed's section (A21)
+    feedSection: @Composable () -> Unit = {},
 ) {
     OnLifecycleEvent { _, event ->
         when (event) {
@@ -104,6 +107,7 @@ fun NotificationSettingsView(
                 // onCallsNotificationsChanged = { state.eventSink(NotificationSettingsEvent.SetCallNotificationsEnabled(it)) },
                 onInviteForMeNotificationsChange = { state.eventSink(NotificationSettingsEvent.SetInviteForMeNotificationsEnabled(it)) },
                 onTroubleshootNotificationsClick = onTroubleshootNotificationsClick,
+                feedSection = feedSection, // AGENT-PLATFORM
             )
         }
         AsyncActionView(
@@ -127,6 +131,7 @@ private fun NotificationSettingsContentView(
     // onCallsNotificationsChanged: (Boolean) -> Unit,
     onInviteForMeNotificationsChange: (Boolean) -> Unit,
     onTroubleshootNotificationsClick: () -> Unit,
+    feedSection: @Composable () -> Unit, // AGENT-PLATFORM
 ) {
     val systemSettings: NotificationSettingsState.AppSettings = state.appSettings
     if (systemSettings.appNotificationsEnabled && !systemSettings.systemNotificationsEnabled) {
@@ -155,6 +160,7 @@ private fun NotificationSettingsContentView(
             showAllActivityInRoomList = state.showAllActivityInRoomList,
             onShowAllActivityInRoomListChange = { newValue -> state.eventSink(NotificationSettingsEvent.ToggleShowAllActivityInRoomList(newValue)) },
         )
+        feedSection() // AGENT-PLATFORM
         SoundsPreferenceCategory(state = state)
         // TODO We are removing the call notification toggle until support for call notifications has been added
         // PreferenceSwitch(
@@ -213,10 +219,10 @@ private fun FullScreenPermissionNotGrantedItem(
         ListItem(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.VoiceCallSolid())),
             content = {
-                Text(stringResource(id = R.string.full_screen_intent_banner_title_android))
+                Text(stringResource(id = SpiralStrings.spiral_call_full_screen_banner_title)) // AGENT-PLATFORM: Spiral's words
             },
             supportingContent = {
-                Text(stringResource(R.string.full_screen_intent_banner_message_android))
+                Text(stringResource(SpiralStrings.spiral_call_full_screen_banner_message)) // AGENT-PLATFORM
             },
             onClick = onClick,
         )
@@ -320,6 +326,13 @@ private fun AdvancedSettingsCategory(
                     state.currentPushDistributor.dataOrNull()?.name ?: ""
                 )
             },
+            // AGENT-PLATFORM: what UnifiedPush doesn't bring, under the row once the provider is known; the row's own height doesn't move
+            // While it switches from one UnifiedPush distributor to another it keeps the notice: Loading holds the previous one
+            supportingContent = if (state.isUnifiedPush && state.currentPushDistributor.dataOrNull() != null) {
+                { Text(text = stringResource(id = SpiralStrings.screen_notification_settings_unified_push_notice)) }
+            } else {
+                null
+            },
             onClick = {
                 if (state.currentPushDistributor.isReady()) {
                     state.eventSink(NotificationSettingsEvent.ChangePushProvider)
@@ -339,6 +352,9 @@ private fun AdvancedSettingsCategory(
                 }
                 ListOption(title = title)
             }.toImmutableList(),
+            // AGENT-PLATFORM: what UnifiedPush doesn't bring, said once above the choices when any is UnifiedPush (A13 § 10)
+            subtitle = stringResource(id = SpiralStrings.screen_notification_settings_unified_push_notice)
+                .takeIf { state.unifiedPushDistributors.isNotEmpty() },
             initialSelection = state.availablePushDistributors.indexOf(state.currentPushDistributor.dataOrNull()),
             onSelectOption = { index ->
                 state.eventSink(

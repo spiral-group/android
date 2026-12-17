@@ -1,0 +1,17 @@
+[
+{"changes":[{"action":"armed","tool":"call_recording","actor":"owner"}],"row":["on(agent, recording)"]},
+{"changes":[{"action":"disabled","tool":"translate","target_language":"uk","actor":"owner"}],"row":["off(agent, translate uk)"]},
+{"changes":[{"action":"edited","tool":"translate","target_language":"en","actor":"owner","previous":{"tool":"translate","target_language":"uk"}}],"row":["language_changed(agent, uk, en)"]},
+{"changes":[{"action":"edited","tool":"translate","target_language":"uk","actor":"owner","previous":{"tool":"translate","target_language":"uk"}}],"row":["changed(agent, translate uk)"]},
+{"changes":[{"action":"disabled","tool":"translate","target_language":"uk","actor":"owner"},{"action":"armed","tool":"call_recording","actor":"owner"}],"row":["off(agent, translate uk)","on(agent, recording)"]},
+{"tools":["call_recording"],"changes":[],"row":null},
+{"agent":"@assistant-alice:matrix.org","by":"@alice:matrix.org","changes":[{"action":"armed","tool":"call_recording","actor":"owner"}],"row":["on_by_you(recording)"],"byMe":true},
+{"agent":"@mallory:matrix.org","by":"@alice:matrix.org","changes":[{"action":"armed","tool":"call_recording","actor":"owner"}],"row":null,"byMe":false},
+{"agent":"@assistant-alice:matrix.org","by":"@alice:matrix.org","changes":[{"action":"disabled","tool":"call_recording","actor":"system"}],"row":["off_by_system(recording, agent)"],"byMe":false},
+{"agent":"@assistant-alice:matrix.org","by":"@alice:matrix.org","changes":[{"action":"armed","tool":"call_recording","actor":"owner"},{"action":"disabled","tool":"translate","target_language":"uk","actor":"system"}],"row":["on_by_you(recording)","off_by_system(translate uk, agent)"],"byMe":false},
+{"tools":["call_recording","translate uk"],"changes":"absent","row":["active(agent, recording · translate uk)"]},
+{"tools":["call_recording"],"changes":[{"action":"armed","tool":"call_recording","actor":"owner"},{"action":"paused","tool":"call_recording","actor":"owner"}],"row":["active(agent, recording)"]},
+{"tools":["call_recording"],"changes":[{"action":"armed","tool":"call_recording","actor":"schedule"}],"row":["active(agent, recording)"]},
+{"tools":["call_recording"],"changes":"newer","row":["active(agent, recording)"]},
+{"tools":[],"changes":"absent","row":["tools_off(agent)"]}
+]

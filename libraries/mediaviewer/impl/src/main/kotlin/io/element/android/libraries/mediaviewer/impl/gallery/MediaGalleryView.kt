@@ -8,7 +8,6 @@
 
 package io.element.android.libraries.mediaviewer.impl.gallery
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics // AGENT-PLATFORM
+import androidx.compose.ui.semantics.contentDescription // AGENT-PLATFORM
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +59,6 @@ import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.atomic.molecules.IconTitleSubtitleMolecule
 import io.element.android.libraries.designsystem.background.OnboardingBackground
 import io.element.android.libraries.designsystem.components.BigIcon
-import io.element.android.libraries.designsystem.components.async.AsyncFailure
 import io.element.android.libraries.designsystem.components.blurhash.blurHashBackground
 import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -86,6 +86,11 @@ import io.element.android.libraries.mediaviewer.impl.details.MediaDetailsBottomS
 import io.element.android.libraries.mediaviewer.impl.gallery.di.LocalMediaItemPresenterFactories
 import io.element.android.libraries.mediaviewer.impl.gallery.di.aFakeMediaItemPresenterFactories
 import io.element.android.libraries.mediaviewer.impl.gallery.di.rememberPresenter
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.LoadMoreRetryRow // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.MediaGalleryErrorContent // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.ThumbnailKind // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.thumbnailDescription // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.gallery.spiral.thumbnailPositions // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.impl.gallery.ui.AudioItemView
 import io.element.android.libraries.mediaviewer.impl.gallery.ui.DateItemView
 import io.element.android.libraries.mediaviewer.impl.gallery.ui.FileItemView
@@ -95,6 +100,7 @@ import io.element.android.libraries.mediaviewer.impl.gallery.ui.VoiceItemView
 import io.element.android.libraries.mediaviewer.impl.model.GroupedMediaItems
 import io.element.android.libraries.mediaviewer.impl.model.MediaItem
 import io.element.android.libraries.mediaviewer.impl.model.id
+import io.element.android.libraries.mediaviewer.impl.model.mediaInfo // AGENT-PLATFORM
 import io.element.android.libraries.voiceplayer.api.VoiceMessageState
 import kotlinx.collections.immutable.ImmutableList
 
@@ -106,7 +112,7 @@ fun MediaGalleryView(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
-    BackHandler { onBackClick() }
+    // AGENT-PLATFORM: no Back handler: Android's own, predictive, goes back (W10 rule 11)
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -246,17 +252,19 @@ private fun MediaGalleryPage(
                         imagesAndVideos = groupedMediaItems.data.imageAndVideoItems,
                         eventSink = state.eventSink,
                         onItemClick = onItemClick,
+                        loadMoreFailure = state.loadMoreFailure, // AGENT-PLATFORM
                     )
                     MediaGalleryMode.Files -> MediaGalleryFiles(
                         files = groupedMediaItems.data.fileItems,
                         eventSink = state.eventSink,
                         onItemClick = onItemClick,
+                        loadMoreFailure = state.loadMoreFailure, // AGENT-PLATFORM
                     )
                 }
             }
             is AsyncData.Failure -> {
                 ErrorContent(
-                    error = groupedMediaItems.error,
+                    onRetry = { state.eventSink(MediaGalleryEvent.Retry) }, // AGENT-PLATFORM
                 )
             }
             else -> Unit
@@ -281,6 +289,7 @@ private fun MediaGalleryImages(
     imagesAndVideos: ImmutableList<MediaItem>,
     eventSink: (MediaGalleryEvent) -> Unit,
     onItemClick: (MediaItem.Event) -> Unit,
+    loadMoreFailure: Timeline.PaginationDirection? = null, // AGENT-PLATFORM
 ) {
     if (imagesAndVideos.isEmpty()) {
         EmptyContent(
@@ -293,6 +302,7 @@ private fun MediaGalleryImages(
             imagesAndVideos = imagesAndVideos,
             eventSink = eventSink,
             onItemClick = onItemClick,
+            loadMoreFailure = loadMoreFailure, // AGENT-PLATFORM
         )
     }
 }
@@ -302,6 +312,7 @@ private fun MediaGalleryFiles(
     files: ImmutableList<MediaItem>,
     eventSink: (MediaGalleryEvent) -> Unit,
     onItemClick: (MediaItem.Event) -> Unit,
+    loadMoreFailure: Timeline.PaginationDirection? = null, // AGENT-PLATFORM
 ) {
     if (files.isEmpty()) {
         EmptyContent(
@@ -314,6 +325,7 @@ private fun MediaGalleryFiles(
             files = files,
             eventSink = eventSink,
             onItemClick = onItemClick,
+            loadMoreFailure = loadMoreFailure, // AGENT-PLATFORM
         )
     }
 }
@@ -323,6 +335,7 @@ private fun MediaGalleryFilesList(
     files: ImmutableList<MediaItem>,
     eventSink: (MediaGalleryEvent) -> Unit,
     onItemClick: (MediaItem.Event) -> Unit,
+    loadMoreFailure: Timeline.PaginationDirection? = null, // AGENT-PLATFORM
 ) {
     val presenterFactories = LocalMediaItemPresenterFactories.current
     LazyColumn(
@@ -385,6 +398,7 @@ private fun MediaGalleryFilesList(
                     modifier = Modifier.animateItem(),
                     item = item,
                     eventSink = eventSink,
+                    hasFailed = loadMoreFailure == item.direction, // AGENT-PLATFORM
                 )
             }
         }
@@ -396,7 +410,10 @@ private fun MediaGalleryImageGrid(
     imagesAndVideos: ImmutableList<MediaItem>,
     eventSink: (MediaGalleryEvent) -> Unit,
     onItemClick: (MediaItem.Event) -> Unit,
+    loadMoreFailure: Timeline.PaginationDirection? = null, // AGENT-PLATFORM
 ) {
+    // AGENT-PLATFORM: each thumbnail's place in the gallery, for its label (A1)
+    val positions = remember(imagesAndVideos) { thumbnailPositions(imagesAndVideos) }
     LazyVerticalGrid(
         modifier = Modifier
             .fillMaxSize()
@@ -437,7 +454,13 @@ private fun MediaGalleryImageGrid(
 
             when (item) {
                 is MediaItem.Event if !currentValidationState.isValidated() -> {
-                    Box(modifier = blurHashBackgroundModifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+                    // AGENT-PLATFORM: the tile of a file still being scanned says so to a screen reader, as on iOS
+                    val scanning = thumbnailDescription(ThumbnailKind.Scanning, positions[item.id()], item.mediaInfo().filename)
+                    Box(
+                        // AGENT-PLATFORM: one stop for a screen reader, the spinner folded in
+                        modifier = blurHashBackgroundModifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = scanning },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(24.dp),
                             strokeWidth = 2.dp,
@@ -456,7 +479,12 @@ private fun MediaGalleryImageGrid(
                             modifier = Modifier.size(24.dp),
                             imageVector = CompoundIcons.Error(),
                             tint = ElementTheme.colors.iconCriticalPrimary,
-                            contentDescription = null,
+                            // AGENT-PLATFORM: the tile of a file that failed its scan says so to a screen reader (A1)
+                            contentDescription = thumbnailDescription(
+                                kind = ThumbnailKind.FailedScan,
+                                position = positions[item.id()],
+                                filename = item.mediaInfo().filename,
+                            ),
                         )
                     }
                 }
@@ -472,6 +500,7 @@ private fun MediaGalleryImageGrid(
                 is MediaItem.Image -> ImageItemView(
                     modifier = blurHashBackgroundModifier.animateItem(),
                     image = item,
+                    position = positions[item.id()], // AGENT-PLATFORM
                     onClick = { onItemClick(item) },
                     onLongClick = {
                         eventSink(MediaGalleryEvent.OpenInfo(item))
@@ -480,6 +509,7 @@ private fun MediaGalleryImageGrid(
                 is MediaItem.Video -> VideoItemView(
                     modifier = blurHashBackgroundModifier.animateItem(),
                     video = item,
+                    position = positions[item.id()], // AGENT-PLATFORM
                     onClick = { onItemClick(item) },
                     onLongClick = {
                         eventSink(MediaGalleryEvent.OpenInfo(item))
@@ -493,6 +523,7 @@ private fun MediaGalleryImageGrid(
                     modifier = Modifier.animateItem(),
                     item = item,
                     eventSink = eventSink,
+                    hasFailed = loadMoreFailure == item.direction, // AGENT-PLATFORM
                 )
             }
         }
@@ -503,8 +534,14 @@ private fun MediaGalleryImageGrid(
 private fun LoadingMoreIndicator(
     item: MediaItem.LoadingIndicator,
     eventSink: (MediaGalleryEvent) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasFailed: Boolean = false, // AGENT-PLATFORM
 ) {
+    // AGENT-PLATFORM: a page that failed is a small retry row in the loader's place; the items stay (W10 § 6.3)
+    if (hasFailed) {
+        LoadMoreRetryRow(onRetry = { eventSink(MediaGalleryEvent.LoadMore(item.direction)) }, modifier = modifier)
+        return
+    }
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
@@ -533,12 +570,9 @@ private fun LoadingMoreIndicator(
 }
 
 @Composable
-private fun ErrorContent(error: Throwable) {
-    AsyncFailure(
-        throwable = error,
-        onRetry = null,
-        modifier = Modifier.fillMaxSize(),
-    )
+// AGENT-PLATFORM: the error state of W10 rule 5, with Retry (W10 § 6.3); upstream printed the raw error and no Retry
+private fun ErrorContent(onRetry: () -> Unit) {
+    MediaGalleryErrorContent(onRetry = onRetry)
 }
 
 @Composable

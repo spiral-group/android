@@ -17,6 +17,9 @@ import io.element.android.libraries.mediaviewer.impl.model.MediaItem
 sealed interface MediaGalleryEvent {
     data class ChangeMode(val mode: MediaGalleryMode) : MediaGalleryEvent
     data class LoadMore(val direction: Timeline.PaginationDirection) : MediaGalleryEvent
+
+    // AGENT-PLATFORM: the first load failed; try again (W10 § 6.3)
+    data object Retry : MediaGalleryEvent
     data class Share(val eventId: EventId) : MediaGalleryEvent
     data class Forward(val eventId: EventId) : MediaGalleryEvent
     data class SaveOnDisk(val eventId: EventId) : MediaGalleryEvent

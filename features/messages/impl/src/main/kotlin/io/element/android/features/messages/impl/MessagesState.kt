@@ -31,6 +31,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.room.tombstone.SuccessorRoom
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
+import io.element.android.libraries.spiralrules.presence.Presence // AGENT-PLATFORM
 import kotlinx.collections.immutable.ImmutableList
 
 data class MessagesState(
@@ -61,18 +62,18 @@ data class MessagesState(
     val roomMemberModerationState: RoomMemberModerationState,
     /** Type of "shared history" icon to show in the top bar. */
     val topBarSharedHistoryIcon: SharedHistoryIcon,
-    val successorRoom: SuccessorRoom?,
-    val threads: Threads,
+    val successorRoom: SuccessorRoom?, // AGENT-PLATFORM: no threads button (decision 344)
     val showLiveLocationShareBanner: Boolean,
     val redactEventAction: AsyncAction<Unit>,
+    /** AGENT-PLATFORM: the header's second line (W3 § 14): a group's joined people, this server's agents left out; null until read. */
+    val peopleCount: Long?,
+    /** AGENT-PLATFORM: a direct chat's other person's presence (W3 § 14, W10 § 7.5); null while not known, and in a group. */
+    val dmPresence: Presence?,
+    /** AGENT-PLATFORM: sync isn't live, so the header says «Connecting…» instead of its line (operator, 2026-12-12). */
+    val isConnecting: Boolean,
     val eventSink: (MessagesEvent) -> Unit
 ) {
-    val isTombstoned = successorRoom != null
-
-    data class Threads(
-        val hasThreads: Boolean,
-        val hasUnreadThreads: Boolean,
-    )
+    val isTombstoned = successorRoom != null // AGENT-PLATFORM: no threads button (decision 344)
 
     /** The user asked to remove [eventId] and has to confirm, optionally giving a reason. */
     data class ConfirmingRedaction(

@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.updateAndGet
 class InMemoryAppPreferencesStore(
     isDeveloperModeEnabled: Boolean = false,
     isOtherAccountsExpanded: Boolean = true,
-    customElementCallBaseUrl: String? = null,
+    // AGENT-PLATFORM: no custom Element Call base URL here or below, Element Call is gone
     hideInviteAvatars: Boolean? = null,
     timelineMediaPreviewValue: MediaPreviewValue? = null,
     theme: String? = null,
@@ -39,7 +39,6 @@ class InMemoryAppPreferencesStore(
 ) : AppPreferencesStore {
     private val isDeveloperModeEnabled = MutableStateFlow(isDeveloperModeEnabled)
     private val isOtherAccountsExpanded = MutableStateFlow(isOtherAccountsExpanded)
-    private val customElementCallBaseUrl = MutableStateFlow(customElementCallBaseUrl)
     private val theme = MutableStateFlow(theme)
     private val liveLocationMinimumDistanceUpdate = MutableStateFlow(liveLocationMinimumDistanceUpdate)
     private val logLevel = MutableStateFlow(logLevel)
@@ -68,14 +67,6 @@ class InMemoryAppPreferencesStore(
 
     override fun isOtherAccountsExpandedFlow(): Flow<Boolean> {
         return isOtherAccountsExpanded
-    }
-
-    override suspend fun setCustomElementCallBaseUrl(string: String?) {
-        customElementCallBaseUrl.tryEmit(string)
-    }
-
-    override fun getCustomElementCallBaseUrlFlow(): Flow<String?> {
-        return customElementCallBaseUrl
     }
 
     override suspend fun setTheme(theme: String) {

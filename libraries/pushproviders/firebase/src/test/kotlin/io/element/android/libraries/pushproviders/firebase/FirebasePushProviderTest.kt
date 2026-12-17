@@ -60,9 +60,11 @@ class FirebasePushProviderTest {
         val matrixClient = FakeMatrixClient()
         val registerPusherResultLambda = lambdaRecorder<MatrixClient, String, String, Result<Unit>> { _, _, _ -> Result.success(Unit) }
         val firebasePushProvider = createFirebasePushProvider(
+            // AGENT-PLATFORM: the id comes from SpiralFirebaseRegistration, not straight from the store
             firebaseStore = InMemoryFirebaseStore(
-                installationId = "aToken"
+                installationId = "notThisOne"
             ),
+            spiralFirebaseRegistration = FakeSpiralFirebaseRegistration(installationIdResult = { "aToken" }),
             pusherSubscriber = FakePusherSubscriber(
                 registerPusherResult = registerPusherResultLambda
             )
@@ -77,9 +79,11 @@ class FirebasePushProviderTest {
     @Test
     fun `register ko no token`() = runTest {
         val firebasePushProvider = createFirebasePushProvider(
+            // AGENT-PLATFORM: a stored id doesn't help when the registration gives none
             firebaseStore = InMemoryFirebaseStore(
-                installationId = null
+                installationId = "aToken"
             ),
+            spiralFirebaseRegistration = FakeSpiralFirebaseRegistration(installationIdResult = { null }),
             pusherSubscriber = FakePusherSubscriber(
                 registerPusherResult = { _, _, _ -> Result.success(Unit) }
             )
@@ -91,9 +95,7 @@ class FirebasePushProviderTest {
     @Test
     fun `register ko error`() = runTest {
         val firebasePushProvider = createFirebasePushProvider(
-            firebaseStore = InMemoryFirebaseStore(
-                installationId = "aToken"
-            ),
+            spiralFirebaseRegistration = FakeSpiralFirebaseRegistration(installationIdResult = { "aToken" }), // AGENT-PLATFORM
             pusherSubscriber = FakePusherSubscriber(
                 registerPusherResult = { _, _, _ -> Result.failure(AN_EXCEPTION) }
             )
@@ -185,9 +187,14 @@ class FirebasePushProviderTest {
     }
 
     @Test
-    fun `onSessionDeleted should be noop`() = runTest {
-        val firebasePushProvider = createFirebasePushProvider()
+    fun `onSessionDeleted asks to forget the install if it was the last account`() = runTest {
+        // AGENT-PLATFORM: was a no-op upstream (A13 § 5.2)
+        var forgets = 0
+        val firebasePushProvider = createFirebasePushProvider(
+            spiralFirebaseRegistration = FakeSpiralFirebaseRegistration(forgetIfLastResult = { forgets++ }),
+        )
         firebasePushProvider.onSessionDeleted(A_SESSION_ID)
+        assertThat(forgets).isEqualTo(1)
     }
 
     private fun createFirebasePushProvider(
@@ -195,7 +202,8 @@ class FirebasePushProviderTest {
         pusherSubscriber: PusherSubscriber = FakePusherSubscriber(),
         isPlayServiceAvailable: IsPlayServiceAvailable = FakeIsPlayServiceAvailable(false),
         rotateFirebaseSession: RotateFirebaseSession = FakeRotateFirebaseSession(),
-        firebaseGatewayProvider: FirebaseGatewayProvider = FakeFirebaseGatewayProvider()
+        firebaseGatewayProvider: FirebaseGatewayProvider = FakeFirebaseGatewayProvider(),
+        spiralFirebaseRegistration: SpiralFirebaseRegistration = FakeSpiralFirebaseRegistration(), // AGENT-PLATFORM
     ): FirebasePushProvider {
         return FirebasePushProvider(
             firebaseStore = firebaseStore,
@@ -203,6 +211,7 @@ class FirebasePushProviderTest {
             isPlayServiceAvailable = isPlayServiceAvailable,
             rotateFirebaseSession = rotateFirebaseSession,
             firebaseGatewayProvider = firebaseGatewayProvider,
+            spiralFirebaseRegistration = spiralFirebaseRegistration, // AGENT-PLATFORM
         )
     }
 }

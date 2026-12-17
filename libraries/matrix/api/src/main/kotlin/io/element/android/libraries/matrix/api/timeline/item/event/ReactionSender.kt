@@ -15,8 +15,10 @@ import io.element.android.libraries.matrix.api.core.UserId
  *
  * @property senderId the ID of the user who sent the reaction
  * @property timestamp the timestamp the reaction was received on the origin homeserver
+ * @property sendState where my own reaction stands in the send queue; null for anyone else's, and once it is sent
  */
 data class ReactionSender(
     val senderId: UserId,
-    val timestamp: Long
+    val timestamp: Long,
+    val sendState: LocalEventSendState? = null, // AGENT-PLATFORM: a failed reaction holds up the send queue (W3 § 6.2.1)
 )

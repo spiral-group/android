@@ -37,6 +37,7 @@ import io.element.android.features.login.impl.screens.classic.ClassicFlowNode
 import io.element.android.features.login.impl.screens.confirmaccountprovider.ConfirmAccountProviderNode
 import io.element.android.features.login.impl.screens.loginpassword.LoginPasswordNode
 import io.element.android.features.login.impl.screens.onboarding.OnBoardingNode
+import io.element.android.features.login.impl.screens.start.SpiralStartNode // AGENT-PLATFORM
 import io.element.android.features.preferences.api.PreferencesEntryPoint
 import io.element.android.libraries.androidutils.browser.openUrlInChromeCustomTab
 import io.element.android.libraries.architecture.BackstackView
@@ -67,7 +68,7 @@ class LoginFlowNode(
     private val preferencesEntryPoint: PreferencesEntryPoint,
 ) : BaseFlowNode<LoginFlowNode.NavTarget>(
     backstack = BackStack(
-        initialElement = NavTarget.CheckClassicFlow,
+        initialElement = NavTarget.OnBoarding(showBackButton = false), // AGENT-PLATFORM: no import from Element Classic
         savedStateMap = buildContext.savedStateMap,
     ),
     buildContext = buildContext,
@@ -206,7 +207,7 @@ class LoginFlowNode(
                     loginHint = params.loginHint,
                     showBackButton = navTarget.showBackButton,
                 )
-                createNode<OnBoardingNode>(buildContext, listOf(callback, inputs))
+                createNode<SpiralStartNode>(buildContext, listOf(callback, inputs)) // AGENT-PLATFORM: in the place of OnBoardingNode
             }
             NavTarget.AppDeveloperSettings -> {
                 val callback = object : PreferencesEntryPoint.DeveloperSettingsCallback {
@@ -266,7 +267,7 @@ class LoginFlowNode(
 
     private fun navigateToMas(oAuthDetails: OAuthDetails) {
         activity?.let {
-            externalAppStarted = true
+            externalAppStarted = false // AGENT-PLATFORM: the start screen waits for the callback itself, and this would cancel a new start
             it.openUrlInChromeCustomTab(null, darkTheme, oAuthDetails.url)
         }
     }

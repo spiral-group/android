@@ -16,6 +16,7 @@ import com.bumble.appyx.core.plugin.Plugin
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.ftue.impl.spiral.SpiralIdentityConfirmationView
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.di.SessionScope
@@ -41,7 +42,7 @@ class ChooseSelfVerificationModeNode(
     override fun View(modifier: Modifier) {
         val state = presenter.present()
 
-        ChooseSelfVerificationModeView(
+        SpiralIdentityConfirmationView( // AGENT-PLATFORM: Spiral's page (W10 § 3.4); Sign out asks first
             state = state,
             onUseAnotherDevice = callback::navigateToUseAnotherDevice,
             onUseRecoveryKey = callback::navigateToUseRecoveryKey,

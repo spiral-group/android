@@ -109,8 +109,8 @@ fun ReportMessageView(
                     )
                 }
                 Switch(
-                    enabled = !isSending,
-                    checked = state.blockUser,
+                    enabled = !isSending && state.offersBlockUser == true, // AGENT-PLATFORM
+                    checked = state.blockUser && state.offersBlockUser == true, // AGENT-PLATFORM
                     onCheckedChange = { state.eventSink(ReportMessageEvent.ToggleBlockUser) },
                 )
             }

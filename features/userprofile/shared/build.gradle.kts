@@ -24,6 +24,7 @@ android {
 
 dependencies {
     implementation(projects.libraries.core)
+    implementation(projects.libraries.spirallinks) // AGENT-PLATFORM: the links Share hands over
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
@@ -34,6 +35,7 @@ dependencies {
     api(projects.features.userprofile.api)
     implementation(libs.coil.compose)
     implementation(projects.features.startchat.api)
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)

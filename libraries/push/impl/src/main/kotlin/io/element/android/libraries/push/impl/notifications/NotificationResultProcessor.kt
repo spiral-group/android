@@ -31,12 +31,13 @@ import io.element.android.libraries.push.impl.notifications.model.ResolvedPushEv
 import io.element.android.libraries.push.impl.push.MutableBatteryOptimizationStore
 import io.element.android.libraries.push.impl.push.OnNotifiableEventReceived
 import io.element.android.libraries.push.impl.push.OnRedactedEventReceived
-import io.element.android.libraries.pushstore.api.UserPushStoreFactory
+import io.element.android.libraries.spiralpush.api.SpiralNotificationChannels
+import io.element.android.libraries.spiralrules.push.SpiralMatrixEvent
+import io.element.android.libraries.spiralrules.push.SpiralMatrixPushDecision
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -61,12 +62,13 @@ interface NotificationResultProcessor {
 class DefaultNotificationResultProcessor(
     private val pushHistoryService: PushHistoryService,
     private val batteryOptimizationStore: MutableBatteryOptimizationStore,
-    private val fallbackNotificationFactory: FallbackNotificationFactory,
-    private val userPushStoreFactory: UserPushStoreFactory,
+    // AGENT-PLATFORM: the one rule for a Matrix push decides, in place of the fallback line and the switch's own check (A13 § 9)
+    private val spiralMatrixPushGate: SpiralMatrixPushGate,
     private val onRedactedEventReceived: OnRedactedEventReceived,
     private val onNotifiableEventReceived: OnNotifiableEventReceived,
     private val elementCallEntryPoint: ElementCallEntryPoint,
     private val notificationChannels: NotificationChannels,
+    private val spiralNotificationChannels: SpiralNotificationChannels, // AGENT-PLATFORM: channels before the first notification
     @AppCoroutineScope private val coroutineScope: CoroutineScope,
 ) : NotificationResultProcessor {
     private data class PendingResults(
@@ -124,6 +126,8 @@ class DefaultNotificationResultProcessor(
     }
 
     private suspend fun processResults(results: Map<PushRequest, Result<ResolvedPushEvent>>) {
+        // AGENT-PLATFORM: a push may start the process without the activity, whose startup hook creates them otherwise
+        spiralNotificationChannels.create()
         // TODO what happens with items that weren't reported back?
         for ((request, result) in results) {
             result.fold(
@@ -173,7 +177,7 @@ class DefaultNotificationResultProcessor(
                             eventId = EventId(request.eventId),
                             roomId = RoomId(request.roomId),
                             sessionId = SessionId(request.sessionId),
-                            reason = "$reason - Showing fallback notification",
+                            reason = "$reason - Not shown", // AGENT-PLATFORM: nothing for what can't be read (A13 § 9.1)
                         )
                         batteryOptimizationStore.showBatteryOptimizationBanner()
                     }
@@ -183,49 +187,34 @@ class DefaultNotificationResultProcessor(
 
         val events = mutableListOf<NotifiableEvent>()
         val redactions = mutableListOf<ResolvedPushEvent.Redaction>()
+        var generic = false // AGENT-PLATFORM
 
-        @Suppress("LoopWithTooManyJumpStatements")
+        // AGENT-PLATFORM: every result through the one rule (A13 § 9): no fallback line for what can't be read (§ 9.1), nothing for an
+        // account that signs out, nothing for the room on screen, generic words with the app PIN
         for ((request, result) in results) {
-            val event = result.recover { exception ->
-                // If the event could not be resolved, we create a fallback notification
-                when (exception) {
-                    is NotificationResolverException.EventFilteredOut -> {
-                        // Do nothing, we don't want to show a notification for filtered out events
-                        null
-                    }
-                    is NotificationResolverException.EventRedacted -> {
-                        // Do nothing, we don't want to show a notification for redacted events
-                        null
-                    }
-                    else -> {
-                        Timber.tag(TAG).e(exception, "Failed to resolve push event")
-                        ResolvedPushEvent.Event(
-                            fallbackNotificationFactory.create(
-                                sessionId = SessionId(request.sessionId),
-                                roomId = RoomId(request.roomId),
-                                eventId = EventId(request.eventId),
-                                cause = exception.message,
-                                noisy = false,
-                            )
-                        )
-                    }
+            val resolved = result.getOrNull()
+            val notifiable = (resolved as? ResolvedPushEvent.Event)?.notifiableEvent
+            val event = when {
+                notifiable is NotifiableRingingCallEvent -> SpiralMatrixEvent.Ring
+                // Made by the resolver for an undecryptable event
+                notifiable is FallbackNotifiableEvent -> SpiralMatrixEvent.Unreadable
+                resolved != null -> SpiralMatrixEvent.Shown
+                result.exceptionOrNull().let { it is NotificationResolverException.EventFilteredOut || it is NotificationResolverException.EventRedacted } ->
+                    SpiralMatrixEvent.NotShown
+                else -> SpiralMatrixEvent.Unreadable
+            }
+            when (val decision = spiralMatrixPushGate.decide(SessionId(request.sessionId), event, notifiable)) {
+                is SpiralMatrixPushDecision.Drop -> {
+                    if (decision.reason != SpiralMatrixPushDecision.Reason.NotShown) Timber.tag(TAG).d("Push not shown: ${decision.reason}")
                 }
-            }.getOrNull() ?: continue
-
-            val userPushStore = userPushStoreFactory.getOrCreate(event.sessionId)
-            val areNotificationsEnabled = userPushStore.getNotificationEnabledForDevice().first()
-            // If notifications are disabled for this session and device, we don't want to show the notification
-            // But if it's a ringing call, we want to show it anyway
-            val isRingingCall = (event as? ResolvedPushEvent.Event)?.notifiableEvent is NotifiableRingingCallEvent
-            if (!areNotificationsEnabled && !isRingingCall) continue
-
-            // We categorise each result into either a NotifiableEvent or a Redaction
-            when (event) {
-                is ResolvedPushEvent.Event -> {
-                    events.add(event.notifiableEvent)
-                }
-                is ResolvedPushEvent.Redaction -> {
-                    redactions.add(event)
+                is SpiralMatrixPushDecision.Show -> when (resolved) { // AGENT-PLATFORM
+                    is ResolvedPushEvent.Event -> {
+                        events.add(resolved.notifiableEvent)
+                        // Made generic by the drawer, after it judged what is on screen on the event itself
+                        if (decision.generic) generic = true
+                    }
+                    is ResolvedPushEvent.Redaction -> redactions.add(resolved)
+                    null -> Unit
                 }
             }
         }
@@ -238,17 +227,24 @@ class DefaultNotificationResultProcessor(
         // Find and process ringing call notifications separately
         val (ringingCallEvents, nonRingingCallEvents) = events.partition { it is NotifiableRingingCallEvent }
         for (ringingCallEvent in ringingCallEvents) {
-            Timber.tag(TAG).d("Ringing call event: $ringingCallEvent")
+            // AGENT-PLATFORM: the kind only; the event carries the caller's name and the room's
+            Timber.tag(TAG).d("Ringing call event: ${ringingCallEvent.javaClass.simpleName}")
             handleRingingCallEvent(ringingCallEvent as NotifiableRingingCallEvent)
         }
 
         // Finally, process other notifications (messages, invites, generic notifications, etc.)
         if (nonRingingCallEvents.isNotEmpty()) {
-            onNotifiableEventReceived.onNotifiableEventsReceived(nonRingingCallEvents)
+            onNotifiableEventReceived.onNotifiableEventsReceived(nonRingingCallEvents, generic) // AGENT-PLATFORM
         }
     }
 
     private suspend fun handleRingingCallEvent(notifiableEvent: NotifiableRingingCallEvent) {
+        // AGENT-PLATFORM: the rule again just before the ring is handed over: a sign-out may have begun since it was asked (A13 § 9).
+        // One that ends the session after this is the ring notice's to take back.
+        if (spiralMatrixPushGate.isEnding(notifiableEvent.sessionId)) {
+            Timber.tag(TAG).d("Ring not handed over: its account signs out")
+            return
+        }
         Timber.i("## handleInternal() : Incoming call.")
         elementCallEntryPoint.handleIncomingCall(
             callData = CallData(

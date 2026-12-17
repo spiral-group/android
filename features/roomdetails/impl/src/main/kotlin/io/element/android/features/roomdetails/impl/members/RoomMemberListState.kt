@@ -12,9 +12,13 @@ import androidx.compose.foundation.text.input.TextFieldState
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationState
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.core.bool.orFalse
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.core.UserId // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.room.RoomMember
+import io.element.android.libraries.spiralrules.presence.Presence // AGENT-PLATFORM
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap // AGENT-PLATFORM
 import kotlinx.collections.immutable.toImmutableList
 
 data class RoomMemberListState(
@@ -24,6 +28,9 @@ data class RoomMemberListState(
     val searchQuery: TextFieldState,
     val canInvite: Boolean,
     val selectedSection: SelectedSection,
+    val snackbarMessage: SnackbarMessage?, // AGENT-PLATFORM: a read that failed with members cached says so (A16-2 § 4.2)
+    // AGENT-PLATFORM: the rows' presence, asked as list rows are (W10 § 7.2, § 7.5); who isn't there isn't known
+    val presences: ImmutableMap<UserId, Presence>,
     val moderationState: RoomMemberModerationState,
     val eventSink: (RoomMemberListEvent) -> Unit,
 ) {

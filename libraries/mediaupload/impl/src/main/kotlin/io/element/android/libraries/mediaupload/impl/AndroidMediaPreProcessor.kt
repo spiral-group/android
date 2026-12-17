@@ -15,7 +15,6 @@ import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
-import io.element.android.libraries.androidutils.file.TemporaryUriDeleter
 import io.element.android.libraries.androidutils.file.createTmpFile
 import io.element.android.libraries.androidutils.file.getFileName
 import io.element.android.libraries.androidutils.file.safeRenameTo
@@ -50,6 +49,7 @@ import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
+// AGENT-PLATFORM: no TemporaryUriDeleter: a job never deletes its caller's source; each job writes into its own folder (see process)
 @ContributesBinding(AppScope::class)
 class AndroidMediaPreProcessor(
     @ApplicationContext private val context: Context,
@@ -57,7 +57,7 @@ class AndroidMediaPreProcessor(
     private val imageCompressor: ImageCompressor,
     private val videoCompressor: VideoCompressor,
     private val coroutineDispatchers: CoroutineDispatchers,
-    private val temporaryUriDeleter: TemporaryUriDeleter,
+    private val originalVideoReader: OriginalVideoReader, // AGENT-PLATFORM: the original's own metadata when its transcode fails
 ) : MediaPreProcessor {
     companion object {
         /**
@@ -69,6 +69,12 @@ class AndroidMediaPreProcessor(
         private const val IMAGE_SCALE_REF_SIZE = 1280
 
         private val notCompressibleImageTypes = listOf(MimeTypes.Gif, MimeTypes.WebP)
+
+        // AGENT-PLATFORM: what both apps' players take (iOS's AVPlayer has no WebM or Matroska)
+        private val videoTypesEveryoneCanPlay = setOf(MimeTypes.Mp4, "video/quicktime", "video/x-m4v")
+
+        // AGENT-PLATFORM: an MP4 with sound and no picture
+        private const val AUDIO_MP4 = "audio/mp4"
     }
 
     private val contentResolver = context.contentResolver
@@ -76,64 +82,68 @@ class AndroidMediaPreProcessor(
     private val cacheDir = context.cacheDir
     private val baseTmpFileDir = File(cacheDir, "uploads")
 
+    // AGENT-PLATFORM: every output of this job goes into its own folder, uploads/<job>/, which its sender deletes whole when the send
+    // ends; nothing here deletes a file it didn't make, so the caller's source (a camera's photo.jpg) stays for a retry. A job that didn't
+    // end with its result leaves nothing: failed, or cancelled (a quality change, the editor, a dismissal mid-transcode), which
+    // runCatchingExceptions rethrows, hence the finally.
     override suspend fun process(
         uri: Uri,
         mimeType: String,
         deleteOriginal: Boolean,
         mediaOptimizationConfig: MediaOptimizationConfig,
+    ): Result<MediaUploadInfo> {
+        val jobDir = File(baseTmpFileDir, UUID.randomUUID().toString())
+        var isDone = false
+        try {
+            return processInJob(uri, mimeType, deleteOriginal, mediaOptimizationConfig, jobDir).also { isDone = it.isSuccess }
+        } finally {
+            if (!isDone) jobDir.deleteRecursively()
+        }
+    }
+
+    // AGENT-PLATFORM: upstream's process(), in the job's folder
+    private suspend fun processInJob(
+        uri: Uri,
+        mimeType: String,
+        deleteOriginal: Boolean,
+        mediaOptimizationConfig: MediaOptimizationConfig,
+        jobDir: File,
     ): Result<MediaUploadInfo> = withContext(coroutineDispatchers.computation) {
         runCatchingExceptions {
+            jobDir.mkdirs()
             val resolvedMimeType = mimeType.ensureDefaultSubtype()
             val result = when {
-                resolvedMimeType == MimeTypes.Svg -> processSvgImage(uri, resolvedMimeType)
+                resolvedMimeType == MimeTypes.Svg -> processSvgImage(uri, resolvedMimeType, jobDir) // AGENT-PLATFORM: jobDir
                 resolvedMimeType.isMimeTypeImage() -> {
                     val imageMimeType = resolveImageMimeType(uri, mimeType).ensureDefaultSubtype()
                     val shouldBeCompressed = mediaOptimizationConfig.compressImages && imageMimeType !in notCompressibleImageTypes
-                    processImage(uri, imageMimeType, shouldBeCompressed)
+                    processImage(uri, imageMimeType, shouldBeCompressed, jobDir) // AGENT-PLATFORM: jobDir
                 }
-                resolvedMimeType.isMimeTypeVideo() -> processVideo(uri, resolvedMimeType, mediaOptimizationConfig.videoCompressionPreset)
-                resolvedMimeType.isMimeTypeAudio() -> processAudio(uri, resolvedMimeType)
-                else -> processFile(uri, resolvedMimeType)
+                // AGENT-PLATFORM: each with the job's folder
+                resolvedMimeType.isMimeTypeVideo() -> processVideo(uri, resolvedMimeType, mediaOptimizationConfig.videoCompressionPreset, jobDir)
+                resolvedMimeType.isMimeTypeAudio() -> processAudio(uri, resolvedMimeType, jobDir)
+                else -> processFile(uri, resolvedMimeType, jobDir)
             }
+            // AGENT-PLATFORM: only what the caller asked to be deleted (a voice recording); a temporary URI stays its caller's
             if (deleteOriginal) {
                 tryOrNull {
                     Timber.w("Deleting original uri $uri")
                     contentResolver.delete(uri, null, null)
                 }
-            } else {
-                temporaryUriDeleter.delete(uri)
             }
-            result.postProcess(uri)
+            result.postProcess(uri, jobDir)
         }
     }.mapFailure { MediaPreProcessor.Failure(it) }
 
-    override fun cleanUp() {
-        Timber.d("Cleaning up temporary media files")
+    // AGENT-PLATFORM: by age, at a session's start, instead of emptying the folders under a send in progress: the jobs (and any loose
+    // file of an older version) in the uploads folder that a process death left behind
+    override fun removeOrphans(nowMillis: Long, maxAgeMillis: Long): Int = baseTmpFileDir.listFiles().orEmpty()
+        .filter { nowMillis - it.lastModified() > maxAgeMillis }
+        .count { it.deleteRecursively() }
 
-        // Clear temporary files created in older versions of the app
-        cacheDir.listFiles()?.onEach { file ->
-            if (file.isFile) {
-                val nameWithoutExtension = file.nameWithoutExtension
-                // UUIDs are 36 characters long, so we check if we can take those 36 characters
-                val nameWithoutExtensionAndRandom = if (nameWithoutExtension.length > 36) {
-                    nameWithoutExtension.substring(0, 36)
-                } else {
-                    // Not a temp file
-                    return@onEach
-                }
-                val isUUID = tryOrNull { UUID.fromString(nameWithoutExtensionAndRandom) } != null
-                if (isUUID && file.extension.isNotEmpty()) {
-                    file.delete()
-                }
-            }
-        }
-        // Clear temporary files created by this pre-processor in the separate uploads directory
-        baseTmpFileDir.listFiles()?.onEach { it.delete() }
-    }
-
-    private suspend fun processFile(uri: Uri, mimeType: String): MediaUploadInfo {
+    private suspend fun processFile(uri: Uri, mimeType: String, jobDir: File): MediaUploadInfo { // AGENT-PLATFORM: jobDir
         Timber.d("Processing file ${uri.path.orEmpty().hash()}")
-        val file = copyToTmpFile(uri)
+        val file = copyToTmpFile(uri, jobDir)
         val info = FileInfo(
             mimetype = mimeType,
             size = file.length(),
@@ -143,10 +153,13 @@ class AndroidMediaPreProcessor(
         return MediaUploadInfo.AnyFile(file, info)
     }
 
-    private fun MediaUploadInfo.postProcess(uri: Uri): MediaUploadInfo {
+    // AGENT-PLATFORM: jobDir
+    private fun MediaUploadInfo.postProcess(uri: Uri, jobDir: File): MediaUploadInfo {
         Timber.d("Finished processing, post-processing ${uri.path.orEmpty().hash()}")
         val name = context.getFileName(uri) ?: return this
-        val renamedFile = File(context.cacheDir, name).also {
+        // AGENT-PLATFORM: the display name, inside the job's own folder: two sends of "photo.jpg" never share a path, and the source's
+        // own path is never the output's
+        val renamedFile = File(jobDir, name).also {
             file.safeRenameTo(it)
         }
         return when (this) {
@@ -171,7 +184,7 @@ class AndroidMediaPreProcessor(
         return options.outMimeType ?: declaredMimeType
     }
 
-    private suspend fun processImage(uri: Uri, mimeType: String, shouldBeCompressed: Boolean): MediaUploadInfo {
+    private suspend fun processImage(uri: Uri, mimeType: String, shouldBeCompressed: Boolean, jobDir: File): MediaUploadInfo { // AGENT-PLATFORM: jobDir
         Timber.d("Processing image ${uri.path.orEmpty().hash()}")
 
         suspend fun processImageWithCompression(): MediaUploadInfo {
@@ -186,10 +199,12 @@ class AndroidMediaPreProcessor(
                 resizeMode = ResizeMode.Approximate(IMAGE_SCALE_REF_SIZE, IMAGE_SCALE_REF_SIZE),
                 mimeType = mimeType,
                 orientation = orientation,
+                dir = jobDir, // AGENT-PLATFORM
             ).getOrThrow()
             val thumbnailResult = thumbnailFactory.createImageThumbnail(
                 file = compressionResult.file,
                 mimeType = mimeType,
+                dir = jobDir, // AGENT-PLATFORM
             )
             val imageInfo = compressionResult.toImageInfo(
                 mimeType = mimeType,
@@ -204,10 +219,11 @@ class AndroidMediaPreProcessor(
         }
 
         suspend fun processImageWithoutCompression(): MediaUploadInfo {
-            val file = copyToTmpFile(uri)
+            val file = copyToTmpFile(uri, jobDir) // AGENT-PLATFORM: in the job's folder
             val thumbnailResult = thumbnailFactory.createImageThumbnail(
                 file = file,
                 mimeType = mimeType,
+                dir = jobDir, // AGENT-PLATFORM
             )
             val (width, height) = extractOrientedImageDimensions(file)
             val imageInfo = ImageInfo(
@@ -236,9 +252,9 @@ class AndroidMediaPreProcessor(
 
     private val svgDimensionExtractor = SvgDimensionExtractor()
 
-    private suspend fun processSvgImage(uri: Uri, mimeType: String): MediaUploadInfo {
+    private suspend fun processSvgImage(uri: Uri, mimeType: String, jobDir: File): MediaUploadInfo { // AGENT-PLATFORM: jobDir
         Timber.d("Processing SVG image ${uri.path.orEmpty().hash()}")
-        val file = copyToTmpFile(uri)
+        val file = copyToTmpFile(uri, jobDir)
         val size = svgDimensionExtractor.extractDimensions(file)
         val imageInfo = ImageInfo(
             width = size.width.toLong(),
@@ -256,10 +272,11 @@ class AndroidMediaPreProcessor(
         )
     }
 
-    private suspend fun processVideo(uri: Uri, mimeType: String?, videoCompressionPreset: VideoCompressionPreset): MediaUploadInfo {
+    // AGENT-PLATFORM: jobDir
+    private suspend fun processVideo(uri: Uri, mimeType: String?, videoCompressionPreset: VideoCompressionPreset, jobDir: File): MediaUploadInfo {
         Timber.d("Processing video ${uri.path.orEmpty().hash()}")
         val resultFile = runCatchingExceptions {
-            videoCompressor.compress(uri, videoCompressionPreset)
+            videoCompressor.compress(uri, videoCompressionPreset, jobDir) // AGENT-PLATFORM: jobDir
                 .onEach {
                     if (it is VideoTranscodingEvent.Progress) {
                         Timber.d("Video compression progress: ${it.value}%")
@@ -277,7 +294,7 @@ class AndroidMediaPreProcessor(
             .getOrNull()
 
         if (resultFile != null) {
-            val thumbnailInfo = thumbnailFactory.createVideoThumbnail(resultFile)
+            val thumbnailInfo = thumbnailFactory.createVideoThumbnail(resultFile, jobDir) // AGENT-PLATFORM: jobDir
             val videoInfo = extractVideoMetadata(resultFile, mimeType, thumbnailInfo)
             return MediaUploadInfo.Video(
                 file = resultFile,
@@ -286,14 +303,49 @@ class AndroidMediaPreProcessor(
             )
         } else {
             Timber.d("Could not transcode video ${uri.path.orEmpty().hash()}, sending original file as plain file")
+            // AGENT-PLATFORM: a video the receivers can play goes as one, untouched; only what can't be read stays a typeless file
+            // (ANDROID-PLAN «A video whose transcode fails goes out as a typeless file»)
+            processOriginalVideo(uri, mimeType, jobDir)?.let { return it }
             // If the video could not be compressed, just use the original one, but send it as a file
-            return processFile(uri, MimeTypes.OctetStream)
+            return processFile(uri, MimeTypes.OctetStream, jobDir)
         }
     }
 
-    private suspend fun processAudio(uri: Uri, mimeType: String?): MediaUploadInfo {
+    // AGENT-PLATFORM: the original as `m.video` with its own type, size, length and dimensions (absent when unknown, never 0); an MP4
+    // with sound and no picture as audio; null when the type is one some receivers can't play, the file has neither picture nor sound, or
+    // it can't be read (a damaged one)
+    private suspend fun processOriginalVideo(uri: Uri, mimeType: String?, jobDir: File): MediaUploadInfo? {
+        if (mimeType !in videoTypesEveryoneCanPlay) return null
+        val file = copyToTmpFile(uri, jobDir)
+        val metadata = originalVideoReader.read(file)
+        if (metadata == null) {
+            Timber.w("Could not read the original video ${uri.path.orEmpty().hash()} either")
+            file.delete()
+            return null
+        }
+        if (!metadata.hasVideo) { // AGENT-PLATFORM: sound only is audio
+            file.delete()
+            // Sound and no picture is audio; neither is nothing anyone can play
+            return if (metadata.hasAudio) processAudio(uri, AUDIO_MP4, jobDir) else null
+        }
+        val thumbnail = tryOrNull { thumbnailFactory.createVideoThumbnail(file, jobDir) }
+        val videoInfo = VideoInfo(
+            duration = metadata.duration,
+            width = metadata.width,
+            height = metadata.height,
+            mimetype = mimeType,
+            size = file.length(),
+            thumbnailInfo = thumbnail?.info,
+            // Will be computed by the rust sdk
+            thumbnailSource = null,
+            blurhash = thumbnail?.blurhash,
+        )
+        return MediaUploadInfo.Video(file = file, videoInfo = videoInfo, thumbnailFile = thumbnail?.file)
+    }
+
+    private suspend fun processAudio(uri: Uri, mimeType: String?, jobDir: File): MediaUploadInfo { // AGENT-PLATFORM: jobDir
         Timber.d("Processing audio ${uri.path.orEmpty().hash()}")
-        val file = copyToTmpFile(uri)
+        val file = copyToTmpFile(uri, jobDir)
         return MediaMetadataRetriever().runAndRelease {
             setDataSource(context, Uri.fromFile(file))
             val info = AudioInfo(
@@ -348,13 +400,14 @@ class AndroidMediaPreProcessor(
         }
     }
 
-    private suspend fun createTmpFileWithInput(inputStream: InputStream): File? {
+    private suspend fun createTmpFileWithInput(inputStream: InputStream, jobDir: File): File? { // AGENT-PLATFORM: jobDir
         return withContext(coroutineDispatchers.io) {
             tryOrNull {
-                if (!baseTmpFileDir.exists()) {
-                    baseTmpFileDir.mkdirs()
+                // AGENT-PLATFORM: in the job's own folder
+                if (!jobDir.exists()) {
+                    jobDir.mkdirs()
                 }
-                val tmpFile = context.createTmpFile(baseTmpFileDir)
+                val tmpFile = context.createTmpFile(jobDir)
                 tmpFile.outputStream().use { inputStream.copyTo(it) }
                 tmpFile
             }
@@ -384,8 +437,8 @@ class AndroidMediaPreProcessor(
             )
         }
 
-    private suspend fun copyToTmpFile(uri: Uri): File {
-        return contentResolver.openInputStream(uri)?.use { createTmpFileWithInput(it) }
+    private suspend fun copyToTmpFile(uri: Uri, jobDir: File): File { // AGENT-PLATFORM: jobDir
+        return contentResolver.openInputStream(uri)?.use { createTmpFileWithInput(it, jobDir) }
             ?: error("Could not copy the contents of $uri to a temporary file")
     }
 

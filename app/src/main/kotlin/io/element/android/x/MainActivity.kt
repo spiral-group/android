@@ -21,13 +21,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.bumble.appyx.core.integrationpoint.NodeActivity
 import com.bumble.appyx.core.plugin.NodeReadyObserver
+import io.element.android.appnav.spiral.SpiralMigrationGate // AGENT-PLATFORM
 import io.element.android.compound.colors.SemanticColorsLightDark
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.lockscreen.api.LockScreenEntryPoint
@@ -41,7 +41,7 @@ import io.element.android.libraries.designsystem.theme.ElementThemeApp
 import io.element.android.libraries.designsystem.utils.snackbar.LocalSnackbarDispatcher
 import io.element.android.services.analytics.compose.LocalAnalyticsService
 import io.element.android.x.di.AppBindings
-import io.element.android.x.intent.SafeUriHandler
+import io.element.android.x.spiral.SpiralLaunchIntent // AGENT-PLATFORM
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -50,11 +50,14 @@ private val loggerTag = LoggerTag("MainActivity")
 class MainActivity : NodeActivity() {
     private lateinit var mainNode: MainNode
     private lateinit var appBindings: AppBindings
+    private lateinit var launchIntent: SpiralLaunchIntent // AGENT-PLATFORM
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Timber.tag(loggerTag.value).d("onCreate, with savedInstanceState: ${savedInstanceState != null}")
-        installSplashScreen()
+        // AGENT-PLATFORM: the first frame draws the splash's own picture, so the system's exit fade would only add a wait
+        installSplashScreen().setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
+        launchIntent = SpiralLaunchIntent(isRecreated = savedInstanceState != null) // AGENT-PLATFORM
         appBindings = bindings()
         setupLockManagement(appBindings.lockScreenService(), appBindings.lockScreenEntryPoint())
         enableEdgeToEdge()
@@ -85,7 +88,7 @@ class MainActivity : NodeActivity() {
         ) {
             CompositionLocalProvider(
                 LocalSnackbarDispatcher provides appBindings.snackbarDispatcher(),
-                LocalUriHandler provides SafeUriHandler(this),
+                // AGENT-PLATFORM: LocalUriHandler is ElementThemeApp's SafeUriHandler, the same for every activity (W3 § 13a)
                 LocalAnalyticsService provides appBindings.analyticsService(),
             ) {
                 Box(
@@ -93,14 +96,17 @@ class MainActivity : NodeActivity() {
                         .fillMaxSize()
                         .background(ElementTheme.colors.bgCanvasDefault),
                 ) {
-                    if (migrationState.migrationAction.isSuccess()) {
-                        MainNodeHost()
-                    } else {
-                        appBindings.migrationEntryPoint().Render(
-                            state = migrationState,
-                            modifier = Modifier,
-                        )
-                    }
+                    // AGENT-PLATFORM: the logo while it is only asked whether anything is to migrate, under the launch's curtain
+                    SpiralMigrationGate(
+                        migrationAction = migrationState.migrationAction,
+                        migration = {
+                            appBindings.migrationEntryPoint().Render(
+                                state = migrationState,
+                                modifier = Modifier,
+                            )
+                        },
+                        app = { MainNodeHost() },
+                    )
                 }
             }
         }
@@ -118,7 +124,7 @@ class MainActivity : NodeActivity() {
                         override fun init(node: MainNode) {
                             Timber.tag(loggerTag.value).d("onMainNodeInit")
                             mainNode = node
-                            mainNode.handleIntent(intent)
+                            if (launchIntent.consume()) mainNode.handleIntent(intent) // AGENT-PLATFORM: not again when recreated
                         }
                     },
                 ),
@@ -160,6 +166,7 @@ class MainActivity : NodeActivity() {
             mainNode.handleIntent(intent)
         } else {
             setIntent(intent)
+            launchIntent.onNewIntent() // AGENT-PLATFORM
         }
     }
 

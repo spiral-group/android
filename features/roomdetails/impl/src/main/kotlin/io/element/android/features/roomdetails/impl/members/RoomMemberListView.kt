@@ -33,12 +33,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.roomdetails.impl.R
+import io.element.android.features.roomdetails.impl.spiral.MemberRowPlaceholders // AGENT-PLATFORM
+import io.element.android.features.roomdetails.impl.spiral.MembersLoadFailed // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.designsystem.atomic.molecules.IconTitleSubtitleMolecule
 import io.element.android.libraries.designsystem.components.BigIcon
@@ -47,7 +48,6 @@ import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
-import io.element.android.libraries.designsystem.theme.components.LinearProgressIndicator
 import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.SearchField
 import io.element.android.libraries.designsystem.theme.components.SegmentedButton
@@ -56,14 +56,19 @@ import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.designsystem.utils.scaffoldScrollableContentInsets
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarHost // AGENT-PLATFORM
+import io.element.android.libraries.designsystem.utils.snackbar.rememberSnackbarHostState // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.room.RoomMember
-import io.element.android.libraries.matrix.api.room.getBestName
 import io.element.android.libraries.matrix.api.room.toMatrixUser
 import io.element.android.libraries.matrix.ui.components.MatrixUserRow
+import io.element.android.libraries.matrix.ui.model.getBestName // AGENT-PLATFORM
+import io.element.android.libraries.matrix.ui.spiral.presenceWords // AGENT-PLATFORM
+import io.element.android.libraries.spiralrules.presence.Presence // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap // AGENT-PLATFORM
 import kotlinx.collections.immutable.persistentListOf
 
 @Composable
@@ -78,6 +83,8 @@ fun RoomMemberListView(
 
     Scaffold(
         modifier = modifier,
+        // AGENT-PLATFORM: a read that failed with members cached says so
+        snackbarHost = { SnackbarHost(rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)) },
         topBar = {
             RoomMemberListTopBar(
                 canInvite = state.canInvite,
@@ -109,6 +116,9 @@ fun RoomMemberListView(
                 searchQuery = state.searchQuery.text.toString(),
                 onSelectedSectionChange = { state.eventSink(RoomMemberListEvent.ChangeSelectedSection(it)) },
                 onSelectUser = ::onSelectUser,
+                onRetry = { state.eventSink(RoomMemberListEvent.Retry) }, // AGENT-PLATFORM
+                presences = state.presences, // AGENT-PLATFORM
+                onVisibleMembersChange = { state.eventSink(RoomMemberListEvent.VisibleMembersChanged(it)) }, // AGENT-PLATFORM
             )
         }
     }
@@ -122,10 +132,15 @@ private fun RoomMemberList(
     searchQuery: String,
     onSelectedSectionChange: (SelectedSection) -> Unit,
     onSelectUser: (RoomMember) -> Unit,
+    onRetry: () -> Unit, // AGENT-PLATFORM
+    presences: ImmutableMap<UserId, Presence>, // AGENT-PLATFORM
+    onVisibleMembersChange: (Set<UserId>) -> Unit, // AGENT-PLATFORM
 ) {
+    val listState = rememberLazyListState() // AGENT-PLATFORM
+    ReportVisibleMembers(listState, onVisibleMembersChange) // AGENT-PLATFORM
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
-        state = rememberLazyListState(),
+        state = listState, // AGENT-PLATFORM
         contentPadding = lazyColumnContentPadding,
     ) {
         stickyHeader {
@@ -152,16 +167,16 @@ private fun RoomMemberList(
                         }
                     }
                 }
-                AnimatedVisibility(visible = roomMembersData.isLoading()) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
+                // AGENT-PLATFORM: no bar; the first read draws placeholder rows, a later one keeps the rows (W10 § 1 rule 3)
             }
         }
         when (roomMembersData) {
-            is AsyncData.Failure -> failureItem(roomMembersData.error)
+            // AGENT-PLATFORM: an error state with Retry instead of the raw error (1.0.3 B14)
+            is AsyncData.Failure -> item { MembersLoadFailed(onRetry = onRetry) }
             is AsyncData.Loading,
             is AsyncData.Success -> {
-                val roomMembers = roomMembersData.dataOrNull() ?: return@LazyColumn
+                // AGENT-PLATFORM: rows of the members' shape while the first read is on its way
+                val roomMembers = roomMembersData.dataOrNull() ?: return@LazyColumn item { MemberRowPlaceholders() }
                 if (roomMembers.isEmpty(selectedSection)) {
                     emptySearchItem(searchQuery)
                 } else {
@@ -169,6 +184,7 @@ private fun RoomMemberList(
                         roomMembers = roomMembers,
                         selectedSection = selectedSection,
                         onSelectUser = onSelectUser,
+                        presences = presences, // AGENT-PLATFORM
                     )
                 }
             }
@@ -181,6 +197,7 @@ private fun LazyListScope.memberItems(
     roomMembers: RoomMembers,
     selectedSection: SelectedSection,
     onSelectUser: (RoomMember) -> Unit,
+    presences: ImmutableMap<UserId, Presence>, // AGENT-PLATFORM
 ) {
     when (selectedSection) {
         SelectedSection.MEMBERS -> {
@@ -193,7 +210,8 @@ private fun LazyListScope.memberItems(
                 )
                 roomMemberListSectionItems(
                     members = roomMembers.invited,
-                    onMemberSelected = { onSelectUser(it) }
+                    onMemberSelected = { onSelectUser(it) },
+                    presences = null, // AGENT-PLATFORM: an invited member keeps the handle, as iOS shows presence for joined members only
                 )
             }
             if (roomMembers.joined.isNotEmpty()) {
@@ -205,7 +223,8 @@ private fun LazyListScope.memberItems(
                 )
                 roomMemberListSectionItems(
                     members = roomMembers.joined,
-                    onMemberSelected = { onSelectUser(it) }
+                    onMemberSelected = { onSelectUser(it) },
+                    presences = presences, // AGENT-PLATFORM
                 )
             }
         }
@@ -220,25 +239,15 @@ private fun LazyListScope.memberItems(
                 )
                 roomMemberListSectionItems(
                     members = roomMembers.banned,
-                    onMemberSelected = { onSelectUser(it) }
+                    onMemberSelected = { onSelectUser(it) },
+                    presences = null, // AGENT-PLATFORM: a banned member keeps the handle
                 )
             }
         }
     }
 }
 
-private fun LazyListScope.failureItem(failure: Throwable) {
-    item {
-        Text(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 32.dp),
-            text = stringResource(id = CommonStrings.error_unknown) + "\n\n" + failure.localizedMessage,
-            color = ElementTheme.colors.textCriticalPrimary,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
+// AGENT-PLATFORM: Element's raw error row (failureItem) gave way to MembersLoadFailed
 
 private fun LazyListScope.roomMemberListSectionHeader(
     text: @Composable (() -> String),
@@ -258,12 +267,15 @@ private fun LazyListScope.roomMemberListSectionHeader(
 private fun LazyListScope.roomMemberListSectionItems(
     members: ImmutableList<RoomMemberWithIdentityState>?,
     onMemberSelected: (RoomMember) -> Unit,
+    presences: ImmutableMap<UserId, Presence>?, // AGENT-PLATFORM: null where a row shows no presence
 ) {
-    items(members.orEmpty()) { matrixUser ->
+    // AGENT-PLATFORM: keyed, so the rows on the screen can be told; invited and banned members' rows say no presence and ask for none
+    items(members.orEmpty(), key = { memberKey(it.roomMember.userId, showsPresence = presences != null) }) { matrixUser ->
         RoomMemberListItem(
             modifier = Modifier.fillMaxWidth(),
             roomMemberWithIdentity = matrixUser,
-            onClick = { onMemberSelected(matrixUser.roomMember) }
+            onClick = { onMemberSelected(matrixUser.roomMember) },
+            presence = presences?.get(matrixUser.roomMember.userId), // AGENT-PLATFORM
         )
     }
 }
@@ -289,8 +301,11 @@ private fun RoomMemberListItem(
     roomMemberWithIdentity: RoomMemberWithIdentityState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    presence: Presence? = null, // AGENT-PLATFORM
 ) {
     val member = roomMemberWithIdentity.roomMember
+    // AGENT-PLATFORM: one profile for the row and what TalkBack hears; a banned member's is the Matrix ID only (toMatrixUser)
+    val matrixUser = member.toMatrixUser()
     val roleText = when (member.role) {
         RoomMember.Role.Admin -> stringResource(R.string.screen_room_member_list_role_administrator)
         RoomMember.Role.Moderator -> stringResource(R.string.screen_room_member_list_role_moderator)
@@ -300,8 +315,11 @@ private fun RoomMemberListItem(
 
     MatrixUserRow(
         modifier = modifier.clickable(onClick = onClick),
-        matrixUser = roomMemberWithIdentity.roomMember.toMatrixUser(),
+        matrixUser = matrixUser, // AGENT-PLATFORM
         avatarSize = AvatarSize.UserListItem,
+        // AGENT-PLATFORM: their presence in the handle's place, as iOS's rows; the handle when there's nothing to say (W10 § 7.2)
+        presenceLine = presenceWords(presence),
+        isOnline = presence?.isOnline == true,
         trailingContent = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -322,7 +340,8 @@ private fun RoomMemberListItem(
                             imageVector = CompoundIcons.ErrorSolid(),
                             contentDescription = stringResource(
                                 CommonStrings.crypto_identity_change_profile_pin_violation,
-                                roomMemberWithIdentity.roomMember.getBestName()
+                                // AGENT-PLATFORM: not getBestName(), which said a banned member's hidden name
+                                matrixUser.getBestName()
                             ),
                             tint = ElementTheme.colors.iconCriticalPrimary
                         )

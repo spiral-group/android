@@ -28,6 +28,8 @@ sealed interface InReplyToDetails {
         val senderProfile: ProfileDetails,
         val eventContent: EventContent?,
         val textContent: String?,
+        /** AGENT-PLATFORM: the reader, so that only an agent of their server words a quoted notice (AD66); null words none. */
+        val spiralOwnUserId: UserId? = null,
     ) : InReplyToDetails
 
     data class Loading(val eventId: EventId) : InReplyToDetails
@@ -48,6 +50,7 @@ fun InReplyToDetails.content() = when (this) {
 
 fun InReplyTo.map(
     permalinkParser: PermalinkParser,
+    ownUserId: UserId, // AGENT-PLATFORM: the reader, required so that no caller forgets it (AD66)
 ) = when (this) {
     is InReplyTo.Ready -> InReplyToDetails.Ready(
         eventId = eventId,
@@ -64,7 +67,8 @@ fun InReplyTo.map(
                 stickerContent.body
             }
             else -> null
-        }
+        },
+        spiralOwnUserId = ownUserId, // AGENT-PLATFORM
     )
     is InReplyTo.Error -> InReplyToDetails.Error(eventId, message)
     is InReplyTo.NotLoaded -> InReplyToDetails.Loading(eventId)

@@ -13,6 +13,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState // AGENT-PLATFORM
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +40,14 @@ import io.element.android.features.messages.impl.attachments.Attachment
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerEvent
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerPresenter
 import io.element.android.features.messages.impl.messagecomposer.composerEmojiPickerContent
+import io.element.android.features.messages.impl.spiral.drafts.SpiralPostHosts // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.drafts.spiralGenerationThread // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.MediaReplyRequests // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.MediaReplyRequestsEffect // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.media.isForThread // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.posts.spiralPostTimeline // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.posts.underPostViewer // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralRoomToolsSlots // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.TimelineController
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelinePresenter
@@ -50,6 +59,8 @@ import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.roommembermoderation.api.ModerationAction
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationEvent
 import io.element.android.features.roommembermoderation.api.RoomMemberModerationRenderer
+import io.element.android.features.spiralpost.api.LocalSpiralPostTimeline // AGENT-PLATFORM
+import io.element.android.features.spiralpost.api.SpiralPostTimeline // AGENT-PLATFORM
 import io.element.android.libraries.androidutils.browser.openUrlInChromeCustomTab
 import io.element.android.libraries.androidutils.system.openUrlInExternalApp
 import io.element.android.libraries.architecture.NodeInputs
@@ -74,6 +85,7 @@ import io.element.android.libraries.matrix.api.room.alias.matches
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugInfo
 import io.element.android.libraries.matrix.ui.model.getBestName
+import io.element.android.libraries.textcomposer.LocalSpiralComposerAttaches // AGENT-PLATFORM
 import io.element.android.libraries.ui.utils.a11y.hasExternalKeyboard
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 import io.element.android.services.analytics.api.AnalyticsService
@@ -94,18 +106,27 @@ class ThreadedMessagesNode(
     private val presenterFactory: MessagesPresenter.Factory,
     private val actionListPresenterFactory: ActionListPresenter.Factory,
     private val timelineItemPresenterFactories: TimelineItemPresenterFactories,
+    spiralPostTimelineFactory: SpiralPostTimeline.Factory, // AGENT-PLATFORM: the timeline's live posts (W9 § 4.1)
     private val permalinkParser: PermalinkParser,
     private val appNavigationStateService: AppNavigationStateService,
     private val roomMemberModerationRenderer: RoomMemberModerationRenderer,
     private val emojiPickerRenderer: EmojiPickerRenderer,
     private val dispatchers: CoroutineDispatchers,
+    private val mediaReplyRequests: MediaReplyRequests, // AGENT-PLATFORM: Reply from the media viewer (W10 § 6.1)
+    private val spiralPostHosts: SpiralPostHosts, // AGENT-PLATFORM: interactive posts' generation (I6)
 ) : Node(buildContext, plugins = plugins), MessagesNavigator, TimelineSelectionOwner {
+    private val spiralPosts = spiralPostTimeline(spiralPostTimelineFactory) // AGENT-PLATFORM
+
     data class Inputs(
         val threadRootEventId: ThreadId,
         val focusedEventId: EventId?,
     ) : NodeInputs
 
     private val inputs = inputs<Inputs>()
+    init {
+        // AGENT-PLATFORM: opened over a room, it closes once sent (I6 § 2.6.8)
+        spiralGenerationThread(spiralPostHosts, inputs.threadRootEventId)
+    }
     private val callback: Callback = callback()
 
     private lateinit var threadedTimeline: Timeline
@@ -289,6 +310,8 @@ class ThreadedMessagesNode(
         val canUseOverlay = !isTalkbackActive() && !hasExternalKeyboard()
         CompositionLocalProvider(
             LocalTimelineItemPresenterFactories provides timelineItemPresenterFactories,
+            LocalSpiralPostTimeline provides spiralPosts, // AGENT-PLATFORM
+            LocalSpiralComposerAttaches provides spiralPostHosts.attaches(inputs.threadRootEventId), // AGENT-PLATFORM: no "+" over a room (I6 § 2.2)
         ) {
             // Only display the actual UI and lifecycle logic if the presenter is loaded
             presenter?.present()?.let { state ->
@@ -342,7 +365,7 @@ class ThreadedMessagesNode(
                         callback.navigateToRoomCall(room.roomId, isAudioCall)
                     },
                     onViewAllPinnedMessagesClick = {},
-                    modifier = modifier,
+                    modifier = modifier.underPostViewer(spiralPosts.isViewerOpen.collectAsState().value), // AGENT-PLATFORM
                     knockRequestsBannerView = {},
                     customReactionBottomSheet = {
                         CustomReactionBottomSheet(
@@ -353,8 +376,9 @@ class ThreadedMessagesNode(
                             emojiPickerRenderer = emojiPickerRenderer,
                         )
                     },
-                    composerEmojiPicker = composerEmojiPickerContent(state.composerState, emojiPickerRenderer),
-                    onThreadsListClick = {},
+                    composerEmojiPicker = composerEmojiPickerContent(state.composerState, emojiPickerRenderer), // AGENT-PLATFORM: decision 344
+                    // AGENT-PLATFORM: «Interactive post» in the «+» of a thread opened by hand (I6 § 2.1)
+                    spiralRoomTools = SpiralRoomToolsSlots.None.copy(attachmentRow = { dismiss -> spiralPostHosts.AttachmentRow(dismiss) }),
                 )
 
                 roomMemberModerationRenderer.Render(
@@ -373,6 +397,13 @@ class ThreadedMessagesNode(
                     modifier = Modifier,
                 )
 
+                // AGENT-PLATFORM: Reply asked for in the media viewer over this thread (W10 § 6.1)
+                MediaReplyRequestsEffect(mediaReplyRequests, accepts = { it.isForThread(inputs.threadRootEventId) }) { eventId ->
+                    state.eventSink(MessagesEvent.ReplyTo(eventId))
+                }
+                // AGENT-PLATFORM: a post open full screen, over the whole thread (W9 § 4.8); over it, within its keyboard focus, interactive
+                // posts' generation (I6 § 2.6) and the line about refused moves
+                spiralPosts.Viewer(over = { spiralPostHosts.Overlays() })
                 var focusedEventId by rememberSaveable {
                     mutableStateOf(inputs.focusedEventId)
                 }

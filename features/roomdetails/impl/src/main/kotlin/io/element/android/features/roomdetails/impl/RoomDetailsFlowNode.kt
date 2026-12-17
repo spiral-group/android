@@ -40,6 +40,8 @@ import io.element.android.features.roomdetails.impl.members.RoomMemberListNode
 import io.element.android.features.roomdetails.impl.members.details.RoomMemberDetailsNode
 import io.element.android.features.roomdetails.impl.notificationsettings.RoomNotificationSettingsNode
 import io.element.android.features.roomdetailsedit.api.RoomDetailsEditEntryPoint
+import io.element.android.features.roomtools.api.RoomToolsEntryPoint // AGENT-PLATFORM
+import io.element.android.features.roomtools.api.RoomToolsTarget // AGENT-PLATFORM
 import io.element.android.features.securityandprivacy.api.SecurityAndPrivacyEntryPoint
 import io.element.android.features.userprofile.shared.UserProfileNodeHelper
 import io.element.android.features.verifysession.api.OutgoingVerificationEntryPoint
@@ -87,6 +89,7 @@ class RoomDetailsFlowNode(
     private val rolesAndPermissionsEntryPoint: RolesAndPermissionsEntryPoint,
     private val securityAndPrivacyEntryPoint: SecurityAndPrivacyEntryPoint,
     private val roomDetailsEditEntryPoint: RoomDetailsEditEntryPoint,
+    private val roomToolsEntryPoint: RoomToolsEntryPoint, // AGENT-PLATFORM: the Agents row (A20, W6 S10)
 ) : BaseFlowNode<RoomDetailsFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<RoomDetailsEntryPoint.Params>().first().initialElement.toNavTarget(),
@@ -149,6 +152,14 @@ class RoomDetailsFlowNode(
 
         @Parcelize
         data object SelectNewOwnersWhenLeaving : NavTarget
+
+        // AGENT-PLATFORM: the chat's tools, the same as the composer's (A20, W6 S10)
+        @Parcelize
+        data object RoomTools : NavTarget
+
+        // AGENT-PLATFORM: the room's threads, from the Threads row (decision 344)
+        @Parcelize
+        data object ThreadsList : NavTarget
     }
 
     private val callback: RoomDetailsEntryPoint.Callback = callback()
@@ -244,6 +255,14 @@ class RoomDetailsFlowNode(
 
                     override fun navigateToSelectNewOwnersWhenLeaving() {
                         backstack.push(NavTarget.SelectNewOwnersWhenLeaving)
+                    }
+
+                    override fun navigateToRoomTools() { // AGENT-PLATFORM
+                        backstack.push(NavTarget.RoomTools)
+                    }
+
+                    override fun navigateToThreadsList() { // AGENT-PLATFORM
+                        backstack.push(NavTarget.ThreadsList)
                     }
                 }
                 createNode<RoomDetailsNode>(buildContext, listOf(roomDetailsCallback))
@@ -389,38 +408,8 @@ class RoomDetailsFlowNode(
                     callback = callback,
                 )
             }
-            NavTarget.PinnedMessagesList -> {
-                val params = MessagesEntryPoint.Params(
-                    MessagesEntryPoint.InitialTarget.PinnedMessages
-                )
-                val callback = object : MessagesEntryPoint.Callback {
-                    override fun navigateToRoomDetails() = Unit
-
-                    override fun navigateToRoomMemberDetails(userId: UserId) = Unit
-
-                    override fun handlePermalinkClick(data: PermalinkData, pushToBackstack: Boolean) {
-                        callback.handlePermalinkClick(data, pushToBackstack)
-                    }
-
-                    override fun forwardEvent(eventId: EventId) {
-                        callback.startForwardEventFlow(eventId)
-                    }
-
-                    override fun navigateToRoom(roomId: RoomId) {
-                        callback.navigateToRoom(roomId, emptyList())
-                    }
-
-                    override fun navigateToDeveloperSettings() {
-                        callback.navigateToDeveloperSettings()
-                    }
-                }
-                return messagesEntryPoint.createNode(
-                    parentNode = this,
-                    buildContext = buildContext,
-                    params = params,
-                    callback = callback,
-                )
-            }
+            NavTarget.PinnedMessagesList -> messagesNode(buildContext, MessagesEntryPoint.InitialTarget.PinnedMessages) // AGENT-PLATFORM: shared
+            NavTarget.ThreadsList -> messagesNode(buildContext, MessagesEntryPoint.InitialTarget.ThreadsList) // AGENT-PLATFORM
             NavTarget.KnockRequestsList -> {
                 knockRequestsListEntryPoint.createNode(this, buildContext)
             }
@@ -468,6 +457,19 @@ class RoomDetailsFlowNode(
                 )
             }
 
+            // AGENT-PLATFORM: the flow closes first, then the profile is pushed over the details (W6 § 3)
+            NavTarget.RoomTools -> roomToolsEntryPoint.createNode(
+                parentNode = this,
+                buildContext = buildContext,
+                target = RoomToolsTarget.Sheet,
+                callback = object : RoomToolsEntryPoint.Callback {
+                    override fun navigateToProfile(userId: UserId) {
+                        backstack.pop()
+                        backstack.push(NavTarget.RoomMemberDetails(userId))
+                    }
+                },
+            )
+
             is NavTarget.SelectNewOwnersWhenLeaving -> {
                 changeRoomMemberRolesEntryPoint.createNode(
                     parentNode = this,
@@ -477,6 +479,37 @@ class RoomDetailsFlowNode(
                 )
             }
         }
+    }
+
+    /** AGENT-PLATFORM: the room's messages flow opened at [initialTarget] over the details: its pinned messages, or its threads (decision 344). */
+    private fun messagesNode(buildContext: BuildContext, initialTarget: MessagesEntryPoint.InitialTarget): Node {
+        val messagesCallback = object : MessagesEntryPoint.Callback {
+            override fun navigateToRoomDetails() = Unit
+
+            override fun navigateToRoomMemberDetails(userId: UserId) = Unit
+
+            override fun handlePermalinkClick(data: PermalinkData, pushToBackstack: Boolean) {
+                callback.handlePermalinkClick(data, pushToBackstack)
+            }
+
+            override fun forwardEvent(eventId: EventId) {
+                callback.startForwardEventFlow(eventId)
+            }
+
+            override fun navigateToRoom(roomId: RoomId) {
+                callback.navigateToRoom(roomId, emptyList())
+            }
+
+            override fun navigateToDeveloperSettings() {
+                callback.navigateToDeveloperSettings()
+            }
+        }
+        return messagesEntryPoint.createNode(
+            parentNode = this,
+            buildContext = buildContext,
+            params = MessagesEntryPoint.Params(initialTarget),
+            callback = messagesCallback,
+        )
     }
 
     private val learnMoreUrl = mutableStateOf<String?>(null)

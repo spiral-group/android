@@ -15,6 +15,7 @@ import dev.zacsweers.metro.Inject
 import io.element.android.features.location.api.Location
 import io.element.android.features.messages.api.timeline.HtmlConverterProvider
 import io.element.android.features.messages.api.timeline.TextPillificator
+import io.element.android.features.messages.impl.spiral.content.agentMarkdownBody
 import io.element.android.features.messages.impl.timeline.model.event.AttachmentItem
 import io.element.android.features.messages.impl.timeline.model.event.GalleryItem
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
@@ -52,6 +53,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.MessageFormat
 import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
@@ -106,6 +108,8 @@ class TimelineItemContentMessageFactory(
             is TextMessageType -> {
                 val body = messageType.body.trimEnd()
                 val htmlDocument = messageType.formatted?.toHtmlDocument(permalinkParser = permalinkParser)
+                    // AGENT-PLATFORM: an agent's plain body is Markdown (W3 § 7)
+                    ?: agentMarkdownBody(senderId, messageType.body, messageType.formatted)?.toHtmlDocument(permalinkParser = permalinkParser)
                 val formattedBody = htmlDocument?.let(::parseHtml)
                     ?: textPillificator.pillify(body).safeLinkify()
                 TimelineItemTextContent(
@@ -431,6 +435,16 @@ class TimelineItemContentMessageFactory(
                         attachments = attachments.toImmutableList(),
                     )
                 }
+            }
+            // AGENT-PLATFORM: until the post and the draft have their rows, their body
+            is SpiralMessageType -> {
+                val body = messageType.body.trimEnd()
+                TimelineItemTextContent(
+                    body = body,
+                    htmlDocument = null,
+                    formattedBody = textPillificator.pillify(body).safeLinkify(),
+                    isEdited = content.isEdited,
+                )
             }
             is OtherMessageType -> {
                 val body = messageType.body.trimEnd()

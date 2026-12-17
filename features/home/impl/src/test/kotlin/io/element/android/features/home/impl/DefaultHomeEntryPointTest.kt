@@ -11,6 +11,9 @@ package io.element.android.features.home.impl
 import com.bumble.appyx.core.modality.BuildContext
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.api.HomeEntryPoint
+import io.element.android.features.home.impl.spiral.createSpiralHomePresenter // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.HomeRoute // AGENT-PLATFORM
+import io.element.android.features.hometabs.test.FakeHomeTabSelector // AGENT-PLATFORM
 import io.element.android.features.invite.test.declineandblock.FakeDeclineInviteAndBlockEntryPoint
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -33,8 +36,9 @@ class DefaultHomeEntryPointTest : RobolectricTest() {
                 buildContext = buildContext,
                 plugins = plugins,
                 matrixClient = FakeMatrixClient(),
-                presenter = createHomePresenter(),
-                inviteFriendsUseCase = { lambdaError() },
+                presenter = createSpiralHomePresenter(), // AGENT-PLATFORM
+                homeTabSelector = FakeHomeTabSelector(), // AGENT-PLATFORM
+                homeTabContributions = emptySet(), // AGENT-PLATFORM
                 analyticsService = FakeAnalyticsService(),
                 acceptDeclineInviteView = { _, _, _, _ -> lambdaError() },
                 reportRoomEntryPoint = { _, _, _ -> lambdaError() },
@@ -55,6 +59,7 @@ class DefaultHomeEntryPointTest : RobolectricTest() {
             override fun navigateToBugReport() = lambdaError()
             override fun navigateToAddAccount() = lambdaError()
             override fun navigateToSession(sessionId: SessionId) = lambdaError()
+            override fun openRoute(route: HomeRoute) = lambdaError() // AGENT-PLATFORM
         }
         val result = entryPoint.createNode(
             parentNode = parentNode,

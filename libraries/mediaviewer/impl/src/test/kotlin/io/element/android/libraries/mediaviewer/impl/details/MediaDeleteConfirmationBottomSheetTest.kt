@@ -14,8 +14,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo // AGENT-PLATFORM
+import androidx.compose.ui.test.performTextInput // AGENT-PLATFORM
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import com.google.common.truth.Truth.assertThat // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
@@ -25,6 +29,7 @@ import io.element.android.tests.testutils.ensureCalledOnceWithParam
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
 import org.junit.Test
+import org.robolectric.annotation.Config // AGENT-PLATFORM
 
 class MediaDeleteConfirmationBottomSheetTest : RobolectricTest() {
     @Test
@@ -50,6 +55,34 @@ class MediaDeleteConfirmationBottomSheetTest : RobolectricTest() {
             onNodeWithText(activity!!.getString(CommonStrings.action_remove)).assertExists()
             clickOn(CommonStrings.action_remove)
         }
+    }
+
+    // AGENT-PLATFORM: Spiral's viewer asks for a reason, as iOS does (A16 plan § 3.1)
+    @Test
+    @Config(qualifiers = "h1024dp")
+    fun `where a reason is asked, Remove sends what was typed`() = runAndroidComposeUiTest {
+        val state = aMediaBottomSheetStateDeleteConfirmation()
+        val sent = mutableListOf<Pair<EventId, String?>>()
+        setSafeContent {
+            MediaDeleteConfirmationBottomSheet(
+                state = state,
+                onDelete = EnsureNeverCalledWithParam(),
+                onDismiss = EnsureNeverCalled(),
+                onDeleteWithReason = { eventId, reason -> sent += eventId to reason },
+            )
+        }
+        val resources = requireNotNull(activity).resources
+        onNodeWithText(resources.getString(SpiralStrings.spiral_screen_room_confirm_removal_reason_label)).performTextInput("Wrong chat")
+        onNodeWithText(resources.getString(CommonStrings.action_remove)).performScrollTo()
+        clickOn(CommonStrings.action_remove)
+        assertThat(sent).containsExactly(state.eventId to "Wrong chat")
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `upstream's sheet asks for no reason`() = runAndroidComposeUiTest {
+        setMediaDeleteConfirmationBottomSheet(state = aMediaBottomSheetStateDeleteConfirmation())
+        onNodeWithText(requireNotNull(activity).resources.getString(SpiralStrings.spiral_screen_room_confirm_removal_reason_label)).assertDoesNotExist()
     }
 }
 

@@ -13,6 +13,9 @@ import androidx.compose.ui.text.AnnotatedString
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.eventformatter.api.PinnedMessagesBannerFormatter
+import io.element.android.libraries.eventformatter.api.SpiralPlainText
+import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
 import io.element.android.libraries.matrix.api.timeline.item.event.AudioMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.EmoteMessageType
@@ -27,6 +30,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessage
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
 import io.element.android.libraries.matrix.api.timeline.item.event.RedactedContent
+import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
@@ -42,6 +46,8 @@ import io.element.android.services.toolbox.api.strings.StringProvider
 class DefaultPinnedMessagesBannerFormatter(
     private val sp: StringProvider,
     private val permalinkParser: PermalinkParser,
+    private val sessionId: SessionId, // AGENT-PLATFORM: whose server's agents word their notices
+    private val templateTitles: SpiralTemplateTitles, // AGENT-PLATFORM: a catalogue post in the reader's language (I7 § 2.5)
 ) : PinnedMessagesBannerFormatter {
     override fun format(event: EventTimelineItem): CharSequence {
         return when (val content = event.content) {
@@ -69,6 +75,8 @@ class DefaultPinnedMessagesBannerFormatter(
         event: EventTimelineItem,
         messageContent: MessageContent,
     ): CharSequence {
+        // AGENT-PLATFORM
+        SpiralPlainText.of(messageContent.type, event.sender, sessionId, templateTitles) { id, args -> sp.getString(id, *args) }?.let { return it }
         return when (val messageType: MessageType = messageContent.type) {
             is EmoteMessageType -> {
                 val senderDisambiguatedDisplayName = event.senderProfile.getDisambiguatedDisplayName(event.sender)
@@ -105,6 +113,7 @@ class DefaultPinnedMessagesBannerFormatter(
             is OtherMessageType -> {
                 messageType.body
             }
+            is SpiralMessageType -> messageType.body // AGENT-PLATFORM
             is GalleryMessageType -> {
                 messageType.body.prefixWith(CommonStrings.common_gallery)
             }

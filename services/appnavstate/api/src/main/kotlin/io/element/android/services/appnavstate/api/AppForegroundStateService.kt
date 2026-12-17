@@ -61,6 +61,9 @@ interface AppForegroundStateService {
     /**
      * Update the active state for the syncing notification event flow.
      *
+     * AGENT-PLATFORM: true takes a hold and false lets one go, so overlapping syncs keep it on until the last ends; pair every true
+     * with one false.
+     *
      * @param isSyncingNotificationEvent true while a push is being resolved, so the sync is not stopped mid-way.
      */
     fun updateIsSyncingNotificationEvent(isSyncingNotificationEvent: Boolean)

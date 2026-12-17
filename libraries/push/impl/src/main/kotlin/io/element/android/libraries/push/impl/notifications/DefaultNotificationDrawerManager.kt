@@ -59,6 +59,7 @@ class DefaultNotificationDrawerManager(
     private val activeNotificationsProvider: ActiveNotificationsProvider,
     private val lockScreenService: LockScreenService,
     sessionObserver: SessionObserver,
+    private val spiralMatrixPushGate: SpiralMatrixPushGate, // AGENT-PLATFORM: what was posted across a sign-out is taken back
 ) : NotificationCleaner {
     // TODO EAx add a setting per user for this
     private var useCompleteNotificationFormat = true
@@ -111,9 +112,10 @@ class DefaultNotificationDrawerManager(
         onNotifiableEventsReceived(listOf(notifiableEvent))
     }
 
-    suspend fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>) {
+    // AGENT-PLATFORM: [generic] from the Matrix push rule; what is on screen is judged on the event itself, before it becomes generic
+    suspend fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>, generic: Boolean = false) {
         val eventsToNotify = notifiableEvents.filter { !appNavigationStateService.appNavigationState.value.shouldIgnoreEvent(it) }
-        renderEvents(eventsToNotify)
+        renderEvents(eventsToNotify, generic) // AGENT-PLATFORM
     }
 
     /**
@@ -150,6 +152,11 @@ class DefaultNotificationDrawerManager(
      */
     override fun clearMessagesForRoom(sessionId: SessionId, roomId: RoomId) {
         notificationDisplayer.cancelNotification(roomId.value, NotificationIdProvider.getRoomMessagesNotificationId(sessionId))
+        // AGENT-PLATFORM: the room's «your move» go with its messages (A13 § 9.3)
+        val spiralActionTag = NotificationCreator.spiralActionTagPrefix(roomId)
+        activeNotificationsProvider.getNotificationsForSession(sessionId)
+            .filter { it.tag?.startsWith(spiralActionTag) == true }
+            .forEach { notificationDisplayer.cancelNotification(it.tag, it.id) }
         clearSummaryNotificationIfNeeded(sessionId)
     }
 
@@ -219,13 +226,14 @@ class DefaultNotificationDrawerManager(
         }
     }
 
-    private suspend fun renderEvents(eventsToRender: List<NotifiableEvent>) {
+    private suspend fun renderEvents(eventsToRender: List<NotifiableEvent>, generic: Boolean) { // AGENT-PLATFORM
         // Group by sessionId
         val eventsForSessions = eventsToRender.groupBy {
             it.sessionId
         }
 
-        val isAppLocked = lockScreenService.isPinSetup().first()
+        // AGENT-PLATFORM: the rule's word, or the PIN set since it was asked
+        val isAppLocked = generic || lockScreenService.isPinSetup().first()
 
         for ((sessionId, notifiableEvents) in eventsForSessions) {
             val client = matrixClientProvider.getOrRestore(sessionId).getOrThrow()
@@ -256,6 +264,8 @@ class DefaultNotificationDrawerManager(
                     imageLoader = imageLoader,
                 )
             }
+            // AGENT-PLATFORM: a sign-out that began while it was posted, or ended meanwhile, leaves nothing of it in the shade (A13 § 9)
+            if (spiralMatrixPushGate.isEnding(sessionId)) clearAllEvents(sessionId)
         }
     }
 }
@@ -263,7 +273,7 @@ class DefaultNotificationDrawerManager(
 /**
  * Used to check if a notifiableEvent should be ignored based on the current application navigation state.
  */
-private fun AppNavigationState.shouldIgnoreEvent(event: NotifiableEvent): Boolean {
+internal fun AppNavigationState.shouldIgnoreEvent(event: NotifiableEvent): Boolean { // AGENT-PLATFORM: also the Matrix push rule's "on screen"
     if (!isInForeground) return false
     return navigationState.currentSessionId() == event.sessionId &&
         when (event) {

@@ -620,6 +620,31 @@ class MediaViewerPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: the removal's reason, as on iOS (A16 plan § 3.1); a blank one is none
+    @Test
+    fun `present - delete sends its reason, and a blank reason as none`() = runTest {
+        val reasons = mutableListOf<String?>()
+        val timeline = FakeTimeline().apply {
+            this.redactEventLambda = { _, reason ->
+                reasons += reason
+                Result.success(Unit)
+            }
+        }
+        val presenter = createMediaViewerPresenter(
+            localMediaFactory = localMediaFactory,
+            room = FakeJoinedRoom(liveTimeline = timeline, baseRoom = FakeBaseRoom(roomPermissions = FakeRoomPermissions(canRedactOwn = true))),
+            mediaViewerNavigator = FakeMediaViewerNavigator(onItemDeletedLambda = { }),
+        )
+        presenter.test {
+            val state = awaitFirstItem()
+            state.eventSink(MediaViewerEvent.Delete(eventId = AN_EVENT_ID, reason = "Wrong chat"))
+            state.eventSink(MediaViewerEvent.Delete(eventId = AN_EVENT_ID, reason = "  "))
+            advanceUntilIdle()
+            assertThat(reasons).containsExactly("Wrong chat", null).inOrder()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `present - on navigate to`() = runTest {
         val mediaGalleryDataSource = FakeMediaGalleryDataSource(

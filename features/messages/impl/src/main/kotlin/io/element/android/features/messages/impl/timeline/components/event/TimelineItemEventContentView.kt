@@ -26,10 +26,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.messages.impl.spiral.ui.BLOCKED_CARD_LEADING // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralAlbumView // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralBlockedMediaCard // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralContentView
 import io.element.android.features.messages.impl.timeline.LocalTimelineEventRendererConfig
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.di.rememberPresenter
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
@@ -60,8 +65,6 @@ import io.element.android.libraries.htmlrenderer.api.DocumentNode
 import io.element.android.libraries.htmlrenderer.api.ui.HtmlMessageContent
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.ui.media.contentvalidation.ContentValidationState
-import io.element.android.libraries.matrix.ui.media.contentvalidation.InvalidContentView
-import io.element.android.libraries.matrix.ui.media.contentvalidation.NotFoundContentView
 import io.element.android.libraries.matrix.ui.media.contentvalidation.collectOverallState
 import io.element.android.libraries.matrix.ui.media.contentvalidation.rememberEventContentValidationState
 import io.element.android.libraries.textcomposer.ElementRichTextEditorStyle
@@ -117,22 +120,15 @@ fun TimelineItemEventContentView(
     val displayInvalidContent = overallValidationState.isInvalid() && !needsContentValidationPerItem
     val displayContentNotFound = overallValidationState.hasUnrecoverableError() && !needsContentValidationPerItem
     EqualWidthColumn(modifier = modifier) {
-        if (displayInvalidContent) {
-            InvalidContentView(
+        if (displayInvalidContent || displayContentNotFound) {
+            // AGENT-PLATFORM: iOS's card in the sender's bubble, blue when own (W3 § 6.1)
+            SpiralBlockedMediaCard(
+                isNotFound = !displayInvalidContent, // AGENT-PLATFORM
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 onTextLayout = ContentAvoidingLayout.measureLastTextLine(
                     onContentLayoutChange = calculatedOnContentLayoutChange,
-                    // Icon + horizontal paddings
-                    extraWidth = 24.dp + 20.dp,
-                )
-            )
-        } else if (displayContentNotFound) {
-            NotFoundContentView(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                onTextLayout = ContentAvoidingLayout.measureLastTextLine(
-                    onContentLayoutChange = calculatedOnContentLayoutChange,
-                    // Icon + horizontal paddings
-                    extraWidth = 24.dp + 20.dp,
+                    // AGENT-PLATFORM: the disc, its gap and the horizontal paddings
+                    extraWidth = BLOCKED_CARD_LEADING + 24.dp,
                 )
             )
         } else {
@@ -192,7 +188,7 @@ fun TimelineItemEventContentView(
                         contentValidationState = contentValidationState,
                     )
                 }
-                is TimelineItemGalleryContent -> TimelineItemGalleryView(
+                is TimelineItemGalleryContent -> SpiralAlbumView( // AGENT-PLATFORM: the album's mosaic (W3 § 8.1)
                     eventId = eventId,
                     content = content,
                     onGalleryItemClick = { index -> onGalleryItemClick(index) },
@@ -235,6 +231,12 @@ fun TimelineItemEventContentView(
                     )
                 }
                 is TimelineItemRtcNotificationContent -> error("This shouldn't be rendered as the content of a bubble")
+                is SpiralContent -> SpiralContentView( // AGENT-PLATFORM: Spiral's rows that are bubbles (W3 § 2.1)
+                    content = content,
+                    itemKey = eventId?.value.orEmpty(),
+                    onContentLayoutChange = calculatedOnContentLayoutChange,
+                    onLongClick = onLongClick, // AGENT-PLATFORM: a post's «Tap to open» card keeps the bubble's long press
+                )
             }
         }
 
@@ -243,9 +245,10 @@ fun TimelineItemEventContentView(
                 PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 0.dp)
             } else {
                 when (content) {
+                    // AGENT-PLATFORM: under a picture that reaches the bubble's edges, the caption keeps the text's inset (W3 § 6.1)
                     is TimelineItemImageContent,
                     is TimelineItemVideoContent,
-                    is TimelineItemGalleryContent,
+                    is TimelineItemGalleryContent -> PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp) // AGENT-PLATFORM
                     is TimelineItemAttachmentsContent -> PaddingValues(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 0.dp)
                     else -> PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 }

@@ -1,0 +1,15 @@
+[
+ {"known":null,"answer":{"phrase":null,"apple":null},"phraseRow":"new","appleRow":null,"googleRow":null},
+ {"known":null,"answer":{"phrase":false,"apple":true,"appleAvailable":true},"phraseRow":"add","appleRow":"linked","googleRow":null},
+ {"known":null,"answer":{"phrase":true,"apple":false,"appleAvailable":true},"phraseRow":"new","appleRow":"add","googleRow":null},
+ {"known":null,"answer":{"phrase":true,"apple":false,"appleAvailable":false},"phraseRow":"new","appleRow":null,"googleRow":null},
+ {"known":{"phrase":false,"apple":false,"appleAvailable":true},"answer":{"phrase":null,"apple":false,"appleAvailable":false},"phraseRow":"add","appleRow":"add","googleRow":null},
+ {"known":null,"answer":{"phrase":true,"apple":false,"appleAvailable":true,"google":true,"googleAvailable":true},"phraseRow":"new","appleRow":"add","googleRow":"linked","note":"google linked"},
+ {"known":null,"answer":{"phrase":false,"apple":false,"appleAvailable":false,"google":true,"googleAvailable":false},"phraseRow":"add","appleRow":null,"googleRow":"linked","note":"linked shows even when the server stopped offering it"},
+ {"known":null,"answer":{"phrase":true,"apple":false,"appleAvailable":true,"google":false,"googleAvailable":true},"phraseRow":"new","appleRow":"add","googleRow":"add","note":"google offered"},
+ {"known":null,"answer":{"phrase":true,"apple":false,"appleAvailable":true,"google":false,"googleAvailable":false},"phraseRow":"new","appleRow":"add","googleRow":null,"note":"google not configured on this server"},
+ {"known":null,"answer":{"phrase":true,"apple":false,"appleAvailable":true,"google":false},"phraseRow":"new","appleRow":"add","googleRow":null,"note":"google_available missing means it isn't offered"},
+ {"known":{"phrase":true,"apple":false,"appleAvailable":true,"google":true,"googleAvailable":true},"answer":{"phrase":true,"apple":false,"appleAvailable":true},"phraseRow":"new","appleRow":"add","googleRow":"linked","note":"an answer without google never erases a known google"},
+ {"known":{"phrase":true,"apple":false,"appleAvailable":true,"google":false,"googleAvailable":true},"answer":{"phrase":true,"apple":true,"appleAvailable":true},"phraseRow":"new","appleRow":"linked","googleRow":"add","note":"a full phrase+apple answer still keeps the known google"},
+ {"known":{"phrase":true,"apple":false,"appleAvailable":true,"google":false,"googleAvailable":true},"answer":{"phrase":true,"apple":false,"appleAvailable":true,"google":true,"googleAvailable":true},"phraseRow":"new","appleRow":"add","googleRow":"linked","note":"a google answer replaces the known one"}
+]

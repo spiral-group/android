@@ -46,6 +46,8 @@ data class MediaInfo(
     val dateSentFull: String?,
     val waveform: List<Float>?,
     val duration: String?,
+    // AGENT-PLATFORM: when it was sent, for the viewer's "Today, 14:32" (W10 § 6.1); the strings above are formatted already
+    val sentTimeMillis: Long? = null,
 ) : Parcelable
 
 fun anImageMediaInfo(

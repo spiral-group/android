@@ -10,6 +10,7 @@ package io.element.android.libraries.matrix.impl
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.enterprise.test.FakeClientBuilderEnterpriseHook
+import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.paths.SessionPaths
@@ -58,6 +59,52 @@ class RustMatrixClientFactoryTest {
         // 2 workers are scheduled: one for the search backfill and one for the vacuum
         scheduleWorkersLambda.assertions().isCalledExactly(2)
         result.destroy()
+    }
+
+    // AGENT-PLATFORM: as iOS's ClientFactory, thread subscriptions go with threads, which Spiral always has
+    @Test
+    fun `threads are built with thread subscriptions`() = runTest {
+        val asked = mutableListOf<Pair<Boolean, Boolean>>()
+        val sut = createRustMatrixClientFactory(
+            workManagerScheduler = FakeWorkManagerScheduler(submitLambda = {}, cancelLambda = { _, _ -> }),
+            clientBuilderProvider = FakeClientBuilderProvider {
+                FakeFfiClientBuilder(threadsEnabledResult = { enabled, subscriptions -> asked += enabled to subscriptions })
+            },
+            featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.Threads.key to true)),
+        )
+        val client = sut.create(aSessionData())
+        assertThat(asked).containsExactly(true to true)
+        client.destroy()
+    }
+
+    @Test
+    fun `without threads there are no thread subscriptions`() = runTest {
+        val asked = mutableListOf<Pair<Boolean, Boolean>>()
+        val sut = createRustMatrixClientFactory(
+            workManagerScheduler = FakeWorkManagerScheduler(submitLambda = {}, cancelLambda = { _, _ -> }),
+            clientBuilderProvider = FakeClientBuilderProvider {
+                FakeFfiClientBuilder(threadsEnabledResult = { enabled, subscriptions -> asked += enabled to subscriptions })
+            },
+            featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.Threads.key to false)),
+        )
+        val client = sut.create(aSessionData())
+        assertThat(asked).containsExactly(false to false)
+        client.destroy()
+    }
+
+    // AGENT-PLATFORM: the «Not translated» marker wakes no phone
+    @Test
+    fun `the session's client keeps the marker silent`() = runTest {
+        val silent = mutableListOf<List<String>>()
+        val sut = createRustMatrixClientFactory(
+            workManagerScheduler = FakeWorkManagerScheduler(submitLambda = {}, cancelLambda = { _, _ -> }),
+            clientBuilderProvider = FakeClientBuilderProvider {
+                FakeFfiClientBuilder(silentEventTypesResult = { silent += it })
+            },
+        )
+        val client = sut.create(aSessionData())
+        assertThat(silent).containsExactly(SPIRAL_SILENT_TYPES)
+        client.destroy()
     }
 
     @Test
@@ -109,6 +156,7 @@ fun TestScope.createRustMatrixClientFactory(
     clientBuilderProvider: ClientBuilderProvider = FakeClientBuilderProvider(),
     workManagerScheduler: FakeWorkManagerScheduler = FakeWorkManagerScheduler(cancelLambda = { _, _ -> }),
     sqliteStoreBuilderProvider: SqliteStoreBuilderProvider = FakeSqliteStoreBuilderProvider(),
+    featureFlagService: FakeFeatureFlagService = FakeFeatureFlagService(), // AGENT-PLATFORM
 ) = RustMatrixClientFactory(
     cacheDirectory = cacheDirectory,
     appCoroutineScope = backgroundScope,
@@ -117,7 +165,7 @@ fun TestScope.createRustMatrixClientFactory(
     userAgentProvider = SimpleUserAgentProvider(),
     proxyProvider = FakeProxyProvider(),
     analyticsService = FakeAnalyticsService(),
-    featureFlagService = FakeFeatureFlagService(),
+    featureFlagService = featureFlagService, // AGENT-PLATFORM
     clientBuilderProvider = clientBuilderProvider,
     sqliteStoreBuilderProvider = sqliteStoreBuilderProvider,
     clientBuilderEnterpriseHook = FakeClientBuilderEnterpriseHook(),
@@ -152,6 +200,7 @@ private fun TestScope.createRustMatrixClientInnerFactory(
         featureFlagService = FakeFeatureFlagService(),
         analyticsService = FakeAnalyticsService(),
         workManagerScheduler = workManagerScheduler,
+        spiralStringsLanguage = { "en" }, // AGENT-PLATFORM
         searchBackfillServiceFactory = object : RustSearchBackfillService.Factory {
             override fun create(innerClient: Client) = RustSearchBackfillService(
                 innerClient = innerClient,

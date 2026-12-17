@@ -41,7 +41,8 @@ fun RoomListContextMenu(
     canReportRoom: Boolean,
     eventSink: (RoomListEvent.ContextMenuEvent) -> Unit,
     onRoomSettingsClick: (roomId: RoomId) -> Unit,
-    onReportRoomClick: (roomId: RoomId) -> Unit
+    onReportRoomClick: (roomId: RoomId) -> Unit,
+    canLeaveRoom: Boolean = true, // AGENT-PLATFORM: the person's own assistant stays with their account
 ) {
     ModalBottomSheet(
         onDismissRequest = { eventSink(RoomListEvent.HideContextMenu) },
@@ -50,6 +51,7 @@ fun RoomListContextMenu(
         RoomListModalBottomSheetContent(
             contextMenu = contextMenu,
             canReportRoom = canReportRoom,
+            canLeaveRoom = canLeaveRoom, // AGENT-PLATFORM
             onRoomMarkReadClick = {
                 eventSink(RoomListEvent.HideContextMenu)
                 eventSink(RoomListEvent.MarkAsRead(contextMenu.roomId))
@@ -81,6 +83,7 @@ fun RoomListContextMenu(
 private fun RoomListModalBottomSheetContent(
     contextMenu: RoomListState.ContextMenu.Shown,
     canReportRoom: Boolean,
+    canLeaveRoom: Boolean, // AGENT-PLATFORM
     onRoomSettingsClick: () -> Unit,
     onLeaveRoomClick: () -> Unit,
     onFavoriteChange: (isFavorite: Boolean) -> Unit,
@@ -181,6 +184,7 @@ private fun RoomListModalBottomSheetContent(
                 style = ListItemStyle.Destructive,
             )
         }
+        if (!canLeaveRoom) return@Column // AGENT-PLATFORM
         ListItem(
             content = {
                 Text(text = stringResource(CommonStrings.action_leave_room))

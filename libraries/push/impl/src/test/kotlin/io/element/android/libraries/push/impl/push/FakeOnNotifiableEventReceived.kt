@@ -14,7 +14,11 @@ import io.element.android.tests.testutils.lambda.lambdaError
 class FakeOnNotifiableEventReceived(
     private val onNotifiableEventsReceivedResult: (List<NotifiableEvent>) -> Unit = { lambdaError() },
 ) : OnNotifiableEventReceived {
-    override fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>) {
+    // AGENT-PLATFORM: what the Matrix push rule said of the words
+    var lastGeneric: Boolean? = null
+
+    override fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>, generic: Boolean) {
+        lastGeneric = generic
         onNotifiableEventsReceivedResult(notifiableEvents)
     }
 }

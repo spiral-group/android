@@ -20,7 +20,9 @@ import kotlin.random.Random
  * @param actionResId The action text to be displayed. The default value is `null`.
  * @param isDisplayed Used to track if the current message is already displayed or not.
  * @param id The unique identifier of the message. The default value is a random long.
+ * @param spiralText AGENT-PLATFORM: a text with arguments, said instead of [messageResId].
  * @param action The action to be performed when the action is clicked.
+ * @param withDismissAction AGENT-PLATFORM: a close button too, for a message that may stay until it is acted on.
  */
 data class SnackbarMessage(
     @StringRes val messageResId: Int,
@@ -28,5 +30,7 @@ data class SnackbarMessage(
     @StringRes val actionResId: Int? = null,
     val isDisplayed: AtomicBoolean = AtomicBoolean(false),
     val id: Long = Random.nextLong(),
+    val spiralText: SpiralSnackbarText? = null, // AGENT-PLATFORM: a text with arguments, instead of messageResId
     val action: () -> Unit = {},
+    val withDismissAction: Boolean = false, // AGENT-PLATFORM: a close button, for a message that may stay until it is acted on
 )

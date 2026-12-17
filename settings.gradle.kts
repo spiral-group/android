@@ -35,6 +35,7 @@ dependencyResolutionManagement {
                 includeModule("com.github.philburk", "jsyn")
                 // This is a fork of Konsist that skips hidden folders and files, which otherwise can cause performance issues.
                 includeModule("com.github.jmartinesp", "konsist")
+                includeModule("com.github.davidliu", "audioswitch") // AGENT-PLATFORM: LiveKit's, for its default audio handler, which we don't use
             }
         }
         // Check for official Android-related packages only in Google's maven repo
@@ -48,6 +49,7 @@ dependencyResolutionManagement {
                 includeGroupByRegex("com\\.android\\.tools.*")
                 includeGroupByRegex("com\\.google\\.firebase.*")
                 includeGroupByRegex("com\\.google\\.android.*")
+                includeGroup("com.android.installreferrer") // AGENT-PLATFORM: Play's install referrer is on Google's repository only
             }
         }
         mavenCentral()
@@ -58,34 +60,35 @@ dependencyResolutionManagement {
             dirs("libraries/matrix/libs")
         }
 
-        // Add ivy repository for nightly builds of the SDK bindings for Android, which are published as GitHub release assets.
-        ivy {
-            url = uri("https://github.com/matrix-org/matrix-rust-components-kotlin/releases/download")
-            patternLayout { artifact("sdk-[revision]/[artifact]-[revision](-[classifier])(.[ext])") }
-            metadataSources { gradleMetadata() }
-            content {
-                // The nightly versions of the SDK bindings for Android
-                includeModule("org.matrix.rustcomponents", "sdk-android")
-            }
-        }
-
-        // Testing an unreleased element-call-android build. Publish it there with
-        // `publishToMavenLocal -PVERSION_NAME=0.1.0-local`, then build here with
-        // `-PelementCallLocalVersion=0.1.0-local`. Absent without the property, so that everything
-        // resolves for a contributor who has never built the library.
-        providers.gradleProperty("elementCallLocalVersion").orNull?.let { elementCallVersion ->
-            logger.lifecycle("Note: resolving io.element.android:element-call-* $elementCallVersion from mavenLocal")
-            mavenLocal {
-                content {
-                    // Per module: compound-android and element-call-embedded stay on Maven Central.
-                    includeModule("io.element.android", "element-call-bom")
-                    includeModule("io.element.android", "element-call-api")
-                    includeModule("io.element.android", "element-call")
-                    includeModule("io.element.android", "element-call-ui")
-                    includeModule("io.element.android", "element-call-test")
+        // AGENT-PLATFORM: our SDK fork. Spiral's Kotlin SDK (A4), in the Ivy layout of the GitHub releases of
+        // spiral-group/matrix-rust-components-kotlin; where it is read from: spiralSdkRepository() below. Exclusive, so Gradle never
+        // asks Maven Central (listed before) for this module; gradle/verification-metadata.xml pins its sha256 whichever serves it.
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    url = spiralSdkRepository()
+                    patternLayout { artifact("sdk-[revision]/[artifact]-[revision](-[classifier])(.[ext])") }
+                    metadataSources { gradleMetadata() }
                 }
             }
+            filter { includeModule("org.matrix.rustcomponents", "sdk-android") } // AGENT-PLATFORM: only this module, only from here
         }
+
+        // AGENT-PLATFORM: Spiral's one-commit fork of LiveKit Android (K1-K3 § 1), in the Ivy layout of the GitHub releases of
+        // spiral-group/client-sdk-android; where it is read from: spiralLiveKitRepository() below. Exclusive, as the SDK; its
+        // sha256 is pinned in gradle/verification-metadata.xml. LiveKit's other modules stay on Maven Central.
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    url = spiralLiveKitRepository()
+                    patternLayout { artifact("v[revision]/[artifact]-[revision](-[classifier])(.[ext])") }
+                    metadataSources { gradleMetadata() }
+                }
+            }
+            filter { includeModule("io.livekit", "livekit-android") } // AGENT-PLATFORM: only this module, only from here
+        }
+
+        // AGENT-PLATFORM: no element-call, so no local route to an unreleased build of it (K1-K3 § 6.2)
     }
 }
 
@@ -97,9 +100,12 @@ include(":appnav")
 include(":appconfig")
 include(":appicon:element")
 include(":appicon:enterprise")
+include(":appicon:spiral") // AGENT-PLATFORM: Spiral's icon
 include(":tests:detekt-rules")
 include(":tests:konsist")
 include(":tests:uitests")
+include(":tests:spiral-ui") // AGENT-PLATFORM
+include(":benchmark:timeline") // AGENT-PLATFORM: the timeline's macrobenchmarks (A15 § 10.1)
 include(":tests:testutils")
 include(":annotations")
 include(":codegen")
@@ -180,3 +186,65 @@ includeProjects(File(rootDir, "services"), ":services")
 //        substitute(module("io.element.android:compound-android")).using(project(":compound"))
 //    }
 // }
+
+// AGENT-PLATFORM: where Spiral's Kotlin SDK is read from (A4). A published tree reads GitHub's releases ("github" below). Spiral's
+// private tree reads a folder of the same release assets instead, the sibling working copy ../matrix-rust-components-kotlin/build/dist.
+// `-Pspiral.sdkRepository=` overrides it: "github", a directory (relative to this checkout or absolute), or a URL. The version and its
+// sha256 are the same whichever serves it (gradle/verification-metadata.xml).
+private fun spiralSdkRepository(): java.net.URI {
+    val where = providers.gradleProperty("spiral.sdkRepository").orNull
+        ?: "github" // spiral-sdk-default: the published tree reads "github" here
+    if (where == "github") return uri("https://github.com/spiral-group/matrix-rust-components-kotlin/releases/download")
+    val dist = when {
+        where.startsWith("file:") -> File(java.net.URI(where))
+        Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(where) -> return uri(where)
+        File(where).isAbsolute -> File(where)
+        else -> File(rootDir, where)
+    }.canonicalFile
+    val version = Regex("""^matrix_sdk\s*=.*strictly\s*=\s*"([^"]+)"""", RegexOption.MULTILINE)
+        .find(File(rootDir, "gradle/libs.versions.toml").readText())?.groupValues?.get(1)
+        ?: throw GradleException("gradle/libs.versions.toml pins no strictly version of matrix_sdk")
+    if (!File(dist, "sdk-$version/sdk-android-$version.aar").isFile) {
+        throw GradleException(
+            "Spiral's Kotlin SDK $version isn't in $dist/sdk-$version: put the assets of its release there, as GitHub serves them " +
+                "(sdk-$version/sdk-android-$version.aar, .module, .pom, -sources.jar), or build with -Pspiral.sdkRepository=github"
+        )
+    }
+    return dist.toURI()
+}
+
+// AGENT-PLATFORM: where Spiral's LiveKit fork is read from (K1b). As the SDK above: a published tree reads GitHub's releases
+// ("github"), Spiral's private tree the sibling working copy's build/dist (../client-sdk-android, Tools/Release/build-dist.sh).
+// `-Pspiral.livekitRepository=` overrides it as `spiral.sdkRepository` does the SDK's: "github", a directory (relative to this
+// checkout or absolute), or a URL. Without it, `-Pspiral.sdkRepository=github` reads GitHub's for both; any other
+// `spiral.sdkRepository` says where the Rust SDK is, not LiveKit, so the build stops and asks for `spiral.livekitRepository`.
+// The version and its sha256 are the same whichever serves it.
+private fun spiralLiveKitRepository(): java.net.URI {
+    val sdk = providers.gradleProperty("spiral.sdkRepository").orNull
+    val where = providers.gradleProperty("spiral.livekitRepository").orNull
+        ?: when (sdk) {
+            null -> "github" // spiral-livekit-default: the published tree reads "github" here
+            "github" -> "github"
+            else -> throw GradleException(
+                "-Pspiral.sdkRepository=$sdk says where Spiral's Rust SDK is; say where its LiveKit fork is too, with " +
+                    "-Pspiral.livekitRepository=<github, a directory or a URL>"
+            )
+        }
+    if (where == "github") return uri("https://github.com/spiral-group/client-sdk-android/releases/download")
+    val dist = when {
+        where.startsWith("file:") -> File(java.net.URI(where))
+        Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(where) -> return uri(where)
+        File(where).isAbsolute -> File(where)
+        else -> File(rootDir, where)
+    }.canonicalFile
+    val version = Regex("""^livekit_android\s*=.*strictly\s*=\s*"([^"]+)"""", RegexOption.MULTILINE)
+        .find(File(rootDir, "gradle/libs.versions.toml").readText())?.groupValues?.get(1)
+        ?: throw GradleException("gradle/libs.versions.toml pins no strictly version of livekit_android")
+    if (!File(dist, "v$version/livekit-android-$version.aar").isFile) {
+        throw GradleException(
+            "Spiral's LiveKit fork $version isn't in $dist/v$version: run Tools/Release/build-dist.sh in ../client-sdk-android " +
+                "(branch spiral/${version.substringBefore("-spiral")}), or build with -Pspiral.livekitRepository=github"
+        )
+    }
+    return dist.toURI()
+}

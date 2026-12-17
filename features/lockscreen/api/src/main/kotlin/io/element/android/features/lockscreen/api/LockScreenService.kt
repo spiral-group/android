@@ -9,9 +9,9 @@
 package io.element.android.features.lockscreen.api
 
 import android.os.Build
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import io.element.android.libraries.androidutils.system.SecureWindow // AGENT-PLATFORM
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -44,18 +44,17 @@ interface LockScreenService {
  * @param activity the activity to set the flag on.
  */
 fun LockScreenService.handleSecureFlag(activity: ComponentActivity) {
+    // AGENT-PLATFORM: the app lock holds the flag beside the screens with a secret (security baseline F8), so neither clears the other's
+    val appLock = Any()
     isPinSetup()
         .onEach { isPinSetup ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 activity.setRecentsScreenshotEnabled(!isPinSetup)
             } else {
                 if (isPinSetup) {
-                    activity.window.setFlags(
-                        WindowManager.LayoutParams.FLAG_SECURE,
-                        WindowManager.LayoutParams.FLAG_SECURE
-                    )
+                    SecureWindow.hold(activity.window, appLock) // AGENT-PLATFORM: see above
                 } else {
-                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    SecureWindow.release(activity.window, appLock) // AGENT-PLATFORM: see above
                 }
             }
         }

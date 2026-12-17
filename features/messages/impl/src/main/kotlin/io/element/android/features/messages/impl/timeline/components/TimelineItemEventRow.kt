@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -110,6 +109,7 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewWithExtraLargeHeight
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.preview.USER_NAME_ALICE
+import io.element.android.libraries.designsystem.spiral.avatarRipple // AGENT-PLATFORM
 import io.element.android.libraries.designsystem.swipe.SwipeableActionsState
 import io.element.android.libraries.designsystem.swipe.rememberSwipeableActionsState
 import io.element.android.libraries.designsystem.text.toPx
@@ -722,12 +722,8 @@ private fun MessageSenderInformation(
         Avatar(
             modifier = Modifier
                 .testTag(TestTags.timelineItemSenderAvatar)
-                .clip(CircleShape)
-                .clickable(
-                    interactionSource = null,
-                    indication = ripple(focusRingShape = CircleShape),
-                    onClick = onClick,
-                ),
+                // AGENT-PLATFORM: not clipped, an agent's badge crosses the circle
+                .clickable(interactionSource = null, indication = avatarRipple(senderAvatar.size), onClick = onClick),
             avatarData = senderAvatar,
             avatarType = AvatarType.User,
         )

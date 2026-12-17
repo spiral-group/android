@@ -28,6 +28,7 @@ class RoomListFactoryTest {
         val sut = RoomListFactory(
             innerRoomListService = FakeFfiRoomListService(),
             analyticsService = FakeAnalyticsService(),
+            language = { "en" }, // AGENT-PLATFORM
         )
         sut.createRoomList(
             pageSize = 10,
@@ -45,6 +46,7 @@ class RoomListFactoryTest {
         val sut = RoomListFactory(
             innerRoomListService = FakeFfiRoomListService(),
             analyticsService = FakeAnalyticsService(),
+            language = { "en" }, // AGENT-PLATFORM
         )
         val roomList = sut.createRoomList(
             pageSize = 10,

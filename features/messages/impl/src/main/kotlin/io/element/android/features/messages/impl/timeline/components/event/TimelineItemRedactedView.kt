@@ -26,7 +26,8 @@ fun TimelineItemRedactedView(
 ) {
     TimelineItemInformativeView(
         text = stringResource(id = CommonStrings.common_message_removed),
-        iconDescription = stringResource(id = CommonStrings.common_message_removed),
+        // AGENT-PLATFORM: the text beside it says it; a description made a screen reader say «Message removed» twice
+        iconDescription = null,
         iconResourceId = CompoundDrawables.ic_compound_delete,
         onContentLayoutChange = onContentLayoutChange,
         modifier = modifier

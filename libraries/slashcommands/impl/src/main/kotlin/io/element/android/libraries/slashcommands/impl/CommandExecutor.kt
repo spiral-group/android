@@ -8,6 +8,7 @@
 package io.element.android.libraries.slashcommands.impl
 
 import dev.zacsweers.metro.Inject
+import io.element.android.libraries.agents.api.AssistantChatGuard // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.timeline.MsgType
@@ -24,6 +25,7 @@ class CommandExecutor(
     private val joinedRoom: JoinedRoom,
     private val rainbowGenerator: RainbowGenerator,
     private val stringProvider: StringProvider,
+    private val assistantChatGuard: AssistantChatGuard, // AGENT-PLATFORM
 ) {
     suspend fun proceedSendMessage(
         slashCommand: SlashCommand.SlashCommandSendMessage,
@@ -134,12 +136,16 @@ class CommandExecutor(
     }
 
     private suspend fun removeUser(slashCommand: SlashCommand.RemoveUser): Result<Unit> {
+        // AGENT-PLATFORM: the person's own assistant isn't removed, whatever asks (W10 § 7.4)
+        if (!assistantChatGuard.allowsRemove(slashCommand.userId)) return Result.failure(IllegalStateException("Not removing the own assistant"))
         return joinedRoom.kickUser(slashCommand.userId, slashCommand.reason)
     }
 
     private suspend fun leaveRoom(
         room: JoinedRoom,
     ): Result<Unit> {
+        // AGENT-PLATFORM: the person's own assistant's chat isn't left, whatever asks (W10 § 7.4)
+        if (!assistantChatGuard.allowsLeave(room.roomId)) return Result.failure(IllegalStateException("Not leaving the own assistant's chat"))
         return room.leave()
     }
 
@@ -153,6 +159,8 @@ class CommandExecutor(
     }
 
     private suspend fun ignoreUser(slashCommand: SlashCommand.IgnoreUser): Result<Unit> {
+        // AGENT-PLATFORM: the person's own agents aren't blocked, whatever asks (W10 § 7.4)
+        if (!assistantChatGuard.allowsBlock(slashCommand.userId)) return Result.failure(IllegalStateException("Not blocking an own agent"))
         return matrixClient.ignoreUser(slashCommand.userId)
     }
 
@@ -189,6 +197,8 @@ class CommandExecutor(
     }
 
     private suspend fun banUser(slashCommand: SlashCommand.BanUser): Result<Unit> {
+        // AGENT-PLATFORM: the person's own assistant isn't removed, whatever asks (W10 § 7.4)
+        if (!assistantChatGuard.allowsRemove(slashCommand.userId)) return Result.failure(IllegalStateException("Not removing the own assistant"))
         return joinedRoom.banUser(slashCommand.userId, slashCommand.reason)
     }
 

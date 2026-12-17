@@ -13,7 +13,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +63,6 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
-import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.location.api.LiveLocationSharingBanner
 import io.element.android.features.messages.api.timeline.voicemessages.composer.VoiceMessageComposerEvent
 import io.element.android.features.messages.impl.actionlist.ActionListEvent
@@ -83,6 +81,10 @@ import io.element.android.features.messages.impl.messagecomposer.suggestions.Sug
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerState
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerView
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerViewDefaults
+import io.element.android.features.messages.impl.spiral.ui.HeaderLine // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralHeaderSubtitle // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.SpiralRoomToolsSlots // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.ui.hasReaders // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.FOCUS_ON_PINNED_EVENT_DEBOUNCE_DURATION_IN_MILLIS
 import io.element.android.features.messages.impl.timeline.SelectionAction
 import io.element.android.features.messages.impl.timeline.SelectionState
@@ -125,7 +127,6 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.text.toAnnotatedString
 import io.element.android.libraries.designsystem.text.toDp
 import io.element.android.libraries.designsystem.theme.components.BottomSheetDragHandle
-import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.utils.HideKeyboardWhenDisposed
@@ -144,7 +145,10 @@ import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSen
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.media.contentvalidation.ContentValidationValue
 import io.element.android.libraries.matrix.ui.media.contentvalidation.LocalEventContentValidationState
+import io.element.android.libraries.matrix.ui.spiral.presenceText // AGENT-PLATFORM
 import io.element.android.libraries.textcomposer.model.TextEditorState
+import io.element.android.libraries.textcomposer.model.VoiceMessageRecorderEvent
+import io.element.android.libraries.textcomposer.model.VoiceMessageState
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.wysiwyg.link.Link
 import kotlinx.collections.immutable.persistentListOf
@@ -165,12 +169,12 @@ fun MessagesView(
     onSendLocationClick: () -> Unit,
     onCreatePollClick: () -> Unit,
     onJoinCallClick: (isAudioCall: Boolean) -> Unit,
-    onViewAllPinnedMessagesClick: () -> Unit,
-    onThreadsListClick: () -> Unit,
+    onViewAllPinnedMessagesClick: () -> Unit, // AGENT-PLATFORM: no threads button (decision 344)
     knockRequestsBannerView: @Composable () -> Unit,
     composerEmojiPicker: @Composable (height: Dp) -> Unit,
     modifier: Modifier = Modifier,
     forceJumpToBottomVisibility: Boolean = false,
+    spiralRoomTools: SpiralRoomToolsSlots = SpiralRoomToolsSlots.None, // AGENT-PLATFORM: the tools' banner, chip and Agents row (W6 § 6)
     customReactionBottomSheet: @Composable () -> Unit,
 ) {
     val eventContentValidationState = LocalEventContentValidationState.current
@@ -206,6 +210,10 @@ fun MessagesView(
     LaunchedEffect(state.timelineState.isSelectionModeActive) {
         if (state.timelineState.isSelectionModeActive) {
             localView.hideKeyboard()
+            // AGENT-PLATFORM: selecting stops a voice recording (W3 § 15.3)
+            if (state.voiceMessageComposerState.voiceMessageState is VoiceMessageState.Recording) {
+                state.voiceMessageComposerState.eventSink(VoiceMessageComposerEvent.RecorderEvent(VoiceMessageRecorderEvent.Cancel))
+            }
         }
     }
 
@@ -231,6 +239,7 @@ fun MessagesView(
                 ActionListEvent.ComputeForMessage(
                     event = event,
                     userEventPermissions = state.userEventPermissions,
+                    hasReaders = event.hasReaders(state.timelineState.readProgress), // AGENT-PLATFORM: Seen by (W3 § 4)
                 )
             )
         }
@@ -305,6 +314,7 @@ fun MessagesView(
                                 roomName = state.roomName,
                                 roomAvatarData = state.roomAvatar,
                                 heroes = state.heroes,
+                                isDm = state.timelineState.timelineRoomInfo.isDm, // AGENT-PLATFORM
                                 isTombstoned = state.isTombstoned,
                                 onBackClick = onBackClick,
                             )
@@ -315,17 +325,31 @@ fun MessagesView(
                                 roomAvatar = state.roomAvatar,
                                 isTombstoned = state.isTombstoned,
                                 heroes = state.heroes,
+                                isDm = state.timelineState.timelineRoomInfo.isDm, // AGENT-PLATFORM
                                 dmUserIdentityState = state.dmUserVerificationState,
                                 sharedHistoryIcon = state.topBarSharedHistoryIcon,
                                 dmUserStatus = state.dmUserStatus,
+                                subtitle = {
+                                    // AGENT-PLATFORM: presence, members or typing (W3 § 14), or «Connecting…» (operator, 2026-12-12)
+                                    val roomInfo = state.timelineState.timelineRoomInfo
+                                    val presence = presenceText(state.dmPresence)
+                                    SpiralHeaderSubtitle(
+                                        HeaderLine.of(
+                                            isDm = roomInfo.isDm,
+                                            memberCount = state.peopleCount,
+                                            typing = state.timelineState.typingNotificationState,
+                                            presence = presence,
+                                            isConnecting = state.isConnecting,
+                                        )
+                                    )
+                                },
                                 onBackClick = { hidingKeyboard { onBackClick() } },
                                 onRoomDetailsClick = { hidingKeyboard { onRoomDetailsClick() } },
                                 menuActions = {
+                                    // AGENT-PLATFORM: no threads button: the threads list opens from room details (decision 344)
                                     MessagesMenuActions(
-                                        displayThreads = state.timelineState.timelineMode !is Timeline.Mode.Thread && state.threads.hasThreads,
                                         roomCallState = state.roomCallState,
                                         onJoinCallClick = onJoinCallClick,
-                                        onThreadsListClick = onThreadsListClick
                                     )
                                 }
                             )
@@ -380,6 +404,7 @@ fun MessagesView(
                             forceJumpToBottomVisibility = forceJumpToBottomVisibility,
                             onViewAllPinnedMessagesClick = onViewAllPinnedMessagesClick,
                             knockRequestsBannerView = knockRequestsBannerView,
+                            spiralRoomTools = spiralRoomTools, // AGENT-PLATFORM
                         )
 
                         SuggestionsPickerView(
@@ -542,20 +567,10 @@ fun MessagesView(
 }
 
 @Composable
-internal fun RowScope.MessagesMenuActions(
-    displayThreads: Boolean,
+internal fun RowScope.MessagesMenuActions( // AGENT-PLATFORM: no threads button (decision 344)
     roomCallState: RoomCallState,
     onJoinCallClick: (isAudioCall: Boolean) -> Unit,
-    onThreadsListClick: () -> Unit,
 ) {
-    if (displayThreads) {
-        Icon(
-            modifier = Modifier.clickable(enabled = true, onClick = onThreadsListClick),
-            imageVector = CompoundIcons.ThreadsSolid(),
-            contentDescription = stringResource(CommonStrings.common_threads),
-        )
-        Spacer(Modifier.width(8.dp))
-    }
     CallMenuItem(
         roomCallState = roomCallState,
         onJoinCallClick = onJoinCallClick,
@@ -596,6 +611,7 @@ private fun MessagesViewContent(
     forceJumpToBottomVisibility: Boolean,
     onSwipeToReply: (TimelineItem.Event) -> Unit,
     modifier: Modifier = Modifier,
+    spiralRoomTools: SpiralRoomToolsSlots = SpiralRoomToolsSlots.None, // AGENT-PLATFORM
     knockRequestsBannerView: @Composable () -> Unit,
 ) {
     Box(
@@ -609,6 +625,7 @@ private fun MessagesViewContent(
             onSendLocationClick = onSendLocationClick,
             onCreatePollClick = onCreatePollClick,
             enableTextFormatting = state.enableTextFormatting,
+            extraItems = spiralRoomTools.attachmentRow, // AGENT-PLATFORM
         )
 
         if (state.voiceMessageComposerState.showPermissionRationaleDialog) {
@@ -674,7 +691,16 @@ private fun MessagesViewContent(
                             state = state.pinnedMessagesBannerState,
                             onClick = ::focusOnPinnedEvent,
                             onViewAllClick = onViewAllPinnedMessagesClick,
+                            trailing = spiralRoomTools.chip, // AGENT-PLATFORM
                         )
+                    }
+                    // AGENT-PLATFORM: the tools' own banner when no message is pinned, hidden as the pinned one is while scrolling back
+                    AnimatedVisibility(
+                        visible = !state.showPinnedMessagesBanner && spiralRoomTools.isBannerVisible && scrollBehavior.isVisible,
+                        enter = expandVertically(),
+                        exit = shrinkVertically(),
+                    ) {
+                        spiralRoomTools.banner()
                     }
                     if (state.showLiveLocationShareBanner) {
                         LiveLocationSharingBanner(
@@ -803,8 +829,7 @@ internal fun MessagesViewPreview(@PreviewParameter(MessagesStatePreviewParam::cl
         forceJumpToBottomVisibility = true,
         knockRequestsBannerView = {},
         customReactionBottomSheet = {},
-        composerEmojiPicker = {},
-        onThreadsListClick = {},
+        composerEmojiPicker = {}, // AGENT-PLATFORM: no threads button (decision 344)
     )
 }
 
@@ -838,8 +863,7 @@ internal fun MessagesViewSelectionModePreview() = ElementPreview {
         forceJumpToBottomVisibility = true,
         knockRequestsBannerView = {},
         customReactionBottomSheet = {},
-        composerEmojiPicker = {},
-        onThreadsListClick = {},
+        composerEmojiPicker = {}, // AGENT-PLATFORM: no threads button (decision 344)
     )
 }
 
@@ -892,8 +916,7 @@ internal fun MessagesViewA11yPreview() = ElementPreview {
         onSendLocationClick = {},
         onCreatePollClick = {},
         onJoinCallClick = {},
-        onViewAllPinnedMessagesClick = {},
-        onThreadsListClick = {},
+        onViewAllPinnedMessagesClick = {}, // AGENT-PLATFORM: no threads button (decision 344)
         forceJumpToBottomVisibility = true,
         knockRequestsBannerView = {},
         customReactionBottomSheet = {},

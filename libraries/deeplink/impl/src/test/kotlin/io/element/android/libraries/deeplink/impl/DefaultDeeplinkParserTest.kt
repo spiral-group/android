@@ -20,7 +20,6 @@ import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.A_THREAD_ID
-import io.element.android.tests.testutils.assertThrowsInDebug
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
 
@@ -74,14 +73,11 @@ class DefaultDeeplinkParserTest : RobolectricTest() {
         // No session Id
         assertThat(sut.getFromIntent(createIntent("elementx://open"))).isNull()
 
-        assertThrowsInDebug {
-            // Invalid sessionId
-            sut.getFromIntent(createIntent("elementx://open/alice:server.org"))
-        }
-        assertThrowsInDebug {
-            // Empty sessionId
-            sut.getFromIntent(createIntent("elementx://open//"))
-        }
+        // AGENT-PLATFORM: an id that isn't one is refused in every build, never built into a link (security baseline F5)
+        // Invalid sessionId
+        assertThat(sut.getFromIntent(createIntent("elementx://open/alice:server.org"))).isNull()
+        // Empty sessionId
+        assertThat(sut.getFromIntent(createIntent("elementx://open//"))).isNull()
     }
 
     private fun createIntent(uri: String): Intent {

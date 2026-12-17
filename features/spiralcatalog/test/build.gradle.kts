@@ -1,0 +1,20 @@
+/*
+ * Copyright 2026 the Spiral authors.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+plugins {
+    id("io.element.android-library")
+}
+
+android {
+    namespace = "io.element.android.features.spiralcatalog.test"
+}
+
+dependencies {
+    api(projects.features.spiralcatalog.api)
+    implementation(projects.libraries.architecture)
+    implementation(projects.tests.testutils)
+    implementation(libs.appyx.core)
+}

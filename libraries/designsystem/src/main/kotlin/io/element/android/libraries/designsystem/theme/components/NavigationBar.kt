@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.preview.ElementThemedPreview
 import io.element.android.libraries.designsystem.preview.PreviewGroup
@@ -47,7 +48,8 @@ object ElementNavigationBarDefaults {
         @Composable get() = if (ElementTheme.isLightTheme) {
             ElementTheme.colors.bgSubtlePrimary
         } else {
-            ElementTheme.colors.textOnSolidPrimary
+            // AGENT-PLATFORM: Element's dark bar is its on-solid colour, the canvas; Spiral's on-solid is white (SpiralInverseFill.kt)
+            ElementTheme.colors.onInverseFill
         }
 
     val tonalElevation: Dp = NavigationBarDefaults.Elevation

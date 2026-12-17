@@ -49,6 +49,7 @@ import io.element.android.libraries.designsystem.utils.scaffoldScrollableContent
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.ui.components.CreateDmConfirmationBottomSheet
 import io.element.android.libraries.matrix.ui.components.MatrixUserRow
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
@@ -63,6 +64,7 @@ fun StartChatView(
     onJoinByAddressClick: () -> Unit,
     onRoomDirectorySearchClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showsInviteFriends: Boolean = true, // AGENT-PLATFORM
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -102,6 +104,7 @@ fun StartChatView(
             if (!state.userListState.isSearchActive) {
                 CreateRoomActionButtonsList(
                     state = state,
+                    showsInviteFriends = showsInviteFriends, // AGENT-PLATFORM
                     onNewRoomClick = onNewRoomClick,
                     onInvitePeopleClick = onInviteFriendsClick,
                     onJoinByAddressClick = onJoinByAddressClick,
@@ -163,6 +166,7 @@ private fun CreateRoomRootViewTopBar(
 @Composable
 private fun CreateRoomActionButtonsList(
     state: StartChatState,
+    showsInviteFriends: Boolean, // AGENT-PLATFORM
     onNewRoomClick: () -> Unit,
     onInvitePeopleClick: () -> Unit,
     onJoinByAddressClick: () -> Unit,
@@ -186,12 +190,14 @@ private fun CreateRoomActionButtonsList(
                 onClick = onRoomDirectorySearchClick,
             )
         }
-        item {
-            CreateRoomActionButton(
-                iconRes = CompoundDrawables.ic_compound_share_android,
-                text = stringResource(id = CommonStrings.action_invite_friends_to_app, state.applicationName),
-                onClick = onInvitePeopleClick,
-            )
+        if (showsInviteFriends) { // AGENT-PLATFORM
+            item {
+                CreateRoomActionButton(
+                    iconRes = CompoundDrawables.ic_compound_user_add, // AGENT-PLATFORM: Invite to Spiral's screen (A16-6)
+                    text = stringResource(id = SpiralStrings.screen_invite_people_title), // AGENT-PLATFORM
+                    onClick = onInvitePeopleClick,
+                )
+            }
         }
         item {
             CreateRoomActionButton(

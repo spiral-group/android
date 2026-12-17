@@ -27,7 +27,7 @@ class MatrixTimelineItemMapper(
         val uniqueId = UniqueId(timelineItem.uniqueId().id)
         val asEvent = it.asEvent()
         if (asEvent != null) {
-            val eventTimelineItem = eventTimelineItemMapper.map(asEvent)
+            val eventTimelineItem = eventTimelineItemMapper.map(asEvent, uniqueId) // AGENT-PLATFORM: its providers are kept by it
             if (eventTimelineItem.hasNotLoadedInReplyTo() && eventTimelineItem.eventId != null) {
                 fetchEventDetails(eventTimelineItem.eventId!!)
             }

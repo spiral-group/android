@@ -1,0 +1,32 @@
+{
+  "about": "A12-A14 § 6.1: the first row that holds decides. Each case names the rows that hold; `step` is the first one's. Missing inputs: hold false, verification Verified, identity Trusted, open false, consent NothingToAsk, notifications false, lock false.",
+  "cases": [
+    {"rows": [1], "verification": "Unknown", "step": "Waiting"},
+    {"rows": [1, 5, 6, 7], "verification": "Unknown", "consent": "Required", "notifications": true, "lock": true, "step": "Waiting"},
+    {"rows": [1, 4], "verification": "Unknown", "consent": "Unknown", "hold": true, "step": "Waiting"},
+    {"rows": [2], "verification": "NotVerified", "identity": "Undecided", "step": "Waiting"},
+    {"rows": [2, 5], "verification": "NotVerified", "identity": "Undecided", "consent": "Required", "step": "Waiting"},
+    {"rows": [2, 6], "verification": "NotVerified", "identity": "Undecided", "notifications": true, "step": "Waiting"},
+    {"rows": [2], "note": "never comes from the service, which starts the gate again on «not verified»", "verification": "NotVerified", "identity": "Trusted", "step": "Waiting"},
+    {"rows": [3], "verification": "NotVerified", "identity": "Confirmable", "step": "IdentityConfirmation"},
+    {"rows": [3, 4], "verification": "NotVerified", "identity": "Confirmable", "consent": "Unknown", "hold": true, "step": "IdentityConfirmation"},
+    {"rows": [3, 5, 6, 7], "verification": "NotVerified", "identity": "Confirmable", "consent": "Required", "notifications": true, "lock": true, "step": "IdentityConfirmation"},
+    {"rows": [3], "verification": "Verified", "open": true, "step": "IdentityConfirmation"},
+    {"rows": [3, 5], "verification": "Verified", "open": true, "consent": "Required", "step": "IdentityConfirmation"},
+    {"rows": [3, 6], "verification": "Verified", "identity": "Undecided", "open": true, "notifications": true, "step": "IdentityConfirmation"},
+    {"rows": [8], "note": "verified from outside while the choose page shows: no «confirmed» page", "verification": "Verified", "open": false, "step": null},
+    {"rows": [4], "verification": "Verified", "consent": "Unknown", "hold": true, "step": "Waiting"},
+    {"rows": [4, 6], "verification": "Verified", "consent": "Unknown", "hold": true, "notifications": true, "step": "Waiting"},
+    {"rows": [6], "note": "a cold start never waits for the read: notifications first", "verification": "Verified", "consent": "Unknown", "hold": false, "notifications": true, "step": "Notifications"},
+    {"rows": [8], "note": "a cold start with nothing to ask is done; a late Required covers", "verification": "Verified", "consent": "Unknown", "hold": false, "step": null},
+    {"rows": [5], "verification": "Verified", "consent": "Required", "step": "AiConsent"},
+    {"rows": [5, 6, 7], "verification": "Verified", "consent": "Required", "notifications": true, "lock": true, "step": "AiConsent"},
+    {"rows": [5], "note": "the hold doesn't matter once the answer is known", "verification": "Verified", "consent": "Required", "hold": true, "step": "AiConsent"},
+    {"rows": [6], "verification": "Verified", "consent": "NothingToAsk", "notifications": true, "step": "Notifications"},
+    {"rows": [6, 7], "verification": "Verified", "notifications": true, "lock": true, "step": "Notifications"},
+    {"rows": [7], "verification": "Verified", "lock": true, "step": "LockScreenSetup"},
+    {"rows": [7], "verification": "Verified", "consent": "Unknown", "hold": false, "lock": true, "step": "LockScreenSetup"},
+    {"rows": [8], "verification": "Verified", "step": null},
+    {"rows": [8], "verification": "Verified", "consent": "NothingToAsk", "hold": true, "step": null}
+  ]
+}

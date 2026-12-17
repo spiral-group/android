@@ -47,4 +47,15 @@ internal fun PreferencesEntryPoint.InitialTarget.toNavTarget() = when (this) {
     is PreferencesEntryPoint.InitialTarget.NotificationSettings -> PreferencesFlowNode.NavTarget.NotificationSettings
     PreferencesEntryPoint.InitialTarget.NotificationTroubleshoot -> PreferencesFlowNode.NavTarget.TroubleshootNotifications
     PreferencesEntryPoint.InitialTarget.DeveloperSettings -> PreferencesFlowNode.NavTarget.DeveloperSettings
+    // AGENT-PLATFORM: what the Settings tab opens
+    is PreferencesEntryPoint.InitialTarget.EditProfile -> PreferencesFlowNode.NavTarget.UserProfile(matrixUser)
+    PreferencesEntryPoint.InitialTarget.ModerationAndSafety -> PreferencesFlowNode.NavTarget.ModerationAndSafety
+    PreferencesEntryPoint.InitialTarget.MediaSettings -> PreferencesFlowNode.NavTarget.MediaSettings
+    PreferencesEntryPoint.InitialTarget.ScreenLock -> PreferencesFlowNode.NavTarget.LockScreenSettings
+    PreferencesEntryPoint.InitialTarget.About -> PreferencesFlowNode.NavTarget.About
+    PreferencesEntryPoint.InitialTarget.SignOut -> PreferencesFlowNode.NavTarget.SignOut
+    PreferencesEntryPoint.InitialTarget.AccountDeactivation -> PreferencesFlowNode.NavTarget.AccountDeactivation
+    PreferencesEntryPoint.InitialTarget.Security -> PreferencesFlowNode.NavTarget.Security
+    PreferencesEntryPoint.InitialTarget.YourData -> PreferencesFlowNode.NavTarget.YourData
+    // AGENT-PLATFORM: end
 }

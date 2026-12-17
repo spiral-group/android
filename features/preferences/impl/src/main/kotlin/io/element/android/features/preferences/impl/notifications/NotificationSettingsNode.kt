@@ -16,6 +16,7 @@ import com.bumble.appyx.core.plugin.Plugin
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.preferences.api.NotificationSettingsSection // AGENT-PLATFORM
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.di.SessionScope
 
@@ -25,6 +26,7 @@ class NotificationSettingsNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val presenter: NotificationSettingsPresenter,
+    private val sections: Set<NotificationSettingsSection>, // AGENT-PLATFORM: the feed's part (W10 § 8.4)
 ) : Node(buildContext, plugins = plugins) {
     interface Callback : Plugin {
         fun navigateToEditDefaultNotificationSetting(isOneToOne: Boolean)
@@ -32,6 +34,12 @@ class NotificationSettingsNode(
     }
 
     private val callback: Callback = callback()
+
+    // AGENT-PLATFORM: the sections of [place], in the set's order
+    @Composable
+    private fun Sections(place: NotificationSettingsSection.Place) {
+        sections.filter { it.place == place }.forEach { it.Content() }
+    }
 
     @Composable
     override fun View(modifier: Modifier) {
@@ -42,6 +50,7 @@ class NotificationSettingsNode(
             onBackClick = ::navigateUp,
             onTroubleshootNotificationsClick = callback::navigateToTroubleshootNotifications,
             modifier = modifier,
+            feedSection = { Sections(NotificationSettingsSection.Place.AfterMessages) }, // AGENT-PLATFORM
         )
     }
 }

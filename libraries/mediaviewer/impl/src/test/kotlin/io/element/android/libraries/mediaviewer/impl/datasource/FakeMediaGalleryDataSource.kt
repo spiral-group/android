@@ -23,6 +23,9 @@ class FakeMediaGalleryDataSource(
     private val startLambda: () -> Unit = { lambdaError() },
     private val loadMoreLambda: (Timeline.PaginationDirection) -> Unit = { lambdaError() },
     private val deleteItemLambda: (EventId) -> Unit = { lambdaError() },
+    private val loadMoreResult: (Timeline.PaginationDirection) -> Result<Unit> = { Result.success(Unit) }, // AGENT-PLATFORM
+    private val restartLambda: () -> Unit = { lambdaError() }, // AGENT-PLATFORM
+    override val readFailure: MutableStateFlow<Throwable?> = MutableStateFlow(null), // AGENT-PLATFORM
 ) : MediaGalleryDataSource {
     override fun start(coroutineScope: CoroutineScope) = startLambda()
 
@@ -42,9 +45,12 @@ class FakeMediaGalleryDataSource(
         return groupedMediaItemsFlow.replayCache.firstOrNull() ?: AsyncData.Uninitialized
     }
 
-    override suspend fun loadMore(direction: Timeline.PaginationDirection) {
+    override suspend fun loadMore(direction: Timeline.PaginationDirection): Result<Unit> { // AGENT-PLATFORM
         loadMoreLambda(direction)
+        return loadMoreResult(direction) // AGENT-PLATFORM
     }
+
+    override fun restart(coroutineScope: CoroutineScope) = restartLambda() // AGENT-PLATFORM
 
     override suspend fun deleteItem(eventId: EventId) {
         deleteItemLambda(eventId)

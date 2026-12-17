@@ -17,6 +17,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.appconfig.LearnMoreConfig
+import io.element.android.features.logout.impl.spiral.SpiralLogoutView // AGENT-PLATFORM
 import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.architecture.inputs
@@ -49,7 +50,7 @@ class LogoutNode(
     override fun View(modifier: Modifier) {
         val state = presenter.present()
         val uriHandler = LocalUriHandler.current
-        LogoutView(
+        SpiralLogoutView( // AGENT-PLATFORM: W10 § 8.8
             state = state,
             onDismiss = callback::onDismiss,
             onGenerateRecoveryKeyClick = callback::onGenerateRecoveryKey,

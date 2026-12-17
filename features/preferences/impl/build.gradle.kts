@@ -47,6 +47,7 @@ android {
 setupDependencyInjection()
 
 dependencies {
+    implementation(projects.appconfig) // AGENT-PLATFORM
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.core)
     implementation(projects.libraries.architecture)
@@ -70,6 +71,11 @@ dependencies {
     implementation(projects.libraries.sessionStorage.api)
     implementation(projects.libraries.uiUtils)
     implementation(projects.libraries.fullscreenintent.api)
+    implementation(projects.features.hometabs.api) // AGENT-PLATFORM
+    implementation(projects.features.aiconsent.api) // AGENT-PLATFORM
+    implementation(projects.features.networkmonitor.api) // AGENT-PLATFORM: user status's check is asked again when the network comes back
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.spirallinks) // AGENT-PLATFORM: Share my profile
     implementation(projects.features.rageshake.api)
     implementation(projects.features.lockscreen.api)
     implementation(projects.features.analytics.api)
@@ -78,6 +84,8 @@ dependencies {
     implementation(projects.features.location.api)
     implementation(projects.features.logout.api)
     implementation(projects.features.deactivation.api)
+    implementation(projects.features.spiralaccount.api) // AGENT-PLATFORM
+    implementation(projects.libraries.agentplatform.api) // AGENT-PLATFORM
     implementation(projects.features.invite.api)
     implementation(projects.libraries.emoji.api)
     implementation(projects.services.analytics.api)
@@ -97,6 +105,7 @@ dependencies {
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.emoji.test)
+    testImplementation(projects.features.networkmonitor.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.featureflag.test)
     testImplementation(projects.libraries.mediapickers.test)
     testImplementation(projects.libraries.mediaupload.test)
@@ -117,6 +126,8 @@ dependencies {
     testImplementation(projects.libraries.pushproviders.test)
     testImplementation(projects.libraries.sessionStorage.test)
     testImplementation(projects.services.appnavstate.impl)
+    testImplementation(projects.services.appnavstate.test) // AGENT-PLATFORM
+    testImplementation(projects.features.aiconsent.test) // AGENT-PLATFORM
     testImplementation(projects.services.analytics.test)
     testImplementation(projects.services.toolbox.test)
 }

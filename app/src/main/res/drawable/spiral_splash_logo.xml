@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<!--
+  The system splash's icon (cold-start-research.md § 4), below API 31: the image the app's first frame draws (SpiralEdgedLogo: Spiral's
+  tile with decision 370's edge, iOS's launch image), centred in the 288 dp an icon without a background is given. Below API 31
+  core-splashscreen draws that icon itself, at 1:1 in a 288 dp view (its splash_screen_view.xml), so the image's 152 dp, its tile 96,
+  is the item's size. Its circular mask (two thirds of 288) leaves the tile whole. Not a vector: the tile is the iOS render with its
+  glass, which a vector can't carry, and the first frame has to match it.
+  The light image; drawable-night has the dark.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp">
+    <item
+        android:width="152dp"
+        android:height="152dp"
+        android:drawable="@drawable/spiral_launch_logo_light"
+        android:gravity="center" />
+</layer-list>

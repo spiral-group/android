@@ -8,9 +8,7 @@
 
 package io.element.android.features.home.impl
 
-import android.app.Activity
 import android.os.Parcelable
-import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,17 +23,24 @@ import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.node.node
 import com.bumble.appyx.core.plugin.Plugin
+import com.bumble.appyx.core.state.MutableSavedStateMap // AGENT-PLATFORM
 import com.bumble.appyx.navmodel.backstack.BackStack
 import com.bumble.appyx.navmodel.backstack.operation.pop
 import com.bumble.appyx.navmodel.backstack.operation.push
+import com.bumble.appyx.navmodel.backstack.operation.singleTop // AGENT-PLATFORM
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.MobileScreen
 import io.element.android.annotations.ContributesNode
 import io.element.android.features.home.api.HomeEntryPoint
-import io.element.android.features.home.impl.components.RoomListMenuAction
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.roomlist.RoomListEvent
+import io.element.android.features.home.impl.spiral.SpiralHomePresenter // AGENT-PLATFORM
+import io.element.android.features.home.impl.spiral.SpiralHomeSavedState // AGENT-PLATFORM
+import io.element.android.features.home.impl.spiral.SpiralHomeView // AGENT-PLATFORM
+import io.element.android.features.home.impl.spiral.handleRootRequests // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.HomeTabContribution // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.HomeTabSelector // AGENT-PLATFORM
 import io.element.android.features.invite.api.InviteData
 import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteView
 import io.element.android.features.invite.api.declineandblock.DeclineInviteAndBlockEntryPoint
@@ -49,7 +54,6 @@ import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.appyx.launchMolecule
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.core.extensions.runCatchingExceptions
-import io.element.android.libraries.deeplink.api.usecase.InviteFriendsUseCase
 import io.element.android.libraries.designsystem.components.ProgressDialog
 import io.element.android.libraries.designsystem.utils.DelayedVisibility
 import io.element.android.libraries.di.SessionScope
@@ -58,6 +62,7 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.services.analytics.api.AnalyticsService
+import kotlinx.collections.immutable.toImmutableList // AGENT-PLATFORM
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -78,8 +83,9 @@ class HomeFlowNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val matrixClient: MatrixClient,
-    private val presenter: HomePresenter,
-    private val inviteFriendsUseCase: InviteFriendsUseCase,
+    private val presenter: SpiralHomePresenter, // AGENT-PLATFORM
+    private val homeTabSelector: HomeTabSelector, // AGENT-PLATFORM
+    homeTabContributions: Set<HomeTabContribution>, // AGENT-PLATFORM
     private val analyticsService: AnalyticsService,
     private val acceptDeclineInviteView: AcceptDeclineInviteView,
     private val reportRoomEntryPoint: ReportRoomEntryPoint,
@@ -96,10 +102,21 @@ class HomeFlowNode(
     plugins = plugins
 ) {
     private val callback: HomeEntryPoint.Callback = callback()
+
+    // AGENT-PLATFORM: the tab is restored before the presenter starts
+    private val savedState = SpiralHomeSavedState(buildContext.savedStateMap).apply { restoreTab(homeTabSelector) }
+    private val contributions = homeTabContributions.toImmutableList() // AGENT-PLATFORM
     private val stateFlow = launchMolecule { presenter.present() }
 
     override fun onBuilt() {
         super.onBuilt()
+        // AGENT-PLATFORM: the tabs, and the routes from outside
+        savedState.restore(stateFlow.value)
+        contributions.forEach { it.onHomeBuilt(lifecycle.coroutineScope) }
+        lifecycle.coroutineScope.launch {
+            homeTabSelector.handleRootRequests(stateFlow) { backstack.singleTop(NavTarget.Root) }
+        }
+        // AGENT-PLATFORM: end
         lifecycle.subscribe(
             onResume = {
                 analyticsService.screen(MobileScreen(screenName = MobileScreen.ScreenName.Home))
@@ -119,6 +136,12 @@ class HomeFlowNode(
                 }
             }
         }
+    }
+
+    // AGENT-PLATFORM
+    override fun onSaveInstanceState(state: MutableSavedStateMap) {
+        super.onSaveInstanceState(state)
+        SpiralHomeSavedState.save(state, homeTabSelector, stateFlow.value)
     }
 
     sealed interface NavTarget : Parcelable {
@@ -143,17 +166,6 @@ class HomeFlowNode(
         backstack.push(NavTarget.DeclineInviteAndBlockUser(roomSummary.toInviteData()))
     }
 
-    private fun onMenuActionClick(activity: Activity, roomListMenuAction: RoomListMenuAction) {
-        when (roomListMenuAction) {
-            RoomListMenuAction.InviteFriends -> {
-                inviteFriendsUseCase.execute(activity)
-            }
-            RoomListMenuAction.ReportBug -> {
-                callback.navigateToBugReport()
-            }
-        }
-    }
-
     private fun navigateToSelectNewOwnersWhenLeavingRoom(roomId: RoomId) {
         backstack.push(NavTarget.SelectNewOwnersWhenLeavingRoom(roomId))
     }
@@ -165,7 +177,6 @@ class HomeFlowNode(
     private fun rootNode(buildContext: BuildContext): Node {
         return node(buildContext) { modifier ->
             val state by stateFlow.collectAsState()
-            val activity = requireNotNull(LocalActivity.current)
 
             val loadingJoinedRoomJob = remember { mutableStateOf<AsyncData<Job>>(AsyncData.Uninitialized) }
             if (loadingJoinedRoomJob.value.isLoading()) {
@@ -217,18 +228,16 @@ class HomeFlowNode(
                 loadingJoinedRoomJob.value = AsyncData.Loading(job)
             }
 
-            HomeView(
-                homeState = state,
+            // AGENT-PLATFORM: Spiral's shell in place of HomeView
+            SpiralHomeView(
+                state = state,
+                contributions = contributions,
+                reselections = homeTabSelector.reselected,
                 onRoomClick = ::navigateToRoom,
-                onSettingsClick = callback::navigateToSettings,
-                onAddAccountClick = callback::navigateToAddAccount,
-                onSwitchToAccount = callback::navigateToSession,
-                onStartChatClick = callback::navigateToCreateRoom,
-                onCreateSpaceClick = callback::navigateToCreateSpace,
+                onRoute = callback::openRoute,
                 onSetUpRecoveryClick = callback::navigateToSetUpRecovery,
                 onConfirmRecoveryKeyClick = callback::navigateToEnterRecoveryKey,
                 onRoomSettingsClick = callback::navigateToRoomSettings,
-                onMenuActionClick = { onMenuActionClick(activity, it) },
                 onReportRoomClick = ::navigateToReportRoom,
                 onDeclineInviteAndBlockUser = ::navigateToDeclineInviteAndBlockUser,
                 modifier = modifier,

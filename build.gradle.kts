@@ -85,6 +85,15 @@ allprojects {
             exclude("org/rustls/platformverifier/**")
         }
     }
+    // AGENT-PLATFORM: ktlint's tasks keep the errors they found with absolute paths, and a result restored from the build cache, which
+    // the lanes' slots share, named another checkout's file. The checkout is part of their cache key: a result is reused only where it was made.
+    val checkout = rootDir.absolutePath
+    tasks.withType<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>().configureEach {
+        inputs.property("checkout", checkout)
+    }
+    tasks.withType<org.jlleitschuh.gradle.ktlint.tasks.GenerateReportsTask>().configureEach {
+        inputs.property("checkout", checkout)
+    }
     // Dependency check
     apply {
         plugin("org.owasp.dependencycheck")
@@ -194,6 +203,7 @@ allprojects {
 // Register quality check tasks.
 tasks.register("runQualityChecks") {
     dependsOn(":tests:konsist:testDebugUnitTest")
+    dependsOn(gradle.includedBuild("plugins").task(":test")) // AGENT-PLATFORM
     dependsOn(":app:lintGplayDebug")
     project.subprojects {
         tasks.findByPath("$path:lintDebug")?.let { dependsOn(it) }

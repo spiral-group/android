@@ -128,6 +128,8 @@ sealed interface GalleryItemType {
 data class OtherMessageType(
     val msgType: String,
     val body: String,
+    // AGENT-PLATFORM: the rest of the content, as JSON. Spiral's notices and markers carry their facts there
+    val data: String = "{}",
 ) : MessageType {
     /**
      * A `m.key.verification.request` carries a body meant for clients that cannot handle in-chat

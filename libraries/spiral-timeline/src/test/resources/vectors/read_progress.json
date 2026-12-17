@@ -1,0 +1,13 @@
+[
+{"events":["o1","o2","x3[person]","o4"],"dm":"person","read":["1","2"],"note":"from the code: a receipt counts for every earlier own message"},
+{"events":["o1","x[person] with no row"],"read":["1"]},
+{"events":["o1","!o-failed","x2[person]"],"read":["1"],"readersOfFailed":[]},
+{"events":["o1[me]"],"read":[]},
+{"events":["o1[agent]"],"dm":"person","read":[]},
+{"events":["o1[person]","o2[agent]"],"dm":"person","read":["1"]},
+{"events":["o1[agent]"],"dm":"agent","read":["1"]},
+{"events":["o1[agent]"],"dm":null,"read":[]},
+{"events":["o1[agent,person]"],"dm":null,"read":["1"]},
+{"events":["o1[stranger]"],"dm":"person","read":["1"]},
+{"events":["o1[bob]","x2","o3[person,agent]"],"readers":{"1":["person","agent","bob"],"2":["person","agent"],"3":["person","agent"]}}
+]

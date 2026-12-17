@@ -94,7 +94,7 @@ fun MarkdownTextInput(
                 setText(text)
                 setHint(placeholder)
                 setHintTextColor(ColorStateList.valueOf(placeholderColor.toArgb()))
-                contentDescription = placeholder
+                // AGENT-PLATFORM: no description beside the hint, which TalkBack said twice (a11y sweep)
                 inputType = InputType.TYPE_CLASS_TEXT or
                     InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                     InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -131,7 +131,8 @@ fun MarkdownTextInput(
             }
         },
         update = { editText ->
-            editText.contentDescription = placeholder
+            // AGENT-PLATFORM: the hint alone names the field, and follows the placeholder as the description did (a11y sweep)
+            if (editText.hint?.toString() != placeholder) editText.hint = placeholder
             editText.applyStyleInCompose(richTextEditorStyle)
             editText.onEnterKeyListener = {
                 onSendMessage()

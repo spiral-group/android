@@ -27,6 +27,8 @@ fun MatrixUserRow(
     modifier: Modifier = Modifier,
     avatarSize: AvatarSize = AvatarSize.UserListItem,
     verticalSpaceWidth: Dp = 12.dp,
+    presenceLine: String? = null, // AGENT-PLATFORM: «online», «last seen …» in the handle's place (W10 § 7.2)
+    isOnline: Boolean = false, // AGENT-PLATFORM: the green dot
     trailingContent: @Composable (() -> Unit)? = null,
 ) = UserRow(
     avatarData = matrixUser.getAvatarData(avatarSize),
@@ -38,10 +40,11 @@ fun MatrixUserRow(
             style = ElementTheme.typography.fontBodyLgRegular,
         )
     },
-    subtext = if (matrixUser.displayName.isNullOrEmpty()) null else matrixUser.userId.value,
+    subtext = presenceLine ?: if (matrixUser.displayName.isNullOrEmpty()) null else matrixUser.userId.value, // AGENT-PLATFORM: presence first
     modifier = modifier,
     verticalSpaceWidth = verticalSpaceWidth,
     trailingContent = trailingContent,
+    isOnline = isOnline, // AGENT-PLATFORM
 )
 
 @PreviewsDayNight

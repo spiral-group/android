@@ -38,6 +38,15 @@ dependencies {
     implementation(projects.libraries.core)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
+    implementation(projects.features.aiconsent.api) // AGENT-PLATFORM: the consent card reads the reader's answer (W3 § 10.1)
+    implementation(projects.features.hometabs.api) // AGENT-PLATFORM: the consent card opens Settings → Privacy over the room
+    implementation(projects.libraries.platformsync.api) // AGENT-PLATFORM: the orphan media sweep at session start
+    implementation(projects.libraries.spirallinks) // AGENT-PLATFORM: a link of our own scheme goes nowhere (W3 § 13a)
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralTimeline) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralconnection) // AGENT-PLATFORM: the header's «Connecting…», one source with the chats' title
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.matrixmedia.api)
     implementation(projects.libraries.designsystem)
@@ -77,20 +86,33 @@ dependencies {
     implementation(libs.telephoto.zoomableimage)
     implementation(libs.matrix.emojibase.bindings)
     implementation(projects.features.knockrequests.api)
+    implementation(projects.features.roomtools.api) // AGENT-PLATFORM: the chat's tools (W6)
+    implementation(projects.features.spiralcatalog.api) // AGENT-PLATFORM: the catalogue of ready posts over the room (I7)
+    implementation(projects.features.spiralpost.api) // AGENT-PLATFORM: interactive posts' cards read the room's feed (W9)
+    implementation(projects.features.ftue.api) // AGENT-PLATFORM: «Review» on a move refused for this unverified session
     implementation(projects.features.roommembermoderation.api)
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.matrix.impl) // AGENT-PLATFORM: the link check against the real Spiral parser
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
+    testImplementation(projects.features.aiconsent.test) // AGENT-PLATFORM
+    testImplementation(projects.features.hometabs.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.dateformatter.test)
     testImplementation(projects.libraries.push.test)
     testImplementation(projects.features.call.test)
     testImplementation(projects.features.forward.test)
     testImplementation(projects.features.knockrequests.test)
+    testImplementation(projects.features.roomtools.test) // AGENT-PLATFORM
+    testImplementation(projects.features.spiralcatalog.test) // AGENT-PLATFORM
+    testImplementation(projects.features.spiralpost.impl) // AGENT-PLATFORM: the card against the real feed and reader
+    testImplementation(projects.features.spiralpost.test) // AGENT-PLATFORM: the phone's verdict for posts, faked
     testImplementation(projects.features.location.test)
     testImplementation(projects.features.networkmonitor.test)
     testImplementation(projects.features.messages.test)
     testImplementation(projects.services.analytics.test)
     testImplementation(projects.services.toolbox.test)
+    testImplementation(projects.services.appnavstate.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.featureflag.test)
     testImplementation(projects.libraries.mediaupload.impl)
     testImplementation(projects.libraries.mediaupload.test)

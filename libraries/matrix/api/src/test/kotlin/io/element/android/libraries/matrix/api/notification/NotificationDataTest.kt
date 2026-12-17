@@ -38,6 +38,7 @@ class NotificationDataTest {
             senderDisplayName = "Alice",
             senderIsNameAmbiguous = true,
         )
-        assertThat(sut.getDisambiguatedDisplayName(A_USER_ID)).isEqualTo("Alice (@alice:server.org)")
+        // AGENT-PLATFORM: the ID is isolated left to right, so it reads «@alice:server.org» in an RTL notification
+        assertThat(sut.getDisambiguatedDisplayName(A_USER_ID)).isEqualTo("Alice (\u2066@alice:server.org\u2069)")
     }
 }

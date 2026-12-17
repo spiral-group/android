@@ -18,12 +18,14 @@ import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteE
 import io.element.android.features.invite.api.acceptdecline.AcceptDeclineInviteState
 import io.element.android.features.invite.api.acceptdecline.ConfirmingDeclineInvite
 import io.element.android.features.invite.impl.AcceptInvite
+import io.element.android.features.invite.impl.DeclineInvite // AGENT-PLATFORM
 import io.element.android.features.invite.impl.R
 import io.element.android.libraries.designsystem.components.async.AsyncActionView
 import io.element.android.libraries.designsystem.components.dialogs.ConfirmationDialog
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -67,7 +69,12 @@ fun AcceptDeclineInviteView(
                 stringResource(CommonStrings.common_something_went_wrong)
             },
             errorMessage = {
-                stringResource(CommonStrings.error_network_or_server_issue)
+                // AGENT-PLATFORM: a refused decline says why
+                if (it is DeclineInvite.Exception.MayBeOwnAssistants) {
+                    stringResource(SpiralStrings.screen_invites_assistant_decline_warning_spiral)
+                } else {
+                    stringResource(CommonStrings.error_network_or_server_issue)
+                }
             },
             confirmationDialog = { confirming ->
                 // Note: confirming will always be of type ConfirmingDeclineInvite.
@@ -75,6 +82,7 @@ fun AcceptDeclineInviteView(
                     DeclineConfirmationDialog(
                         invite = confirming.inviteData,
                         blockUser = confirming.blockUser,
+                        warnsOfAssistant = confirming.warnsOfAssistant, // AGENT-PLATFORM
                         onConfirmClick = {
                             state.eventSink(
                                 AcceptDeclineInviteEvent.DeclineInvite(
@@ -98,13 +106,16 @@ fun AcceptDeclineInviteView(
 private fun DeclineConfirmationDialog(
     invite: InviteData,
     blockUser: Boolean,
+    warnsOfAssistant: Boolean, // AGENT-PLATFORM
     onConfirmClick: () -> Unit,
     onDismissClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ConfirmationDialog(
         modifier = modifier,
-        content = stringResource(R.string.screen_invites_decline_chat_message, invite.roomName),
+        content = stringResource(R.string.screen_invites_decline_chat_message, invite.roomName) +
+            // AGENT-PLATFORM: a blank line and what a decline may lose (W5 § 12 rule 6)
+            if (warnsOfAssistant) "\n\n" + stringResource(SpiralStrings.screen_invites_assistant_decline_warning_spiral) else "",
         title = if (blockUser) {
             stringResource(R.string.screen_join_room_decline_and_block_alert_title)
         } else {

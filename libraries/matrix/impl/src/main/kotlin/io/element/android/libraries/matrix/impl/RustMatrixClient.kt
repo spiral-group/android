@@ -54,6 +54,7 @@ import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.api.scanner.ContentScanner
 import io.element.android.libraries.matrix.api.search.SearchBackfillStrategy
 import io.element.android.libraries.matrix.api.spaces.SpaceService
+import io.element.android.libraries.matrix.api.spiral.AccountEnd // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.matrix.api.user.MatrixSearchUserResults
 import io.element.android.libraries.matrix.api.user.MatrixUser
@@ -88,6 +89,9 @@ import io.element.android.libraries.matrix.impl.roomlist.roomOrNull
 import io.element.android.libraries.matrix.impl.search.RustMessageSearchService
 import io.element.android.libraries.matrix.impl.search.RustSearchBackfillService
 import io.element.android.libraries.matrix.impl.spaces.RustSpaceService
+import io.element.android.libraries.matrix.impl.spiral.RustSpiralClient
+import io.element.android.libraries.matrix.impl.spiral.SpiralStringsLanguage
+import io.element.android.libraries.matrix.impl.spiral.platform.RustSpiralPlatform // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.sync.RustSyncService
 import io.element.android.libraries.matrix.impl.user.UserSearchResultMapper
 import io.element.android.libraries.matrix.impl.user.into
@@ -105,6 +109,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable // AGENT-PLATFORM
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -178,6 +183,7 @@ class RustMatrixClient(
     private val analyticsService: AnalyticsService,
     private val workManagerScheduler: WorkManagerScheduler,
     private val searchBackfillServiceFactory: RustSearchBackfillService.Factory,
+    spiralStringsLanguage: SpiralStringsLanguage, // AGENT-PLATFORM: the room list's line of a post's move
 ) : MatrixClient {
     @AssistedFactory
     interface Factory {
@@ -197,6 +203,11 @@ class RustMatrixClient(
     override val homeserverUrl: String = innerClient.homeserver()
     override val sessionCoroutineScope = appCoroutineScope.childScope(dispatchers.main, "Session-$sessionId")
     private val sessionDispatcher = dispatchers.io.limitedParallelism(64)
+
+    override val spiral = RustSpiralClient(innerClient, sessionDispatcher) // AGENT-PLATFORM
+
+    // AGENT-PLATFORM: Spiral's platform sync (R1), here so that every sign-out stops it before its request (see logout).
+    val spiralPlatform = RustSpiralPlatform(innerClient, sessionId.value)
 
     private val innerRoomListService = innerSyncService.roomListService()
 
@@ -244,6 +255,7 @@ class RustMatrixClient(
         roomListFactory = RoomListFactory(
             innerRoomListService = innerRoomListService,
             analyticsService = analyticsService,
+            language = spiralStringsLanguage, // AGENT-PLATFORM
         ),
         roomSyncSubscriber = roomSyncSubscriber,
     )
@@ -488,10 +500,15 @@ class RustMatrixClient(
     }
 
     private suspend fun refreshIgnoredUsers() {
+        readIgnoredUsers() // AGENT-PLATFORM: the same read, which says when it failed
+    }
+
+    // AGENT-PLATFORM: W10 § 7.3, the owner's blocks are sent to the agents only from a list the server gave
+    override suspend fun readIgnoredUsers(): Result<ImmutableList<UserId>> = withContext(sessionDispatcher) {
         runCatchingExceptions {
-            innerClient.ignoredUsers()
+            innerClient.ignoredUsers().map(::UserId).toImmutableList()
         }.onSuccess { ignoredUserIds ->
-            _ignoredUsersFlow.value = ignoredUserIds.map(::UserId).toImmutableList()
+            _ignoredUsersFlow.value = ignoredUserIds
         }.onFailure {
             Timber.w(it, "Failed to fetch the ignored users")
         }
@@ -745,6 +762,7 @@ class RustMatrixClient(
     }
 
     override suspend fun destroy() {
+        spiralPlatform.destroy() // AGENT-PLATFORM: R1, before the client it reads its tokens from
         innerNotificationClient.close()
 
         roomFactory.destroy()
@@ -794,32 +812,99 @@ class RustMatrixClient(
     }
 
     override suspend fun logout(userInitiated: Boolean, ignoreSdkError: Boolean) {
-        _isShuttingDown.set(true)
-        sessionCoroutineScope.cancel()
-        // Remove current delegate so we don't receive an auth error
-        clientDelegateTaskHandle?.cancelAndDestroy()
-        clientDelegateTaskHandle = null
-        withContext(sessionDispatcher) {
-            if (userInitiated) {
-                try {
-                    innerClient.logout()
-                } catch (failure: Throwable) {
-                    if (ignoreSdkError) {
-                        Timber.e(failure, "Fail to call logout on HS. Still delete local files.")
-                    } else {
-                        // If the logout failed we need to restore the delegate
-                        clientDelegateTaskHandle = innerClient.setDelegate(sessionDelegate)
-                        Timber.e(failure, "Fail to call logout on HS.")
-                        throw failure
-                    }
+        // AGENT-PLATFORM: the session is taken apart only once the server has answered, or the person chose to leave without it. Upstream
+        // cancelled the scope and dropped the delegate first, and the SDK takes a delegate only once, so a refused sign-out left a session
+        // that couldn't run anything and threw "Delegate already initialized" instead of the server's error (ANDROID-PLAN A16, sub-box).
+        // While the server is asked, an auth error that its answer causes is held back rather than starting a second teardown.
+        // AGENT-PLATFORM: Spiral's platform sync stops first (R1): the SDK keeps its tokens after a logout, so the sync can't see a local one
+        // and its stream would go on telling the signed-out account's changes. A refused sign-out gives it back.
+        spiralPlatform.pauseForSignOut()
+        if (!userInitiated) {
+            tearDown(removeSession = false)
+            return
+        }
+        if (!sessionDelegate.holdAuthErrors()) {
+            // The server ended the session first and its teardown runs, or failed: never a success that did nothing
+            if (!ignoreSdkError) throw IllegalStateException("The session is already being signed out")
+            Timber.w("The session is already being signed out: leaving it here as well")
+            tearDown(removeSession = true)
+            return
+        }
+        // Once the server is asked, the answer is acted on whatever happens to the caller (a recreated screen, a closed one)
+        withContext(NonCancellable) {
+            val failure = withContext(sessionDispatcher) { runCatchingExceptions { innerClient.logout() }.exceptionOrNull() }
+            if (failure != null) {
+                if (ignoreSdkError) {
+                    Timber.e(failure, "Fail to call logout on HS. Still delete local files.")
+                } else {
+                    sessionDelegate.releaseAuthErrors()
+                    spiralPlatform.resumeAfterFailedSignOut() // AGENT-PLATFORM: R1, as above
+                    Timber.e(failure, "Fail to call logout on HS.")
+                    throw failure
                 }
             }
-            destroy()
+            tearDown(removeSession = true) // AGENT-PLATFORM: as above
+        }
+    }
 
-            deleteSessionDirectory()
-            if (userInitiated) {
-                sessionStore.removeSession(sessionId.value)
+    // AGENT-PLATFORM: Spiral's account deletion (A16-5). The account's token dies on the server while the request is away, so a sync in
+    // flight would otherwise end the session as the server's sign-out and keep its entry: a dead session behind a "signed out" page.
+    override suspend fun logoutAfter(
+        endAccount: suspend () -> Unit,
+        checkCredentials: suspend () -> Unit,
+        wasSent: (Exception) -> Boolean,
+    ): AccountEnd {
+        if (!sessionDelegate.holdAuthErrors()) throw IllegalStateException("The session is already being signed out")
+        // R1: the platform sync stops before the request, as for a sign-out; an account still there gives it back.
+        spiralPlatform.pauseForSignOut()
+        return withContext(NonCancellable) {
+            val failure = try {
+                endAccount()
+                null
+            } catch (failure: Exception) {
+                failure
             }
+            if (failure == null) {
+                tearDown(removeSession = true)
+                return@withContext AccountEnd.Confirmed
+            }
+            // No confirmation: the request may still have ended the account before it failed (a 500 after MAS, a lost answer)
+            // Only the SDK knows a dead refresh token: an auth error that came while the request was away, or that the check's own
+            // token refresh brought. A refused or failed check alone may be an expired token whose refresh couldn't run.
+            val isGone = if (wasSent(failure)) {
+                runCatchingExceptions { checkCredentials() }
+                // The SDK reports from its own task, after the refused request returned: give it a moment
+                sessionDelegate.awaitHeldAuthError(AUTH_ERROR_SETTLE_TIME)
+            } else {
+                // Nothing left the phone: the failure shows at once
+                sessionDelegate.hasHeldAuthError()
+            }
+            sessionDelegate.releaseAuthErrors(endSession = isGone)
+            if (!isGone) {
+                spiralPlatform.resumeAfterFailedSignOut()
+                throw failure
+            }
+            AccountEnd.CredentialsGone
+        }
+    }
+
+    // AGENT-PLATFORM: once, whoever gets there first; the person's sign-out also removes the stored session
+    private val isTornDown = AtomicBoolean(false)
+
+    private suspend fun tearDown(removeSession: Boolean) {
+        if (!isTornDown.getAndSet(true)) {
+            _isShuttingDown.set(true)
+            sessionCoroutineScope.cancel()
+            // Remove current delegate so we don't receive an auth error
+            clientDelegateTaskHandle?.cancelAndDestroy()
+            clientDelegateTaskHandle = null
+            withContext(sessionDispatcher) {
+                destroy()
+                deleteSessionDirectory()
+            }
+        }
+        if (removeSession) { // AGENT-PLATFORM: the person's sign-out, whoever took the session apart
+            withContext(sessionDispatcher) { sessionStore.removeSession(sessionId.value) }
         }
     }
 
@@ -838,6 +923,7 @@ class RustMatrixClient(
         // Remove current delegate so we don't receive an auth error
         clientDelegateTaskHandle?.cancelAndDestroy()
         clientDelegateTaskHandle = null
+        spiralPlatform.pauseForSignOut() // AGENT-PLATFORM: R1, as for a sign-out (see logout)
         runCatchingExceptions {
             innerClient.deactivateAccount(
                 password = password,
@@ -847,6 +933,7 @@ class RustMatrixClient(
             deleteSessionDirectory()
             sessionStore.removeSession(sessionId.value)
         }.onFailure {
+            spiralPlatform.resumeAfterFailedSignOut() // AGENT-PLATFORM: R1, as above
             Timber.e(it, "Failed to deactivate account")
         }
     }
@@ -1080,3 +1167,6 @@ private fun defaultRoomCreationPowerLevels(isPublic: Boolean, isSpace: Boolean) 
         mapOf()
     }
 )
+
+/** AGENT-PLATFORM: how long a failed account end waits for the SDK's word on its credentials (A16-5). */
+internal val AUTH_ERROR_SETTLE_TIME: Duration = 3.seconds

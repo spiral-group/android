@@ -12,4 +12,7 @@ sealed interface PreferencesRootEvent {
     data object OnVersionInfoClick : PreferencesRootEvent
     data object ToggleOtherAccountsExpanded : PreferencesRootEvent
     data class SetTheme(val theme: ThemeOption) : PreferencesRootEvent
+
+    // AGENT-PLATFORM: the Settings tab is shown again; a user status check that failed is asked again
+    data object Visit : PreferencesRootEvent
 }

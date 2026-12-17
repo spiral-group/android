@@ -11,7 +11,9 @@ package io.element.android.libraries.mediaviewer.impl.viewer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf // AGENT-PLATFORM
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue // AGENT-PLATFORM
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.bumble.appyx.core.modality.BuildContext
@@ -41,6 +43,8 @@ import io.element.android.libraries.mediaviewer.api.local.LocalMediaFactory
 import io.element.android.libraries.mediaviewer.impl.datasource.FocusedTimelineMediaGalleryDataSourceFactory
 import io.element.android.libraries.mediaviewer.impl.datasource.TimelineMediaGalleryDataSource
 import io.element.android.libraries.mediaviewer.impl.model.hasEvent
+import io.element.android.libraries.mediaviewer.impl.viewer.spiral.SpiralMediaViewerPresenter // AGENT-PLATFORM
+import io.element.android.libraries.mediaviewer.impl.viewer.spiral.SpiralMediaViewerView // AGENT-PLATFORM
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 
 @ContributesNode(RoomScope::class)
@@ -62,6 +66,7 @@ class MediaViewerNode(
     private val enterpriseService: EnterpriseService,
     private val contentScannerService: ContentScannerService,
     private val contentValidationCache: EventContentValidationCache,
+    spiralPresenterFactory: SpiralMediaViewerPresenter.Factory, // AGENT-PLATFORM: Spiral's viewer (W10 § 6.1, A16 plan § 3.1)
 ) : Node(buildContext, plugins = plugins),
     MediaViewerNavigator {
     private val callback: MediaViewerEntryPoint.Callback = callback()
@@ -75,8 +80,11 @@ class MediaViewerNode(
         callback.forwardEvent(eventId)
     }
 
+    // AGENT-PLATFORM: the viewer closes through its one close path, as for ✕, a drag and Back (W10 § 6.1)
+    private var itemDeleted by mutableStateOf(false)
+
     override fun onItemDeleted() {
-        callback.onDone()
+        itemDeleted = true // AGENT-PLATFORM
     }
 
     private val mediaGallerySource = when (inputs) {
@@ -153,6 +161,14 @@ class MediaViewerNode(
         )
     )
 
+    // AGENT-PLATFORM: Spiral's presenter wraps upstream's
+    private val spiralPresenter = spiralPresenterFactory.create(
+        viewerPresenter = presenter,
+        isAvatar = inputs is MediaViewerEntryPoint.Params.Avatar,
+        callback = callback,
+        openedMediaSource = (inputs as? MediaViewerEntryPoint.Params.RoomMedia)?.mediaSource,
+    )
+
     @Composable
     override fun View(modifier: Modifier) {
         val colors by remember {
@@ -161,13 +177,15 @@ class MediaViewerNode(
         ForcedDarkElementTheme(
             colors = colors,
         ) {
-            val state = presenter.present()
-            MediaViewerView(
+            // AGENT-PLATFORM: Spiral's view and presenter in upstream's place (A16 plan § 3.1)
+            val state = spiralPresenter.present()
+            SpiralMediaViewerView(
                 state = state,
                 textFileViewer = textFileViewer,
                 modifier = modifier,
                 audioFocus = audioFocus,
                 onBackClick = callback::onDone,
+                closeRequested = itemDeleted,
             )
         }
     }

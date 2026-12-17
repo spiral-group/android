@@ -26,6 +26,7 @@ import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import java.util.Locale // AGENT-PLATFORM
 
 class DefaultPusherSubscriberTest {
     @Test
@@ -98,9 +99,9 @@ class DefaultPusherSubscriberTest {
                         appId = BuildConfig.PUSHER_APP_ID,
                         url = "aGateway",
                         appDisplayName = "MyApp",
-                        deviceDisplayName = "MyDevice",
+                        deviceDisplayName = "Android", // AGENT-PLATFORM: Build.MODEL, none on the JVM
                         profileTag = null,
-                        lang = "en",
+                        lang = Locale.getDefault().toLanguageTag(), // AGENT-PLATFORM
                         defaultPayload = """{"cs":"$A_SECRET"}""",
                         append = false,
                     ),

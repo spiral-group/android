@@ -71,9 +71,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.onInverseFill
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.model.RoomListRoomSummary
+import io.element.android.features.home.impl.spiral.chats.ChatAvatar // AGENT-PLATFORM
 import io.element.android.libraries.designsystem.atomic.molecules.IconTitleSubtitleMolecule
 import io.element.android.libraries.designsystem.components.BigIcon
 import io.element.android.libraries.designsystem.components.avatar.Avatar
@@ -84,6 +86,7 @@ import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.modifiers.niceClickable
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.text.roundToPx
 import io.element.android.libraries.designsystem.text.toDp
 import io.element.android.libraries.designsystem.theme.components.Button
@@ -107,6 +110,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnail
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnailInfo
+import io.element.android.libraries.matrix.ui.components.forMatrixIdIfOne
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
@@ -335,7 +339,8 @@ private fun SearchTopAppBarContent(state: GlobalSearchState) {
                     onClick = { state.eventSink(GlobalSearchEvent.ClearQuery) },
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = ElementTheme.colors.iconSecondary,
-                        contentColor = ElementTheme.colors.iconOnSolidPrimary
+                        // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt)
+                        contentColor = ElementTheme.colors.onInverseFill,
                     )
                 ) {
                     Icon(
@@ -476,9 +481,11 @@ private fun LazyListScope.searchHistory(
                     Avatar(
                         avatarData = result.roomInfo.getAvatarData(AvatarSize.SearchRoomListItem),
                         avatarType = AvatarType.Room(
+                            isDm = result.roomInfo.isDm, // AGENT-PLATFORM
                             heroes = heroAvatars,
                             isTombstoned = result.roomInfo.successorRoom != null,
                         ),
+                        showsAgentBadge = false, // AGENT-PLATFORM: as the rows of Chats
                     )
 
                     Column(modifier = Modifier.weight(1f, fill = true)) {
@@ -486,7 +493,8 @@ private fun LazyListScope.searchHistory(
                             text = result.roomInfo.name.orEmpty(),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = ElementTheme.typography.fontBodyLgRegular,
+                            // AGENT-PLATFORM: a room name that falls back to an ID or alias, left to right in RTL
+                            style = ElementTheme.typography.fontBodyLgRegular.forMatrixIdIfOne(result.roomInfo.name),
                             color = ElementTheme.colors.textPrimary,
                         )
 
@@ -497,7 +505,7 @@ private fun LazyListScope.searchHistory(
                                     text = userId.value,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = ElementTheme.typography.fontBodyMdRegular,
+                                    style = ElementTheme.typography.fontBodyMdRegular.forMatrixId(), // AGENT-PLATFORM: an ID, left to right in RTL
                                     color = ElementTheme.colors.textSecondary,
                                 )
                             }
@@ -506,7 +514,7 @@ private fun LazyListScope.searchHistory(
                                 text = result.roomInfo.canonicalAlias?.value!!,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = ElementTheme.typography.fontBodyMdRegular,
+                                style = ElementTheme.typography.fontBodyMdRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen
                                 color = ElementTheme.colors.textSecondary,
                             )
                         }
@@ -600,13 +608,8 @@ private fun LazyListScope.roomListResults(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(
-                avatarData = result.avatarData.copy(size = AvatarSize.SearchRoomListItem),
-                avatarType = AvatarType.Room(
-                    heroes = result.heroes.map { it.copy(size = AvatarSize.SearchRoomListItem) }.toImmutableList(),
-                    isTombstoned = result.isTombstoned,
-                ),
-            )
+            // AGENT-PLATFORM: as the row of Chats
+            ChatAvatar(summary = result, size = AvatarSize.SearchRoomListItem)
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -674,6 +677,7 @@ private fun LazyListScope.messageSearchResults(
                 modifier = clickableModifier.addSeparatorLine(color = ElementTheme.colors.separatorSecondary, isLastItem = index == results.lastIndex),
                 avatarData = result.roomInfo.getAvatarData(AvatarSize.RoomListItem),
                 avatarType = AvatarType.Room(
+                    isDm = result.roomInfo.isDm, // AGENT-PLATFORM
                     heroes = result.roomInfo.heroes.map { it.getAvatarData(AvatarSize.RoomListItem) }.toImmutableList(),
                     isTombstoned = result.roomInfo.successorRoom != null
                 ),
@@ -686,6 +690,7 @@ private fun LazyListScope.messageSearchResults(
                     modifier = clickableModifier.addSeparatorLine(color = ElementTheme.colors.separatorSecondary, isLastItem = index == results.lastIndex),
                     avatarData = result.roomInfo.getAvatarData(AvatarSize.RoomListItem),
                     avatarType = AvatarType.Room(
+                        isDm = result.roomInfo.isDm, // AGENT-PLATFORM
                         heroes = result.roomInfo.heroes.map { it.getAvatarData(AvatarSize.RoomListItem) }.toImmutableList(),
                         isTombstoned = result.roomInfo.successorRoom != null
                     ),
@@ -716,6 +721,7 @@ private fun TextMessageSearchResultItemView(
         Avatar(
             avatarData = avatarData,
             avatarType = avatarType,
+            showsAgentBadge = false, // AGENT-PLATFORM: as the rows of Chats
         )
 
         Spacer(modifier = Modifier.width(16.dp))
@@ -769,6 +775,7 @@ private fun MediaMessageSearchResultItemView(
         Avatar(
             avatarData = avatarData,
             avatarType = avatarType,
+            showsAgentBadge = false, // AGENT-PLATFORM: as the rows of Chats
         )
 
         Spacer(modifier = Modifier.width(16.dp))

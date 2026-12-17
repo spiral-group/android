@@ -233,6 +233,21 @@ Compose:
       - LocalMapTilerConfig
       - LocalMediaItemPresenterFactories
       - LocalTimelineItemPresenterFactories
+      # AGENT-PLATFORM: the read progress reaches the rows without being in them (A15 § 8.4)
+      - LocalSpiralReadProgress
+      # AGENT-PLATFORM: the timeline's inks, made once, and whether its background picture is drawn (A15 § 7.2, W3 § 6.1)
+      - LocalBubbleInkColors
+      - LocalBubbleInk
+      # AGENT-PLATFORM: a timeline's live posts reach its rows without being in them (W9 § 4.1, § 8.9)
+      - LocalSpiralPostTimeline
+      # AGENT-PLATFORM: whether the timeline selects messages, so a post forwards no screen reader's finger then (TalkBack inside a live post)
+      - LocalSpiralPostSelecting
+      # AGENT-PLATFORM: the media viewer's double tap, without changing LocalMediaView's signature (A16 plan § 3.4)
+      - LocalDoubleClickToZoom
+      - LocalChatBackgroundDrawn
+      - LocalChatShadows
+      # AGENT-PLATFORM: counts a row's compositions, provided only by RowStabilityTest (A15 § 10.2)
+      - LocalSpiralCompositionProbe
       - LocalRoomMemberProfilesCache
       - LocalMentionSpanUpdater
       - LocalAnalyticsService

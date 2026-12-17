@@ -9,6 +9,7 @@
 package io.element.android.features.roomdetails.impl
 
 import androidx.lifecycle.Lifecycle
+import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
 import im.vector.app.features.analytics.plan.Interaction
 import io.element.android.features.leaveroom.api.LeaveRoomEvent
@@ -17,6 +18,11 @@ import io.element.android.features.roomcall.api.aStandByCallState
 import io.element.android.features.roomdetails.impl.members.aRoomMember
 import io.element.android.features.roomdetails.impl.members.details.RoomMemberDetailsPresenter
 import io.element.android.features.userprofile.shared.aUserProfileState
+import io.element.android.libraries.agents.api.AgentsResource
+import io.element.android.libraries.agents.api.AgentsStore
+import io.element.android.libraries.agents.api.model.AgentOwnership
+import io.element.android.libraries.agents.test.FakeAgentsStore
+import io.element.android.libraries.agents.test.anAgentCard
 import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
 import io.element.android.libraries.androidutils.clipboard.FakeClipboardHelper
 import io.element.android.libraries.androidutils.toast.FakeToastHelper
@@ -66,6 +72,7 @@ import io.element.android.tests.testutils.testWithLifecycleOwner
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -93,6 +100,7 @@ class RoomDetailsPresenterTest {
         navigator: RoomDetailsNavigator = FakeRoomDetailsNavigator(),
         notificationCleaner: NotificationCleaner = FakeNotificationCleaner(),
         sessionPreferencesStore: SessionPreferencesStore = InMemorySessionPreferencesStore(),
+        agentsStore: AgentsStore = FakeAgentsStore(), // AGENT-PLATFORM
     ): RoomDetailsPresenter {
         val matrixClient = FakeMatrixClient(notificationSettingsService = notificationSettingsService)
         val roomMemberDetailsPresenterFactory = object : RoomMemberDetailsPresenter.Factory {
@@ -123,6 +131,7 @@ class RoomDetailsPresenterTest {
             appPreferencesStore = appPreferencesStore,
             notificationCleaner = notificationCleaner,
             sessionPreferencesStore = sessionPreferencesStore,
+            agentsStore = agentsStore, // AGENT-PLATFORM
         )
     }
 
@@ -142,6 +151,20 @@ class RoomDetailsPresenterTest {
             awaitItem().eventSink(RoomDetailsEvent.CopyRoomId)
             assertThat(clipboardHelper.clipboardContents).isEqualTo(room.roomId.value)
             assertThat(toastHelper.shownToasts).containsExactly(CommonStrings.common_copied_to_clipboard)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `present - a chat with one is known before its other member`() = runTest {
+        val room = aJoinedRoom(roomPermissions = roomPermissions()).apply {
+            givenRoomInfo(aRoomInfo(isDm = true))
+        }
+        createRoomDetailsPresenter(room).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val state = awaitItem()
+            assertThat(state.roomType).isEqualTo(RoomDetailsType.Room)
+            assertThat(state.isDm).isTrue()
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -227,6 +250,97 @@ class RoomDetailsPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: A17-3, the one-to-one chat's Share
+    @Test
+    fun `present - a chat with one takes its other member once the members are read, after the screen opened`() = runTest {
+        val myRoomMember = aRoomMember(A_SESSION_ID)
+        val otherRoomMember = aRoomMember(A_USER_ID_2)
+        val room = aJoinedRoom(
+            roomPermissions = roomPermissions(),
+            getUpdatedMemberResult = { Result.success(otherRoomMember) },
+        ).apply {
+            givenRoomInfo(aRoomInfo(isDm = true))
+        }
+        createRoomDetailsPresenter(room).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val loading = awaitItem()
+            assertThat(loading.roomType).isEqualTo(RoomDetailsType.Room)
+            assertThat(loading.isDmMemberLoading).isTrue()
+            room.givenRoomMembersState(RoomMembersState.Ready(persistentListOf(myRoomMember, otherRoomMember)))
+            val read = awaitItemWhere { it.roomType is RoomDetailsType.Dm }
+            assertThat(read.roomType).isEqualTo(RoomDetailsType.Dm(otherMember = otherRoomMember))
+            assertThat(read.isDmMemberLoading).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a chat with one whose partner left is known to have nobody to share`() = runTest {
+        val room = aJoinedRoom(roomPermissions = roomPermissions()).apply {
+            givenRoomInfo(aRoomInfo(isDm = true))
+            givenRoomMembersState(RoomMembersState.Ready(persistentListOf(aRoomMember(A_SESSION_ID))))
+        }
+        createRoomDetailsPresenter(room).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val state = awaitItemWhere { !it.isDmMemberLoading }
+            assertThat(state.roomType).isEqualTo(RoomDetailsType.Room)
+            assertThat(state.isDm).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a members read that failed ends the wait, with the previous members or without`() = runTest {
+        val myRoomMember = aRoomMember(A_SESSION_ID)
+        val otherRoomMember = aRoomMember(A_USER_ID_2)
+        for ((previous, expectedType) in listOf(
+            null to RoomDetailsType.Room,
+            persistentListOf(myRoomMember, otherRoomMember) to RoomDetailsType.Dm(otherMember = otherRoomMember),
+        )) {
+            val room = aJoinedRoom(roomPermissions = roomPermissions(), getUpdatedMemberResult = { Result.success(otherRoomMember) }).apply {
+                givenRoomInfo(aRoomInfo(isDm = true))
+                givenRoomMembersState(RoomMembersState.Error(IllegalStateException("network"), previous))
+            }
+            createRoomDetailsPresenter(room).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+                val state = awaitItemWhere { !it.isDmMemberLoading }
+                assertThat(state.roomType).isEqualTo(expectedType)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
+    @Test
+    fun `present - a refresh of the members keeps the other member, so Share stays`() = runTest {
+        val myRoomMember = aRoomMember(A_SESSION_ID)
+        val otherRoomMember = aRoomMember(A_USER_ID_2)
+        val members = persistentListOf(myRoomMember, otherRoomMember)
+        val room = aJoinedRoom(roomPermissions = roomPermissions(), getUpdatedMemberResult = { Result.success(otherRoomMember) }).apply {
+            givenRoomInfo(aRoomInfo(isDm = true))
+            givenRoomMembersState(RoomMembersState.Ready(members))
+        }
+        createRoomDetailsPresenter(room).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            awaitItemWhere { it.roomType is RoomDetailsType.Dm }
+            room.givenRoomMembersState(RoomMembersState.Pending(prevRoomMembers = members))
+            val refreshing = expectMostRecentItem()
+            assertThat(refreshing.roomType).isEqualTo(RoomDetailsType.Dm(otherMember = otherRoomMember))
+            assertThat(refreshing.isDmMemberLoading).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - members being read with none yet is the wait, and offers no edit nor topic`() = runTest {
+        val room = aJoinedRoom(roomPermissions = roomPermissions(canChangeName = true, canChangeTopic = true, canChangeAvatar = true)).apply {
+            givenRoomInfo(aRoomInfo(isDm = true, topic = null))
+            givenRoomMembersState(RoomMembersState.Pending(prevRoomMembers = null))
+        }
+        createRoomDetailsPresenter(room).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val state = expectMostRecentItem()
+            assertThat(state.isDmMemberLoading).isTrue()
+            assertThat(state.canEdit).isFalse()
+            assertThat(state.roomTopic).isEqualTo(RoomTopicState.Hidden)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `present - initial state with DM member sets custom DM roomType`() = runTest {
         val myRoomMember = aRoomMember(A_SESSION_ID)
@@ -257,6 +371,83 @@ class RoomDetailsPresenterTest {
             assertThat(initialState.roomType).isEqualTo(RoomDetailsType.Dm(otherMember = otherRoomMember))
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test // AGENT-PLATFORM
+    fun `present - an assistant's chat offers Leave only once its owner is read to be someone else`() = runTest {
+        val assistant = UserId("@assistant-x:server")
+        val myRoomMember = aRoomMember(A_SESSION_ID)
+        val otherRoomMember = aRoomMember(assistant)
+        val room = aJoinedRoom(
+            roomPermissions = roomPermissions(),
+            getUpdatedMemberResult = { userId ->
+                when (userId) {
+                    A_SESSION_ID -> Result.success(myRoomMember)
+                    assistant -> Result.success(otherRoomMember)
+                    else -> lambdaError()
+                }
+            },
+        ).apply {
+            givenRoomMembersState(RoomMembersState.Ready(persistentListOf(myRoomMember, otherRoomMember)))
+            givenRoomInfo(aRoomInfo(isEncrypted = true, isDm = true))
+        }
+        val store = FakeAgentsStore()
+        val presenter = createRoomDetailsPresenter(room, agentsStore = store)
+        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            assertThat(awaitItem().offersLeave).isFalse()
+            assertThat(store.shown).containsExactly(AgentsResource.Spaces)
+            store.givenOwnership(assistant, AgentOwnership.Unknown(isReading = false))
+            assertThat(expectMostRecentItemOf(this).offersLeave).isFalse()
+            store.givenOwnership(assistant, AgentOwnership.Own(anAgentCard(userId = assistant)))
+            assertThat(expectMostRecentItemOf(this).offersLeave).isFalse()
+            store.givenOwnership(assistant, AgentOwnership.SomeoneElses)
+            assertThat(expectMostRecentItemOf(this).offersLeave).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test // AGENT-PLATFORM
+    fun `present - a direct chat offers no Invite, as on iOS, with an agent or a person`() = runTest {
+        // Inviting from a direct chat makes a new room with its members, where an agent would come in without its grant (AD64)
+        for ((other, invites) in listOf(UserId("@agent-acme-1:server.org") to false, A_USER_ID_2 to false)) {
+            val myRoomMember = aRoomMember(A_SESSION_ID)
+            val otherRoomMember = aRoomMember(other)
+            val room = aJoinedRoom(
+                roomPermissions = roomPermissions(canInvite = true),
+                getUpdatedMemberResult = { userId -> Result.success(if (userId == A_SESSION_ID) myRoomMember else otherRoomMember) },
+            ).apply {
+                givenRoomMembersState(RoomMembersState.Ready(persistentListOf(myRoomMember, otherRoomMember)))
+                givenRoomInfo(aRoomInfo(isDm = true))
+            }
+            createRoomDetailsPresenter(room, agentsStore = FakeAgentsStore()).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+                assertThat(expectMostRecentItemOf(this).canInvite).isEqualTo(invites)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
+    @Test
+    fun `present - a person's chat offers Leave`() = runTest {
+        val myRoomMember = aRoomMember(A_SESSION_ID)
+        val otherRoomMember = aRoomMember(A_USER_ID_2)
+        val room = aJoinedRoom(
+            roomPermissions = roomPermissions(),
+            getUpdatedMemberResult = { userId -> Result.success(if (userId == A_SESSION_ID) myRoomMember else otherRoomMember) },
+        ).apply {
+            givenRoomMembersState(RoomMembersState.Ready(persistentListOf(myRoomMember, otherRoomMember)))
+            givenRoomInfo(aRoomInfo(isDm = true))
+        }
+        val store = FakeAgentsStore()
+        createRoomDetailsPresenter(room, agentsStore = store).testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            assertThat(expectMostRecentItemOf(this).offersLeave).isTrue()
+            assertThat(store.shown).isEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    private fun TestScope.expectMostRecentItemOf(turbine: ReceiveTurbine<RoomDetailsState>): RoomDetailsState {
+        runCurrent()
+        return turbine.expectMostRecentItem()
     }
 
     @Test
@@ -771,5 +962,13 @@ class RoomDetailsPresenterTest {
                 }
             }
         )
+    }
+}
+
+/** AGENT-PLATFORM: A17-3. Waits for the first item [predicate] accepts, skipping the ones before it. */
+private suspend fun ReceiveTurbine<RoomDetailsState>.awaitItemWhere(predicate: (RoomDetailsState) -> Boolean): RoomDetailsState {
+    while (true) {
+        val item = awaitItem()
+        if (predicate(item)) return item
     }
 }

@@ -61,6 +61,7 @@ import io.element.android.libraries.designsystem.theme.components.Surface
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.utils.OnLifecycleEvent
+import io.element.android.libraries.designsystem.utils.SecureScreen
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -70,6 +71,7 @@ fun PinUnlockView(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    SecureScreen() // AGENT-PLATFORM: the PIN is kept out of screenshots, recordings and recents (security baseline F8)
     OnLifecycleEvent { _, event ->
         when (event) {
             Lifecycle.Event.ON_RESUME -> state.eventSink.invoke(PinUnlockEvent.OnUseBiometric)

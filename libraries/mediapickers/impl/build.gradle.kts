@@ -1,4 +1,5 @@
 import extension.setupDependencyInjection
+import extension.testCommonDependencies // AGENT-PLATFORM: tests of SpiralPickerTripLauncher (N9)
 
 /*
  * Copyright (c) 2025 Element Creations Ltd.
@@ -20,5 +21,10 @@ android {
 
 dependencies {
     implementation(projects.libraries.di)
+    // AGENT-PLATFORM: SpiralPickerTrip, the lock screen's picker exemption (N9)
+    implementation(projects.libraries.core)
     api(projects.libraries.mediapickers.api)
+
+    // AGENT-PLATFORM: tests of SpiralPickerTripLauncher (N9)
+    testCommonDependencies(libs)
 }

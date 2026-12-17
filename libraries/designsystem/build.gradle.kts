@@ -39,6 +39,8 @@ dependencies {
     implementation(projects.libraries.core)
     implementation(projects.libraries.featureflag.api)
     implementation(projects.libraries.preferences.api)
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM: the line a dropped obscured touch shows (baseline F13)
     implementation(projects.libraries.testtags)
     implementation(projects.libraries.uiStrings)
 

@@ -11,6 +11,7 @@ package io.element.android.features.messages.impl.actionlist.model
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import io.element.android.libraries.designsystem.icons.CompoundDrawables
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 enum class TimelineItemAction(
@@ -36,6 +37,9 @@ enum class TimelineItemAction(
     EndPoll(CommonStrings.action_end_poll, CompoundDrawables.ic_compound_polls_end),
     Pin(CommonStrings.action_pin, CompoundDrawables.ic_compound_pin),
     Unpin(CommonStrings.action_unpin, CompoundDrawables.ic_compound_unpin),
+    SeenBy(CommonStrings.common_seen_by, CompoundDrawables.ic_compound_marker_read_receipts), // AGENT-PLATFORM: who read a message (W3 § 4)
+    SpiralCode(SpiralStrings.screen_room_interactive_draft_code, CompoundDrawables.ic_compound_code), // AGENT-PLATFORM: a draft's code (I6)
+    SpiralChangePost(SpiralStrings.screen_room_interactive_post_edit, CompoundDrawables.ic_compound_edit), // AGENT-PLATFORM: I6 § 2.8
 
     // Note: these actions are not used in UI for now
     RetrySending(CommonStrings.action_retry, CompoundDrawables.ic_compound_send_solid),

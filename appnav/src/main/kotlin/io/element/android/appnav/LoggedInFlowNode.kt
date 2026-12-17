@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.bumble.appyx.core.children.nodeOrNull // AGENT-PLATFORM
 import com.bumble.appyx.core.composable.PermanentChild
 import com.bumble.appyx.core.lifecycle.subscribe
 import com.bumble.appyx.core.modality.BuildContext
@@ -33,6 +34,7 @@ import com.bumble.appyx.navmodel.backstack.BackStackElement
 import com.bumble.appyx.navmodel.backstack.BackStackElements
 import com.bumble.appyx.navmodel.backstack.operation.BackStackOperation
 import com.bumble.appyx.navmodel.backstack.operation.Push
+import com.bumble.appyx.navmodel.backstack.operation.Remove // AGENT-PLATFORM
 import com.bumble.appyx.navmodel.backstack.operation.pop
 import com.bumble.appyx.navmodel.backstack.operation.push
 import com.bumble.appyx.navmodel.backstack.operation.replace
@@ -46,30 +48,49 @@ import io.element.android.appnav.loggedin.SendQueues
 import io.element.android.appnav.room.RoomFlowNode
 import io.element.android.appnav.room.RoomNavigationTarget
 import io.element.android.appnav.room.joined.JoinedRoomLoadedFlowNode
+import io.element.android.appnav.spiral.landOnPublishedPost // AGENT-PLATFORM
+import io.element.android.appnav.spiral.openAgentInvite // AGENT-PLATFORM
+import io.element.android.appnav.spiral.openGenerationThread // AGENT-PLATFORM
 import io.element.android.compound.colors.SemanticColorsLightDark
-import io.element.android.features.callnative.api.NativeCallHost
+import io.element.android.features.agents.api.AgentsEntryPoint // AGENT-PLATFORM
+import io.element.android.features.agents.api.AgentsInitialTarget // AGENT-PLATFORM
+import io.element.android.features.aiconsent.api.AiConsentEntryPoint // AGENT-PLATFORM
 import io.element.android.features.createroom.api.CreateRoomEntryPoint
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.enterprise.api.SessionEnterpriseService
+import io.element.android.features.feed.api.FeedEntryPoint // AGENT-PLATFORM
+import io.element.android.features.feed.api.FeedTarget // AGENT-PLATFORM
 import io.element.android.features.ftue.api.FtueEntryPoint
+import io.element.android.features.ftue.api.invitewelcome.InviteWelcomeEntryPoint // AGENT-PLATFORM
+import io.element.android.features.ftue.api.invitewelcome.InviteWelcomeOffers // AGENT-PLATFORM
+import io.element.android.features.ftue.api.invitewelcome.Inviter // AGENT-PLATFORM
 import io.element.android.features.ftue.api.state.FtueService
 import io.element.android.features.ftue.api.state.FtueState
+import io.element.android.features.ftue.api.state.SpiralFirstRun // AGENT-PLATFORM
 import io.element.android.features.home.api.HomeEntryPoint
+import io.element.android.features.hometabs.api.HomeRoute // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.HomeRoutes // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.HomeTab // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.HomeTabSelector // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.SettingsTarget // AGENT-PLATFORM
 import io.element.android.features.linknewdevice.api.LinkNewDeviceEntryPoint
 import io.element.android.features.location.api.LocalMapTilerConfig
 import io.element.android.features.location.api.LocationService
 import io.element.android.features.location.api.live.ActiveLiveLocationShareManager
 import io.element.android.features.networkmonitor.api.NetworkMonitor
 import io.element.android.features.networkmonitor.api.NetworkStatus
-import io.element.android.features.networkmonitor.api.ui.ConnectivityIndicatorContainer
 import io.element.android.features.preferences.api.PreferencesEntryPoint
 import io.element.android.features.roomdirectory.api.RoomDescription
 import io.element.android.features.roomdirectory.api.RoomDirectoryEntryPoint
 import io.element.android.features.securebackup.api.SecureBackupEntryPoint
 import io.element.android.features.securebackup.api.SecureBackupRecoveryKeyEntryPoint
+import io.element.android.features.spiralcall.api.CallBarHost // AGENT-PLATFORM
+import io.element.android.features.spiralinvite.api.SpiralInviteEntryPoint // AGENT-PLATFORM
 import io.element.android.features.startchat.api.StartChatEntryPoint
 import io.element.android.features.userprofile.api.UserProfileEntryPoint
 import io.element.android.features.verifysession.api.IncomingVerificationEntryPoint
+import io.element.android.libraries.agents.api.model.ApprovalId // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.model.VerificationId // AGENT-PLATFORM
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.callback
@@ -88,21 +109,22 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.core.asEventId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.room.JoinedRoom
-import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.push.api.notifications.conversations.NotificationConversationService
-import io.element.android.libraries.ui.common.nodes.EmptyState
-import io.element.android.libraries.ui.common.nodes.emptyNode
+import io.element.android.libraries.spiralpush.api.SpiralTarget // AGENT-PLATFORM
+import io.element.android.libraries.ui.common.nodes.spiralLogoNode // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.api.watchers.AnalyticsRoomListStateWatcher
 import io.element.android.services.appnavstate.api.AppNavigationStateService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine // AGENT-PLATFORM
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -112,7 +134,6 @@ import kotlinx.parcelize.Parcelize
 import timber.log.Timber
 import java.util.Optional
 import java.util.UUID
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import im.vector.app.features.analytics.plan.JoinedRoom as JoinedRoomAnalyticsEvent
 
@@ -140,13 +161,12 @@ class LoggedInFlowNode(
     private val roomDirectoryEntryPoint: RoomDirectoryEntryPoint,
     private val matrixClient: MatrixClient,
     private val sendingQueue: SendQueues,
-    private val nativeCallHost: NativeCallHost,
     private val incomingVerificationEntryPoint: IncomingVerificationEntryPoint,
     private val mediaPreviewConfigMigration: MediaPreviewConfigMigration,
     private val sessionEnterpriseService: SessionEnterpriseService,
     private val networkMonitor: NetworkMonitor,
     private val notificationConversationService: NotificationConversationService,
-    private val syncService: SyncService,
+    // AGENT-PLATFORM: no sync service here, as no offline banner (operator, 2026-12-12)
     private val enterpriseService: EnterpriseService,
     private val appPreferencesStore: AppPreferencesStore,
     private val featureFlagService: FeatureFlagService,
@@ -158,6 +178,16 @@ class LoggedInFlowNode(
     private val activeLiveLocationShareManager: ActiveLiveLocationShareManager,
     private val locationService: LocationService,
     private val loggedInEventProcessorFactory: LoggedInEventProcessor.Factory,
+    private val homeTabSelector: HomeTabSelector, // AGENT-PLATFORM
+    private val spiralFirstRun: SpiralFirstRun, // AGENT-PLATFORM
+    private val aiConsentEntryPoint: AiConsentEntryPoint, // AGENT-PLATFORM
+    private val agentsEntryPoint: AgentsEntryPoint, // AGENT-PLATFORM
+    private val homeRoutes: HomeRoutes, // AGENT-PLATFORM
+    private val inviteWelcomeOffers: InviteWelcomeOffers, // AGENT-PLATFORM
+    private val inviteWelcomeEntryPoint: InviteWelcomeEntryPoint, // AGENT-PLATFORM
+    private val spiralInviteEntryPoint: SpiralInviteEntryPoint, // AGENT-PLATFORM
+    private val feedEntryPoint: FeedEntryPoint, // AGENT-PLATFORM
+    private val callBarHost: CallBarHost, // AGENT-PLATFORM: the call bar (K1-K3 § 6.7)
 ) : BaseFlowNode<LoggedInFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Placeholder,
@@ -224,6 +254,25 @@ class LoggedInFlowNode(
                             is FtueState.Complete -> backstack.safeRoot(NavTarget.Home)
                         }
                     }
+                    .launchIn(lifecycleScope)
+                // AGENT-PLATFORM: the AI consent asked after the first run covers what is on screen, which stays under it, and stays on top
+                // of whatever a link or a notification opens meanwhile (A12-A14 § 6.2)
+                combine(spiralFirstRun.lateConsent, backstack.elements) { isAsked, _ -> isAsked }
+                    .onEach { isAsked -> backstack.keepCoverOnTop(NavTarget.AiConsent, isAsked) }
+                    .launchIn(lifecycleScope)
+                // AGENT-PLATFORM: Home's routes asked for by screens outside Home, as a chat's details (A16-2)
+                homeRoutes.requests.onEach(::openRoute).launchIn(lifecycleScope)
+                // AGENT-PLATFORM: an owed invite welcome covers what is on screen once the first run has settled, Home is there and no
+                // other cover is up (W10 § 3.7); it stays on top of what a link opens meanwhile, and goes when it is closed
+                combine(inviteWelcomeOffers.offer, spiralFirstRun.isSettled, backstack.elements) { inviter, isSettled, elements ->
+                    inviter?.takeIf {
+                        isSettled &&
+                            elements.any { it.key.navTarget == NavTarget.Home } &&
+                            elements.none { it.key.navTarget == NavTarget.AiConsent && it.targetState != BackStack.State.DESTROYED }
+                    }
+                }
+                    // Checked again on every change of the stack, so that a room a link or a notification opens goes under it
+                    .onEach(::keepInviteWelcome)
                     .launchIn(lifecycleScope)
             },
             onResume = {
@@ -292,6 +341,18 @@ class LoggedInFlowNode(
         @Parcelize
         data object Ftue : NavTarget
 
+        // AGENT-PLATFORM: the late AI consent's cover
+        @Parcelize
+        data object AiConsent : NavTarget
+
+        // AGENT-PLATFORM: Invite to Spiral (A16-6)
+        @Parcelize
+        data object SpiralInvite : NavTarget
+
+        // AGENT-PLATFORM: the invite welcome's cover (A12-4)
+        @Parcelize
+        data class InviteWelcome(val inviter: Inviter) : NavTarget
+
         @Parcelize
         data object LinkNewDevice : NavTarget
 
@@ -300,13 +361,21 @@ class LoggedInFlowNode(
 
         @Parcelize
         data class IncomingVerificationRequest(val data: VerificationRequest.Incoming) : NavTarget
+
+        // AGENT-PLATFORM: the Agents tab's screens over Home
+        @Parcelize
+        data class Agents(val target: AgentsInitialTarget) : NavTarget
+
+        // AGENT-PLATFORM: the Feed tab's pages over Home
+        @Parcelize
+        data class Feed(val target: FeedTarget) : NavTarget
     }
 
     override fun resolve(navTarget: NavTarget, buildContext: BuildContext): Node {
         return when (navTarget) {
             // Rendered while the FtueState is Unknown. Render a loading state rather than nothing at all,
             // since there is no guarantee that this state will be left.
-            NavTarget.Placeholder -> emptyNode(buildContext, state = EmptyState(delayBeforeShowingContent = 500.milliseconds))
+            NavTarget.Placeholder -> spiralLogoNode(buildContext) // AGENT-PLATFORM: as the start screen draws the end of a sign-in
             NavTarget.LoggedInPermanent -> {
                 val callback = object : LoggedInNode.Callback {
                     override fun navigateToNotificationTroubleshoot() {
@@ -328,8 +397,11 @@ class LoggedInFlowNode(
                     }
 
                     override fun navigateToSettings() {
-                        backstack.push(NavTarget.Settings())
+                        homeTabSelector.select(HomeTab.Settings) // AGENT-PLATFORM: a tab of Home
                     }
+
+                    // AGENT-PLATFORM
+                    override fun openRoute(route: HomeRoute) = this@LoggedInFlowNode.openRoute(route)
 
                     override fun navigateToCreateRoom() {
                         backstack.push(NavTarget.CreateRoom)
@@ -570,6 +642,11 @@ class LoggedInFlowNode(
             NavTarget.Ftue -> {
                 ftueEntryPoint.createNode(this, buildContext)
             }
+            NavTarget.AiConsent -> aiConsentEntryPoint.createNode(this, buildContext) // AGENT-PLATFORM
+            is NavTarget.InviteWelcome -> createInviteWelcomeNode(navTarget.inviter, buildContext) // AGENT-PLATFORM
+            NavTarget.SpiralInvite -> createSpiralInviteNode(buildContext) // AGENT-PLATFORM
+            is NavTarget.Agents -> createAgentsNode(navTarget.target, buildContext) // AGENT-PLATFORM
+            is NavTarget.Feed -> createFeedNode(navTarget.target, buildContext) // AGENT-PLATFORM
             NavTarget.LinkNewDevice -> {
                 val callback = object : LinkNewDeviceEntryPoint.Callback {
                     override fun onDone() {
@@ -630,6 +707,7 @@ class LoggedInFlowNode(
         waitForNavTargetAttached { navTarget ->
             navTarget is NavTarget.Home
         }
+        if (clearBackstack) homeTabSelector.showRoot(HomeTab.Chats) // AGENT-PLATFORM: a link or a notification, and Chats has the rooms
         attachChild<RoomFlowNode> {
             val roomNavTarget = NavTarget.Room(
                 roomIdOrAlias = roomIdOrAlias,
@@ -654,12 +732,210 @@ class LoggedInFlowNode(
         waitForNavTargetAttached { navTarget ->
             navTarget is NavTarget.Home
         }
+        homeTabSelector.showRoot(HomeTab.Chats) // AGENT-PLATFORM: a link, and Chats has the people
         attachChild<Node> {
             backstack.push(
                 NavTarget.UserProfile(
                     userId = userId,
                 )
             )
+        }
+    }
+
+    // AGENT-PLATFORM: the routes from outside, of a link or a notification
+
+    /** Shows the root of a tab, without what is over Home or over the tab. */
+    suspend fun openTab(tab: HomeTab) = openRoot(tab, isSearchOpen = false)
+
+    /** Shows a page of the settings, over their root. */
+    suspend fun openSettings(target: SettingsTarget) {
+        openTab(HomeTab.Settings)
+        openRoute(HomeRoute.Settings(target))
+    }
+
+    /** Shows Chats' search, with the text it has when it is open. */
+    suspend fun openSearch() = openRoot(HomeTab.Chats, isSearchOpen = true)
+
+    private suspend fun openRoot(tab: HomeTab, isSearchOpen: Boolean) {
+        waitForHome()
+        backstack.singleTop(NavTarget.Home)
+        homeTabSelector.showRoot(tab, isSearchOpen)
+    }
+
+    // AGENT-PLATFORM: the welcome is pushed once its moment comes, and taken away when it is closed (it closes itself on its offer)
+    private fun keepInviteWelcome(inviter: Inviter?) {
+        val shown = backstack.elements.value.filter { it.key.navTarget is NavTarget.InviteWelcome && it.targetState != BackStack.State.DESTROYED }
+        if (inviter == null) {
+            shown.forEach { backstack.accept(Remove(it.key)) }
+        } else {
+            backstack.keepCoverOnTop(NavTarget.InviteWelcome(inviter), isWanted = true)
+        }
+    }
+
+    // AGENT-PLATFORM: a person of the chain opens their profile over it
+    private fun createSpiralInviteNode(buildContext: BuildContext): Node {
+        val callback = object : SpiralInviteEntryPoint.Callback {
+            override fun openUser(userId: UserId) {
+                lifecycleScope.launch { attachUser(userId) }
+            }
+        }
+        return spiralInviteEntryPoint.createNode(this, buildContext, callback)
+    }
+
+    // AGENT-PLATFORM: Message opens the chat over Home; the welcome has gone with its offer
+    private fun createInviteWelcomeNode(inviter: Inviter, buildContext: BuildContext): Node {
+        val callback = object : InviteWelcomeEntryPoint.Callback {
+            override fun onLater() = Unit
+
+            override fun onChatOpened(roomId: RoomId) {
+                lifecycleScope.launch { attachRoom(roomIdOrAlias = roomId.toRoomIdOrAlias()) }
+            }
+        }
+        return inviteWelcomeEntryPoint.createNode(this, buildContext, inviter, callback)
+    }
+
+    // AGENT-PLATFORM: the Agents screens go over Home, and a chat opened from them over them, so that Back returns to them
+    private fun createAgentsNode(target: AgentsInitialTarget, buildContext: BuildContext): Node {
+        val callback = object : AgentsEntryPoint.Callback {
+            override fun openRoom(roomId: RoomId) {
+                lifecycleScope.launch { attachRoom(roomIdOrAlias = roomId.toRoomIdOrAlias()) }
+            }
+        }
+        return agentsEntryPoint.createNode(this, buildContext, target, callback)
+    }
+
+    // AGENT-PLATFORM: the Feed's pages go over Home and over each other, so that Back returns to the one that opened them. A page closes
+    // itself by its identity, never as "the top": its answer may come after another page was pushed over it.
+    private fun createFeedNode(target: FeedTarget, buildContext: BuildContext): Node {
+        var page: Node? = null
+        val callback = object : FeedEntryPoint.Callback {
+            override fun close() {
+                page?.let(::removeChild)
+            }
+
+            override fun open(target: FeedTarget) = openRoute(HomeRoute.Feed(target))
+
+            override fun openRoom(roomId: RoomId) {
+                lifecycleScope.launch { attachRoom(roomIdOrAlias = roomId.toRoomIdOrAlias()) }
+            }
+
+            override fun openLink(permalink: PermalinkData) = this@LoggedInFlowNode.openLink(permalink)
+        }
+        return feedEntryPoint.createNode(this, buildContext, target, callback).also { page = it }
+    }
+
+    // AGENT-PLATFORM: a person, room or message link tapped where there is no room (the feed's posts and comments): as a link from
+    // outside opens it (W12 § 9, W2 § 5.1). The Feed's pages go first, and only they: Back from a profile lands where the person was
+    // before the feed, a chat included
+    private fun openLink(permalink: PermalinkData) {
+        lifecycleScope.launch {
+            waitForHome()
+            backstack.elements.value
+                .filter { it.targetState != BackStack.State.DESTROYED && it.key.navTarget is NavTarget.Feed }
+                .forEach { backstack.accept(Remove(it.key)) }
+            attachPermalinkData(permalink)
+        }
+    }
+
+    // AGENT-PLATFORM: moved here from RootFlowNode, which opens a link from outside with it, as the feed's links do
+    suspend fun attachPermalinkData(permalinkData: PermalinkData) {
+        when (permalinkData) {
+            is PermalinkData.FallbackLink -> Unit
+            is PermalinkData.RoomEmailInviteLink -> Unit
+            is PermalinkData.RoomLink -> {
+                // If there is a thread id, focus on it in the main timeline
+                val threadId = permalinkData.threadId
+                attachRoom(
+                    roomIdOrAlias = permalinkData.roomIdOrAlias,
+                    trigger = JoinedRoomAnalyticsEvent.Trigger.MobilePermalink,
+                    serverNames = permalinkData.viaParameters,
+                    initialElement = RoomNavigationTarget.Root(eventId = threadId?.asEventId() ?: permalinkData.eventId),
+                    clearBackstack = true
+                ).also { if (threadId != null) it.attachThread(threadId, permalinkData.eventId) }
+            }
+            is PermalinkData.UserLink -> {
+                attachUser(permalinkData.userId)
+            }
+        }
+    }
+
+    // AGENT-PLATFORM: the element of [node] goes, wherever it is; a node already gone takes nothing with it
+    private fun removeChild(node: Node) {
+        val key = children.value.entries.firstOrNull { it.value.nodeOrNull === node }?.key ?: return
+        backstack.accept(Remove(key))
+    }
+
+    // AGENT-PLATFORM: a link to a post from outside (an App Link, a notification): the Feed tab's root, then the post over it, so that Back
+    // lands on Latest (W12 § 6, Navigation [A]). The post on top already stays as it is, with what the person typed.
+    suspend fun openFeedPost(postId: String) = openFeedPage(FeedTarget.Post(postId))
+
+    // AGENT-PLATFORM: a page of the Feed from outside, over Latest; the page on top already stays
+    private suspend fun openFeedPage(target: FeedTarget) {
+        waitForHome()
+        if (isFeedPageOnTop(target)) return
+        openTab(HomeTab.Feed)
+        openRoute(HomeRoute.Feed(target))
+    }
+
+    // AGENT-PLATFORM: a direct notification's tap (W1 § 7, A13 § 8): an approval and a verification over the Agents tab, the card with the
+    // hub under it; a post, the notices and the activity over Latest; no target, the app as it was. Opening is all a tap does.
+    suspend fun openSpiralTarget(target: SpiralTarget?) {
+        when (target) {
+            is SpiralTarget.Approval -> openAgents(AgentsInitialTarget.Approval(ApprovalId.of(target.id), viaHub = true))
+            is SpiralTarget.Verification -> openAgents(AgentsInitialTarget.Verification(VerificationId.of(target.id)))
+            is SpiralTarget.Post -> openFeedPost(target.id)
+            SpiralTarget.Notices -> openFeedPage(FeedTarget.Notices)
+            SpiralTarget.Activity -> openFeedPage(FeedTarget.Activity)
+            null -> Unit
+        }
+    }
+
+    private suspend fun openAgents(target: AgentsInitialTarget) {
+        openTab(HomeTab.Agents)
+        openRoute(HomeRoute.Agents(target))
+    }
+
+    // AGENT-PLATFORM: a link to a post tapped inside the app (in a chat, a post, a comment): over the page the person is on, which keeps
+    // their place; nothing when it is the page on top already
+    suspend fun pushFeedPost(postId: String) {
+        waitForHome()
+        openRoute(HomeRoute.Feed(FeedTarget.Post(postId)))
+    }
+
+    // AGENT-PLATFORM: a post is the same page whatever comment it was opened at: the one on top keeps what was typed there
+    private fun isFeedPageOnTop(target: FeedTarget): Boolean {
+        val top = (backstack.elements.value.lastOrNull { it.targetState != BackStack.State.DESTROYED }?.key?.navTarget as? NavTarget.Feed)?.target
+        return top != null && top.isSamePage(target)
+    }
+
+    private fun FeedTarget.isSamePage(other: FeedTarget) = if (this is FeedTarget.Post && other is FeedTarget.Post) postId == other.postId else this == other
+
+    // AGENT-PLATFORM: a page this build hasn't is never pushed, nor the page on top again, as a double tap or a second link would ask
+    // for it (W12 § 6)
+    private fun pushFeedPage(target: FeedTarget) {
+        if (!feedEntryPoint.canOpen(target) || isFeedPageOnTop(target)) return
+        // The notices and the activity are one page each: one already in the stack is gone back to, and the pages over it go
+        val shown = backstack.elements.value.filter { it.targetState != BackStack.State.DESTROYED }
+        val earlier = shown.lastOrNull { it.key.navTarget == NavTarget.Feed(target) }
+        if (earlier != null && (target == FeedTarget.Notices || target == FeedTarget.Activity)) {
+            shown.dropWhile { it !== earlier }.drop(1).forEach { backstack.accept(Remove(it.key)) }
+        } else {
+            backstack.push(NavTarget.Feed(target))
+        }
+    }
+
+    private fun openRoute(route: HomeRoute) {
+        when (route) {
+            HomeRoute.StartChat -> backstack.push(NavTarget.CreateRoom)
+            HomeRoute.ResetEncryption -> backstack.push(NavTarget.SecureBackup(SecureBackupEntryPoint.InitialTarget.ResetIdentity))
+            is HomeRoute.Settings -> backstack.push(route.target.toNavTarget(matrixClient.userProfile.value))
+            HomeRoute.AgentsTab -> lifecycleScope.launch { openTab(HomeTab.Agents) } // AGENT-PLATFORM: the catalogue's «Create an agent» (I7 § 1.4)
+            is HomeRoute.Agents -> backstack.push(NavTarget.Agents(route.target)) // AGENT-PLATFORM
+            is HomeRoute.Feed -> pushFeedPage(route.target) // AGENT-PLATFORM
+            is HomeRoute.Link -> openLink(route.permalink) // AGENT-PLATFORM
+            is HomeRoute.Thread -> openGenerationThread(route) // AGENT-PLATFORM: over the chat it came from (I6 § 2.2)
+            is HomeRoute.PublishedPost -> landOnPublishedPost(route, matrixClient) // AGENT-PLATFORM: that chat on the post (I6 § 2.6.8)
+            is HomeRoute.AgentInvite -> openAgentInvite(route) // AGENT-PLATFORM: over the chat the post's start came from
         }
     }
 
@@ -679,23 +955,18 @@ class LoggedInFlowNode(
             buildMeta = buildMeta,
         ) {
             CompositionLocalProvider(LocalMapTilerConfig provides mapTilerConfig) {
-                val isOnline by syncService.isOnline.collectAsState()
-                // Outside the connectivity indicator so the two strips stack rather than fight: an
-                // offline banner during a call belongs under the call bar, not over it.
-                nativeCallHost.Render(modifier = modifier) { callContentModifier ->
-                    ConnectivityIndicatorContainer(
-                        isOnline = isOnline,
-                        modifier = callContentModifier,
-                    ) { contentModifier ->
-                        Box(modifier = contentModifier) {
-                            val ftueState by ftueService.state.collectAsState()
-                            BackstackView(transitionHandler = rememberLoggedInFlowTransitionHandler(backstack))
-                            if (ftueState is FtueState.Complete) {
-                                PermanentChild(permanentNavModel = permanentNavModel, navTarget = NavTarget.LoggedInPermanent)
-                            }
+                // AGENT-PLATFORM: no element-call host around the flow; Spiral's call bar takes its place (K1-K3 § 6.7)
+                callBarHost.Render(modifier) {
+                    // AGENT-PLATFORM: no offline banner over the flow (operator, 2026-12-12): the screens that name themselves say
+                    // «Connecting…» in their titles instead, as on iOS and in Telegram
+                    Box {
+                        val ftueState by ftueService.state.collectAsState()
+                        BackstackView(transitionHandler = rememberLoggedInFlowTransitionHandler(backstack))
+                        if (ftueState is FtueState.Complete) {
+                            PermanentChild(permanentNavModel = permanentNavModel, navTarget = NavTarget.LoggedInPermanent)
                         }
                     }
-                }
+                } // AGENT-PLATFORM: the call bar's host
             }
         }
     }

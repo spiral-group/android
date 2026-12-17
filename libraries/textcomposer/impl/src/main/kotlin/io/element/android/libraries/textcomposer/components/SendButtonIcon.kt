@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.spiralColors
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
@@ -46,7 +47,7 @@ internal fun SendButtonIcon(
         else -> 2.dp
     }
     val backgroundColor = if (canSendMessage) {
-        ElementTheme.colors.bgAccentRest
+        ElementTheme.spiralColors.ownBubble // AGENT-PLATFORM: the "+" disc's blue (A15 § 9.3)
     } else {
         Color.Transparent
     }

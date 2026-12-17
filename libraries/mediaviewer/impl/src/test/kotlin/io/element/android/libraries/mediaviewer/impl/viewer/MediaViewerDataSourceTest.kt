@@ -24,6 +24,7 @@ import io.element.android.libraries.mediaviewer.api.local.LocalMediaFactory
 import io.element.android.libraries.mediaviewer.impl.datasource.FakeMediaGalleryDataSource
 import io.element.android.libraries.mediaviewer.impl.datasource.MediaGalleryDataSource
 import io.element.android.libraries.mediaviewer.impl.gallery.aGroupedMediaItems
+import io.element.android.libraries.mediaviewer.impl.model.GroupedMediaItems // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.impl.model.aMediaItemDateSeparator
 import io.element.android.libraries.mediaviewer.impl.model.aMediaItemFile
 import io.element.android.libraries.mediaviewer.impl.model.aMediaItemImage
@@ -35,6 +36,7 @@ import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.mockk.mockk
+import kotlinx.collections.immutable.persistentListOf // AGENT-PLATFORM
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -53,6 +55,40 @@ class MediaViewerDataSourceTest {
         )
         sut.setup(backgroundScope)
         startLambda.assertions().isCalledOnce()
+    }
+
+    // AGENT-PLATFORM: the ends of what is known say the timeline couldn't be read, instead of loading for ever (review of A16-1)
+    @Test
+    fun `test dataFlow turns the loading ends into failures when the timeline can't be read`() = runTest {
+        val galleryDataSource = FakeMediaGalleryDataSource(
+            initialData = AsyncData.Success(
+                GroupedMediaItems(
+                    imageAndVideoItems = persistentListOf(
+                        aMediaItemLoadingIndicator(direction = Timeline.PaginationDirection.FORWARDS),
+                        aMediaItemImage(),
+                        aMediaItemLoadingIndicator(direction = Timeline.PaginationDirection.BACKWARDS),
+                    ),
+                    fileItems = persistentListOf(),
+                )
+            ),
+        )
+        val sut = createMediaViewerDataSource(galleryDataSource = galleryDataSource)
+        sut.dataFlow.test {
+            val loaded = awaitItem().let { if (it.size == 3) it else awaitItem() }
+            assertThat(loaded.map { it::class }).containsExactly(
+                MediaViewerPageData.Loading::class,
+                MediaViewerPageData.MediaViewerData::class,
+                MediaViewerPageData.Loading::class,
+            ).inOrder()
+            galleryDataSource.readFailure.value = AN_EXCEPTION
+            val failed = awaitItem()
+            assertThat(failed.map { it::class }).containsExactly(
+                MediaViewerPageData.Failure::class,
+                MediaViewerPageData.MediaViewerData::class,
+                MediaViewerPageData.Failure::class,
+            ).inOrder()
+            assertThat(failed.map { it.pagerKey }).isEqualTo(loaded.map { it.pagerKey })
+        }
     }
 
     @Test

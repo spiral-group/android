@@ -11,6 +11,7 @@ package io.element.android.libraries.mediaviewer.impl.viewer
 import dev.zacsweers.metro.Inject
 import io.element.android.libraries.mediaviewer.impl.model.MediaItem
 import io.element.android.libraries.mediaviewer.impl.model.eventId
+import io.element.android.libraries.mediaviewer.impl.model.id // AGENT-PLATFORM
 import io.element.android.libraries.mediaviewer.impl.model.mediaSource
 
 /**
@@ -48,6 +49,13 @@ class PagerKeysHandler {
     private var cachedData: Data = Data(emptyList(), 0)
 
     fun accept(mediaItems: List<MediaItem>) {
+        // AGENT-PLATFORM: an item keeps its timeline id when its local echo becomes the sent event, while its event id and
+        // url change: matched by that id first, its page keeps its key and doesn't jump (A16 plan § 3.5)
+        val offsetById = offsetByUniqueId(mediaItems)
+        if (offsetById != null) {
+            cachedData = Data(mediaItems, offsetById)
+            return
+        }
         if (cachedData.mediaItems.isEmpty()) {
             cachedData = Data(mediaItems, 0)
         } else {
@@ -82,6 +90,24 @@ class PagerKeysHandler {
                 }
             }
         }
+    }
+
+    // AGENT-PLATFORM: the key offset that keeps the first media item both lists share, by its timeline id, where it is
+    private fun offsetByUniqueId(mediaItems: List<MediaItem>): Long? {
+        if (cachedData.mediaItems.isEmpty()) return null
+        // Only ids that name one item in each list: anything else leaves upstream's match to decide
+        val cachedIdCounts = cachedData.mediaItems.groupingBy { it.id() }.eachCount()
+        val newIndexById = mediaItems.withIndex()
+            .filter { it.value is MediaItem.Event }
+            .groupBy { it.value.id() }
+            .filterValues { it.size == 1 }
+            .mapValues { it.value.single().index }
+        cachedData.mediaItems.forEachIndexed { cachedIndex, cachedItem ->
+            if (cachedItem !is MediaItem.Event || cachedIdCounts[cachedItem.id()] != 1) return@forEachIndexed
+            val newIndex = newIndexById[cachedItem.id()] ?: return@forEachIndexed
+            return cachedData.keyOffset + cachedIndex - newIndex.toLong()
+        }
+        return null
     }
 
     fun getKey(mediaItem: MediaItem): Long {

@@ -162,13 +162,8 @@ enum class FeatureFlags(
         isFinished = false,
         isInLabs = false,
     ),
-    NativeCall(
-        key = "feature.native_call",
-        title = "Native calls (experimental)",
-        description = "Place calls with the native MatrixRTC stack instead of the Element Call WebView.",
-        defaultValue = { false },
-        isFinished = false,
-    ),
+
+    // AGENT-PLATFORM: no NativeCall: Spiral's calls are always its own, features/spiralcall (K1-K3 § 6.2)
     ReceiveNotificationsFromOtherSignedInAccounts(
         key = "feature.receive_notifications_from_other_signed_in_accounts",
         title = "Receive notifications from other signed-in accounts",

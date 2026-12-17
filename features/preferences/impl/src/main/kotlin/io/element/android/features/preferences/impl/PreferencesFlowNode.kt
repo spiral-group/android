@@ -20,7 +20,6 @@ import com.bumble.appyx.navmodel.backstack.operation.push
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
-import io.element.android.features.deactivation.api.AccountDeactivationEntryPoint
 import io.element.android.features.licenses.api.OpenSourceLicensesEntryPoint
 import io.element.android.features.lockscreen.api.LockScreenEntryPoint
 import io.element.android.features.logout.api.LogoutEntryPoint
@@ -37,6 +36,7 @@ import io.element.android.features.preferences.impl.notifications.NotificationSe
 import io.element.android.features.preferences.impl.notifications.edit.EditDefaultNotificationSettingNode
 import io.element.android.features.preferences.impl.root.PreferencesRootNode
 import io.element.android.features.preferences.impl.user.editprofile.EditUserProfileNode
+import io.element.android.features.spiralaccount.api.SpiralAccountEntryPoint // AGENT-PLATFORM
 import io.element.android.libraries.architecture.BackstackWithOverlayBox
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.appyx.canPop
@@ -67,7 +67,8 @@ class PreferencesFlowNode(
     private val fileViewerEntryPoint: FileViewerEntryPoint,
     private val logoutEntryPoint: LogoutEntryPoint,
     private val openSourceLicensesEntryPoint: OpenSourceLicensesEntryPoint,
-    private val accountDeactivationEntryPoint: AccountDeactivationEntryPoint,
+    // AGENT-PLATFORM: Security, Your data and Delete account (A16-5), which replaces Element's AccountDeactivationEntryPoint here
+    private val spiralAccountEntryPoint: SpiralAccountEntryPoint,
 ) : BaseFlowNode<PreferencesFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<PreferencesEntryPoint.Params>().first().initialElement.toNavTarget(),
@@ -134,6 +135,13 @@ class PreferencesFlowNode(
 
         @Parcelize
         data object OssLicenses : NavTarget
+
+        // AGENT-PLATFORM: Spiral's account pages (A16-5)
+        @Parcelize
+        data object Security : NavTarget
+
+        @Parcelize
+        data object YourData : NavTarget
     }
 
     private val callback: PreferencesEntryPoint.Callback = callback()
@@ -348,7 +356,12 @@ class PreferencesFlowNode(
                 val inputs = EditUserProfileNode.Inputs(navTarget.matrixUser)
                 val callback = object : EditUserProfileNode.Callback {
                     override fun onDone() {
-                        backstack.pop()
+                        // AGENT-PLATFORM: the Settings tab opens it alone, and then there is nothing to pop to
+                        if (backstack.canPop()) {
+                            backstack.pop()
+                        } else {
+                            navigateUp()
+                        }
                     }
                 }
                 createNode<EditUserProfileNode>(buildContext, listOf(inputs, callback))
@@ -375,7 +388,12 @@ class PreferencesFlowNode(
                     }
 
                     override fun onDismiss() {
-                        overlay.hide()
+                        // AGENT-PLATFORM: the Settings tab opens it alone, in the back stack, where there is no overlay to hide
+                        if (backstack.elements.value.singleOrNull()?.key?.navTarget == NavTarget.SignOut) {
+                            navigateUp()
+                        } else {
+                            overlay.hide()
+                        }
                     }
                 }
                 logoutEntryPoint.createNode(
@@ -387,11 +405,29 @@ class PreferencesFlowNode(
             is NavTarget.OssLicenses -> {
                 openSourceLicensesEntryPoint.createNode(this, buildContext)
             }
-            NavTarget.AccountDeactivation -> {
-                accountDeactivationEntryPoint.createNode(this, buildContext)
-            }
+            // AGENT-PLATFORM: a Spiral account is deleted by the platform, which erases it (W10 § 8.9); Element's page stays for its tests
+            NavTarget.AccountDeactivation -> spiralAccountNode(SpiralAccountEntryPoint.Page.DeleteAccount, buildContext)
+            NavTarget.Security -> spiralAccountNode(SpiralAccountEntryPoint.Page.Security, buildContext)
+            NavTarget.YourData -> spiralAccountNode(SpiralAccountEntryPoint.Page.YourData, buildContext)
         }
     }
+
+    // AGENT-PLATFORM: A16-5
+    private fun spiralAccountNode(page: SpiralAccountEntryPoint.Page, buildContext: BuildContext): Node = spiralAccountEntryPoint.createNode(
+        parentNode = this,
+        buildContext = buildContext,
+        page = page,
+        callback = object : SpiralAccountEntryPoint.Callback {
+            override fun navigateToSecureBackup() = callback.navigateToSecureBackup()
+
+            override fun navigateToScreenLock() {
+                backstack.push(NavTarget.LockScreenSettings)
+            }
+
+            // The Settings tab opens a page alone, and then there is nothing to pop to
+            override fun onDone() = if (backstack.canPop()) backstack.pop() else navigateUp()
+        },
+    )
 
     @Composable
     override fun View(modifier: Modifier) {

@@ -16,9 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.element.android.libraries.spiral.timeline.MediaFrame // AGENT-PLATFORM
 
 const val MIN_HEIGHT_IN_DP = 100
-const val MAX_HEIGHT_IN_DP = 360
+const val MAX_HEIGHT_IN_DP = MediaFrame.MAX_HEIGHT // AGENT-PLATFORM: iOS's 300 (W3 § 8.3)
 const val DEFAULT_ASPECT_RATIO = 1.33f
 const val MIN_ASPECT_RATIO = 0.001f
 const val MAX_ASPECT_RATIO = 10f

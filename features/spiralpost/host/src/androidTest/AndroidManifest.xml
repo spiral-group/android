@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The app holds it, so the tests do too: a socket refused in :posts must be the filter's refusal, not a missing permission's -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 keeps an app off the local network (the emulator's 10.0.2.2, where the corpus's canary listens) without it; the
+         corpus run grants it, so that nothing reaching the canary is the filter's word alone -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <application>
+        <!-- A main process of its own, which the test of the main process dying kills -->
+        <service
+            android:name="io.element.android.features.spiralpost.host.SpiralPostsTestClientService"
+            android:exported="false"
+            android:process=":client" />
+        <!-- A window with a SurfaceView, where the test of the slot's ground shows a slot's surface -->
+        <activity
+            android:name="io.element.android.features.spiralpost.host.SpiralPostsGroundActivity"
+            android:exported="false" />
+    </application>
+</manifest>

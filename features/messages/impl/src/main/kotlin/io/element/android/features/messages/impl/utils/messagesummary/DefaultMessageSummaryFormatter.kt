@@ -11,7 +11,9 @@ package io.element.android.features.messages.impl.utils.messagesummary
 import android.content.Context
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.features.messages.impl.R
+import io.element.android.features.messages.impl.spiral.content.SpiralWords
 import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
@@ -43,6 +45,7 @@ class DefaultMessageSummaryFormatter(
     override fun format(content: TimelineItemEventContent): String {
         return when (content) {
             is TimelineItemTextBasedContent -> content.plainText
+            is SpiralContent -> SpiralWords(context.resources).plainText(content) // AGENT-PLATFORM
             is TimelineItemProfileChangeContent -> content.body
             is TimelineItemStateContent -> content.body
             is TimelineItemLocationContent -> when (content.mode) {

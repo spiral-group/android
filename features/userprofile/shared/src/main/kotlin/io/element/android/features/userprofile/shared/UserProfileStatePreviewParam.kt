@@ -50,6 +50,7 @@ fun aUserProfileState(
     canCall: Boolean = false,
     snackbarMessage: SnackbarMessage? = null,
     displayedStatus: DisplayedStatus? = null,
+    offersBlock: Boolean? = true, // AGENT-PLATFORM
     eventSink: (UserProfileEvent) -> Unit = {},
 ) = UserProfileState(
     userId = userId,
@@ -64,5 +65,6 @@ fun aUserProfileState(
     canCall = canCall,
     snackbarMessage = snackbarMessage,
     displayedStatus = displayedStatus,
+    offersBlock = offersBlock, // AGENT-PLATFORM
     eventSink = eventSink,
 )

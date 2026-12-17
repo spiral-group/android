@@ -9,7 +9,6 @@
 package io.element.android.appconfig
 
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 
 object LockScreenConfig {
     /** Whether the PIN is mandatory or not. */
@@ -25,7 +24,7 @@ object LockScreenConfig {
     const val MAX_PIN_CODE_ATTEMPTS_BEFORE_LOGOUT: Int = 3
 
     /** Time period before locking the app once backgrounded. */
-    val GRACE_PERIOD: Duration = 2.minutes
+    val GRACE_PERIOD: Duration = Duration.ZERO // AGENT-PLATFORM: none, as on iPhone (plan-changes-2026-11-25 § 3.4, baseline F16/N9)
 
     /** Authentication with strong methods (fingerprint, some face/iris unlock implementations) is supported. */
     const val IS_STRONG_BIOMETRICS_ENABLED: Boolean = true

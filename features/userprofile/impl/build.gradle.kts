@@ -27,6 +27,7 @@ setupDependencyInjection()
 
 dependencies {
     implementation(projects.libraries.core)
+    implementation(projects.libraries.spirallinks) // AGENT-PLATFORM: the links Share hands over
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
@@ -41,6 +42,11 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(projects.features.startchat.api)
     implementation(projects.services.analytics.api)
+    implementation(projects.libraries.agents.api) // AGENT-PLATFORM
+    implementation(projects.libraries.agentplatform.api) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
+    implementation(projects.libraries.di) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
 
     testCommonDependencies(libs, true)
     testImplementation(projects.libraries.matrix.test)
@@ -49,4 +55,6 @@ dependencies {
     testImplementation(projects.features.verifysession.test)
     testImplementation(projects.features.startchat.test)
     testImplementation(projects.features.enterprise.test)
+    testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
+    testImplementation(projects.libraries.agentplatform.test) // AGENT-PLATFORM
 }

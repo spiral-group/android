@@ -8,8 +8,6 @@
 
 package io.element.android.features.startchat.impl.root
 
-import android.app.Activity
-import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.bumble.appyx.core.lifecycle.subscribe
@@ -21,8 +19,10 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.MobileScreen
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.hometabs.api.HomeRoute // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.HomeRoutes // AGENT-PLATFORM
+import io.element.android.features.hometabs.api.SettingsTarget // AGENT-PLATFORM
 import io.element.android.features.startchat.impl.StartChatNavigator
-import io.element.android.libraries.deeplink.api.usecase.InviteFriendsUseCase
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.services.analytics.api.AnalyticsService
@@ -34,7 +34,7 @@ class StartChatNode(
     @Assisted plugins: List<Plugin>,
     private val presenter: StartChatPresenter,
     private val analyticsService: AnalyticsService,
-    private val inviteFriendsUseCase: InviteFriendsUseCase,
+    private val homeRoutes: HomeRoutes, // AGENT-PLATFORM: Invite to Spiral, as from Settings (A16-6)
 ) : Node(buildContext, plugins = plugins) {
     private val navigator = plugins<StartChatNavigator>().first()
 
@@ -47,22 +47,18 @@ class StartChatNode(
     @Composable
     override fun View(modifier: Modifier) {
         val state = presenter.present()
-        val activity = requireNotNull(LocalActivity.current)
         StartChatView(
             state = state,
             modifier = modifier,
+            showsInviteFriends = true, // AGENT-PLATFORM: as Invite to Spiral, its screen (A16-6)
             onCloseClick = this::navigateUp,
             onNewRoomClick = navigator::onCreateNewRoom,
             onOpenDM = {
                 navigator.onRoomCreated(roomIdOrAlias = it.toRoomIdOrAlias(), serverNames = emptyList())
             },
             onJoinByAddressClick = navigator::onShowJoinRoomByAddress,
-            onInviteFriendsClick = { invitePeople(activity) },
+            onInviteFriendsClick = { homeRoutes.open(HomeRoute.Settings(SettingsTarget.InviteToSpiral)) }, // AGENT-PLATFORM
             onRoomDirectorySearchClick = navigator::onOpenRoomDirectory
         )
-    }
-
-    private fun invitePeople(activity: Activity) {
-        inviteFriendsUseCase.execute(activity)
     }
 }

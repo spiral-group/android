@@ -10,6 +10,9 @@ package io.element.android.features.messages.impl.timeline
 
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.aResolveVerifiedUserSendFailureState
+import io.element.android.features.messages.impl.spiral.seen.SeenState
+import io.element.android.features.messages.impl.spiral.seen.aSeenState
+import io.element.android.features.messages.impl.spiral.ui.SpiralReadProgress
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.components.receipt.aReadReceiptData
 import io.element.android.features.messages.impl.timeline.model.NewEventState
@@ -65,6 +68,9 @@ fun aTimelineState(
     newEventState: NewEventState = NewEventState.None,
     selectionState: SelectionState = SelectionState.Disabled,
     useNewTimelineEventRenderer: Boolean = false,
+    seen: SeenState = aSeenState(), // AGENT-PLATFORM
+    readProgress: SpiralReadProgress? = null, // AGENT-PLATFORM
+    typingNotificationState: TypingNotificationState = aTypingNotificationState(), // AGENT-PLATFORM
     eventSink: (TimelineEvent) -> Unit = {},
 ): TimelineState {
     val focusedEventId = timelineItems.filterIsInstance<TimelineItem.Event>().getOrNull(focusedEventIndex)?.eventId
@@ -88,6 +94,9 @@ fun aTimelineState(
         jumpToUnread = jumpToUnread,
         selectionState = selectionState,
         useNewTimelineEventRenderer = useNewTimelineEventRenderer,
+        seen = seen, // AGENT-PLATFORM
+        readProgress = readProgress, // AGENT-PLATFORM
+        typingNotificationState = typingNotificationState, // AGENT-PLATFORM
         eventSink = eventSink,
     )
 }
@@ -194,7 +203,7 @@ internal fun aTimelineItemEvent(
         threadInfo = threadInfo,
         origin = null,
         timelineItemDebugInfoProvider = { debugInfo },
-        messageShieldProvider = { messageShield },
+        messageShield = messageShield?.let { MessageShieldData(it) }, // AGENT-PLATFORM
         sendHandleProvider = { null },
         forwarder = null,
         forwarderProfile = null,
@@ -292,7 +301,6 @@ internal fun aTimelineRoomInfo(
     renderReadReceipts: Boolean = true,
     userHasPermissionToSendMessage: Boolean = true,
     pinnedEventIds: List<EventId> = emptyList(),
-    typingNotificationState: TypingNotificationState = aTypingNotificationState(),
     predecessorRoom: PredecessorRoom? = null,
 ) = TimelineRoomInfo(
     currentUserId = currentUserId,
@@ -303,6 +311,5 @@ internal fun aTimelineRoomInfo(
     userHasPermissionToSendReaction = true,
     roomCallState = aStandByCallState(),
     pinnedEventIds = pinnedEventIds.toImmutableList(),
-    typingNotificationState = typingNotificationState,
     predecessorRoom = predecessorRoom,
 )

@@ -14,10 +14,13 @@ import io.element.android.features.call.api.CurrentCallService
 import io.element.android.features.call.test.FakeCurrentCallService
 import io.element.android.features.enterprise.test.FakeSessionEnterpriseService
 import io.element.android.features.roomcall.api.RoomCallState
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.room.CallIntentConsensus
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.StateEventType
+import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
@@ -33,6 +36,7 @@ class RoomCallStatePresenterTest {
     fun `present - initial state`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(false),
             )
         )
@@ -43,7 +47,7 @@ class RoomCallStatePresenterTest {
             assertThat(initialState).isEqualTo(
                 RoomCallState.StandBy(
                     canStartCall = false,
-                    isDM = false
+                    isDM = true // AGENT-PLATFORM
                 )
             )
         }
@@ -104,6 +108,7 @@ class RoomCallStatePresenterTest {
     fun `present - element call not available`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(false),
             )
         )
@@ -123,6 +128,7 @@ class RoomCallStatePresenterTest {
     fun `present - initial state - user can join call`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true, joinedMembersCount = 2), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(true),
             )
         )
@@ -133,7 +139,7 @@ class RoomCallStatePresenterTest {
             assertThat(initialState).isEqualTo(
                 RoomCallState.StandBy(
                     canStartCall = true,
-                    isDM = false
+                    isDM = true // AGENT-PLATFORM
                 )
             )
         }
@@ -165,7 +171,7 @@ class RoomCallStatePresenterTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
                 roomPermissions = roomPermissions(false),
-                initialRoomInfo = aRoomInfo(hasRoomCall = true),
+                initialRoomInfo = aRoomInfo(isDm = true, hasRoomCall = true), // AGENT-PLATFORM
             )
         )
         val presenter = createRoomCallStatePresenter(joinedRoom = room)
@@ -186,10 +192,12 @@ class RoomCallStatePresenterTest {
     fun `present - user has joined the call on another session`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(true),
             ).apply {
                 givenRoomInfo(
                     aRoomInfo(
+                        isDm = true, // AGENT-PLATFORM
                         hasRoomCall = true,
                         activeRoomCallParticipants = listOf(sessionId),
                     )
@@ -214,10 +222,12 @@ class RoomCallStatePresenterTest {
     fun `present - user has joined the call locally`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(true),
             ).apply {
                 givenRoomInfo(
                     aRoomInfo(
+                        isDm = true, // AGENT-PLATFORM
                         hasRoomCall = true,
                         activeRoomCallParticipants = listOf(sessionId),
                     )
@@ -245,10 +255,12 @@ class RoomCallStatePresenterTest {
     fun `present - active call with audio Intent`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(true),
             ).apply {
                 givenRoomInfo(
                     aRoomInfo(
+                        isDm = true, // AGENT-PLATFORM
                         hasRoomCall = true,
                         activeCallIntentConsensus = CallIntentConsensus.Full(CallIntent.AUDIO),
                         activeRoomCallParticipants = emptyList(),
@@ -277,10 +289,12 @@ class RoomCallStatePresenterTest {
     fun `present - active call with partial audio Intent`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(true),
             ).apply {
                 givenRoomInfo(
                     aRoomInfo(
+                        isDm = true, // AGENT-PLATFORM
                         hasRoomCall = true,
                         activeCallIntentConsensus = CallIntentConsensus.Partial(CallIntent.AUDIO, 1, 4),
                     )
@@ -308,10 +322,12 @@ class RoomCallStatePresenterTest {
     fun `present - active call with no intent defaults to Audio`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(true),
             ).apply {
                 givenRoomInfo(
                     aRoomInfo(
+                        isDm = true, // AGENT-PLATFORM
                         hasRoomCall = true,
                         activeCallIntentConsensus = CallIntentConsensus.None,
                     )
@@ -339,10 +355,12 @@ class RoomCallStatePresenterTest {
     fun `present - user leaves the call`() = runTest {
         val room = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
+                initialRoomInfo = aRoomInfo(isDm = true, joinedMembersCount = 2), // AGENT-PLATFORM
                 roomPermissions = roomPermissions(true),
             ).apply {
                 givenRoomInfo(
                     aRoomInfo(
+                        isDm = true, // AGENT-PLATFORM
                         hasRoomCall = true,
                         activeRoomCallParticipants = listOf(sessionId),
                     )
@@ -365,6 +383,9 @@ class RoomCallStatePresenterTest {
                     isUserLocallyInTheCall = true,
                 )
             )
+            // AGENT-PLATFORM: a call this device holds behind another is its own too (W7 § 8.4)
+            currentCall.value = CurrentCall.RoomCall(RoomId("!other:server.org"), heldRoomId = room.roomId)
+            expectNoEvents()
             currentCall.value = CurrentCall.None
             assertThat(awaitItem()).isEqualTo(
                 RoomCallState.OnGoing(
@@ -376,6 +397,7 @@ class RoomCallStatePresenterTest {
             )
             room.givenRoomInfo(
                 aRoomInfo(
+                    isDm = true, // AGENT-PLATFORM
                     hasRoomCall = true,
                     activeRoomCallParticipants = emptyList(),
                 )
@@ -390,6 +412,8 @@ class RoomCallStatePresenterTest {
             )
             room.givenRoomInfo(
                 aRoomInfo(
+                    isDm = true, // AGENT-PLATFORM
+                    joinedMembersCount = 2,
                     hasRoomCall = false,
                     activeRoomCallParticipants = emptyList(),
                 )
@@ -397,9 +421,56 @@ class RoomCallStatePresenterTest {
             assertThat(awaitItem()).isEqualTo(
                 RoomCallState.StandBy(
                     canStartCall = true,
-                    isDM = false
+                    isDM = true // AGENT-PLATFORM
                 )
             )
+        }
+    }
+
+    // AGENT-PLATFORM: Spiral's group calls (K4): a group starts a call and joins the one running
+    @Test
+    fun `present - a group can start a call, and join its running one`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            initialRoomInfo = aRoomInfo(isDm = false, hasRoomCall = false, joinedMembersCount = 4),
+            roomPermissions = roomPermissions(canJoinCall = true),
+        )
+        createRoomCallStatePresenter(joinedRoom = FakeJoinedRoom(baseRoom = baseRoom)).test {
+            // Each state is awaited exactly: a drain that stops after a quiet real millisecond
+            // returned the first state, Unavailable, whenever the machine was busy.
+            assertThat(awaitItem()).isEqualTo(RoomCallState.Unavailable)
+            assertThat(awaitItem()).isEqualTo(RoomCallState.StandBy(canStartCall = true, isDM = false))
+            baseRoom.givenRoomInfo(aRoomInfo(isDm = false, hasRoomCall = true, joinedMembersCount = 4))
+            assertThat(awaitItem()).isEqualTo(
+                RoomCallState.OnGoing(canJoinCall = true, isUserInTheCall = false, isUserLocallyInTheCall = false, isAudioCall = false)
+            )
+            expectNoEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: P2 (operator 2026-12-12; coordinator: «1:1» is the SDK's is_dm flag, no app-side agent check).
+    // The same direct room with the person's own assistant, once with the SDK's DM flag up and once down: the call
+    // state follows the flag and nothing else, whoever the other member is. What the SDK says about that DM is not
+    // pinned here.
+    @Test
+    fun `present - only the SDK's DM flag makes a chat 1-1, whoever the other member is`() = runTest {
+        val assistant = MatrixUser(UserId("@assistant-alice:example.org"), displayName = "Alice's assistant")
+        listOf(true, false).forEach { sdkSaysDm ->
+            val room = FakeJoinedRoom(
+                baseRoom = FakeBaseRoom(
+                    initialRoomInfo = aRoomInfo(
+                        isDirect = true,
+                        isDm = sdkSaysDm,
+                        heroes = listOf(assistant),
+                        activeMembersCount = 2,
+                        joinedMembersCount = 2,
+                    ),
+                    roomPermissions = roomPermissions(true),
+                )
+            )
+            createRoomCallStatePresenter(joinedRoom = room).test {
+                skipItems(1)
+                assertThat(awaitItem()).isEqualTo(RoomCallState.StandBy(canStartCall = true, isDM = sdkSaysDm))
+            }
         }
     }
 

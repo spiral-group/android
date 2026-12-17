@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.pushproviders.api.Distributor
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
 
 open class NotificationSettingsStatePreviewParam : PreviewParameterProvider<NotificationSettingsState> {
     override val values: Sequence<NotificationSettingsState>
@@ -150,13 +151,53 @@ open class NotificationSettingsStatePreviewParam : PreviewParameterProvider<Noti
                         currentPushDistributor = AsyncData.Failure(Exception("Failed to change distributor")),
                     ),
                 )
-            } + listOf(
+            } + unifiedPushNoticeStates() + listOf( // AGENT-PLATFORM: the UnifiedPush notice's states, Spiral's own preview too
                 // Single distributor in failure state still shows the advanced settings
                 aNotificationSettingsState(
                     currentPushDistributor = AsyncData.Failure(Exception("Failed to get distributor")),
                 ),
             ),
         ).flatten()
+}
+
+/**
+ * AGENT-PLATFORM: UnifiedPush says what it doesn't bring, under the row and once in the choice dialog (A13 § 10): the four states
+ * of the notice, shown among upstream's previews and alone in [SpiralUnifiedPushNoticeLightPreview], whose references are recorded.
+ */
+internal fun unifiedPushNoticeStates(): List<NotificationSettingsState> = listOf(
+    aNotificationSettingsState(
+        availablePushDistributors = previewDistributors,
+        currentPushDistributor = AsyncData.Success(previewDistributors[1]),
+        isUnifiedPush = true,
+        unifiedPushDistributors = previewDistributors.drop(1).toSet(),
+    ),
+    aNotificationSettingsState(
+        availablePushDistributors = previewDistributors,
+        currentPushDistributor = AsyncData.Success(previewDistributors[1]),
+        isUnifiedPush = true,
+        unifiedPushDistributors = previewDistributors.drop(1).toSet(),
+        showChangePushProviderDialog = true,
+    ),
+    // A phone without Play services: UnifiedPush, chosen by itself, is the one choice
+    aNotificationSettingsState(
+        availablePushDistributors = previewDistributors.drop(1).take(1),
+        currentPushDistributor = AsyncData.Success(previewDistributors[1]),
+        isUnifiedPush = true,
+        unifiedPushDistributors = previewDistributors.drop(1).take(1).toSet(),
+    ),
+    // While it loads: no notice yet, the row keeps its height
+    aNotificationSettingsState(
+        availablePushDistributors = previewDistributors,
+        currentPushDistributor = AsyncData.Loading(),
+        isUnifiedPush = true,
+        unifiedPushDistributors = previewDistributors.drop(1).toSet(),
+    ),
+)
+
+/** AGENT-PLATFORM: the notice's four states alone, for [SpiralUnifiedPushNoticeLightPreview] and its dark twin. */
+internal class UnifiedPushNoticeNotificationSettingsStatePreviewParam : PreviewParameterProvider<NotificationSettingsState> {
+    override val values: Sequence<NotificationSettingsState>
+        get() = unifiedPushNoticeStates().asSequence()
 }
 
 fun aNotificationSettingsState(
@@ -168,6 +209,8 @@ fun aNotificationSettingsState(
         aDistributor("Firebase"),
     ),
     showChangePushProviderDialog: Boolean = false,
+    isUnifiedPush: Boolean = false, // AGENT-PLATFORM
+    unifiedPushDistributors: Set<Distributor> = emptySet(), // AGENT-PLATFORM
     fullScreenIntentPermissionsState: FullScreenIntentPermissionsState = aFullScreenIntentPermissionsState(),
     messageSound: NotificationSettingsState.SoundChannelUiState = aSoundChannelUiState(),
     callRingtone: NotificationSettingsState.SoundChannelUiState = aSoundChannelUiState(),
@@ -184,6 +227,8 @@ fun aNotificationSettingsState(
     currentPushDistributor = currentPushDistributor,
     availablePushDistributors = availablePushDistributors.toImmutableList(),
     showChangePushProviderDialog = showChangePushProviderDialog,
+    isUnifiedPush = isUnifiedPush, // AGENT-PLATFORM
+    unifiedPushDistributors = unifiedPushDistributors.toImmutableSet(), // AGENT-PLATFORM
     fullScreenIntentPermissionsState = fullScreenIntentPermissionsState,
     messageSound = messageSound,
     callRingtone = callRingtone,
@@ -239,4 +284,11 @@ fun aDistributor(
 ) = Distributor(
     value = value,
     name = name,
+)
+
+// AGENT-PLATFORM: Firebase and two ntfy, as the push distributors' previews above
+private val previewDistributors = listOf(
+    aDistributor("Firebase"),
+    aDistributor("ntfy", "app.id1"),
+    aDistributor("ntfy", "app.id2"),
 )

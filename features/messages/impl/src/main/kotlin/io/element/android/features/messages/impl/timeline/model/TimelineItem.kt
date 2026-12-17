@@ -32,7 +32,6 @@ import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugIn
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageShield
-import io.element.android.libraries.matrix.api.timeline.item.event.MessageShieldProvider
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
 import io.element.android.libraries.matrix.api.timeline.item.event.SendHandleProvider
 import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemDebugInfoProvider
@@ -99,21 +98,27 @@ sealed interface TimelineItem {
         val threadInfo: TimelineItemThreadInfo?,
         val origin: TimelineItemEventOrigin?,
         val timelineItemDebugInfoProvider: TimelineItemDebugInfoProvider,
-        val messageShieldProvider: MessageShieldProvider,
+        // AGENT-PLATFORM: what the row shows, so a change of the shield alone redraws it while its providers stay the same (A15 § 10.2)
+        val messageShield: MessageShieldData?,
         val sendHandleProvider: SendHandleProvider,
         /**
          * If the keys to this message were forwarded by another user via history sharing (MSC4268), the ID of that user.
-         * If this is non-null, then [messageShieldProvider] will also return [MessageShield.AuthenticityNotGuaranteed].
+         * If this is non-null, then [messageShield] will also be [MessageShield.AuthenticityNotGuaranteed].
          */
         val forwarder: UserId?,
         /** If [forwarder] is set, the profile of the forwarding user, if it was cached at the time the `EventTimelineItem` was created. */
         val forwarderProfile: ProfileDetails?,
+        /** My own reaction that failed to send, which matters because it holds up the send queue (W3 § 6.2.1). */
+        val failedReaction: SpiralFailedReaction? = null, // AGENT-PLATFORM
+        // AGENT-PLATFORM: one of our agents' translation Tool skipped this message, the «Not translated» line under it
+        val notTranslated: Boolean = false,
     ) : TimelineItem {
         val showSenderInformation = groupPosition.isNew() && !isMine
 
         val safeSenderName: String = senderProfile.getDisambiguatedDisplayName(senderId)
 
-        val failedToSend: Boolean = listOf(localSendState, editSendState, redactionSendState).any { it is LocalEventSendState.Failed }
+        val failedToSend: Boolean = listOf(localSendState, editSendState, redactionSendState).any { it is LocalEventSendState.Failed } ||
+            failedReaction != null // AGENT-PLATFORM
 
         val isTextMessage: Boolean = content is TimelineItemTextBasedContent
 
@@ -137,11 +142,6 @@ sealed interface TimelineItem {
         val eventOrTransactionId: EventOrTransactionId
             get() = EventOrTransactionId.from(eventId = eventId, transactionId = transactionId)
 
-        // No need to be lazy here?
-        val messageShield: MessageShieldData? = messageShieldProvider(strict = false)?.let {
-            MessageShieldData(it, forwarder, forwarderProfile)
-        }
-
         val debugInfo: TimelineItemDebugInfo
             get() = timelineItemDebugInfoProvider()
 
@@ -155,6 +155,7 @@ sealed interface TimelineItem {
                 localSendState != null -> SendTarget.Event to localSendState
                 editSendState != null -> SendTarget.Edit to editSendState
                 redactionSendState != null -> SendTarget.Redaction to redactionSendState
+                failedReaction != null -> SendTarget.Reaction(failedReaction.key) to failedReaction.state // AGENT-PLATFORM: the last case
                 else -> null
             }
         }
