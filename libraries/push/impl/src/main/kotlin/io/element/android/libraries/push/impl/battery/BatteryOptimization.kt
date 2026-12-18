@@ -34,14 +34,17 @@ interface BatteryOptimization {
      */
     fun isIgnoringBatteryOptimizations(): Boolean
 
+    // AGENT-PLATFORM: the direct request only where Google's Doze table allows it (DirectBatteryRequest)
+
     /**
      * Request the user to disable battery optimizations for this app.
      * This will open the system settings where the user can disable battery optimizations.
      * See https://developer.android.com/training/monitoring-device-state/doze-standby#exemption-cases
      *
+     * @param askDirectly whether to ask with the system's own dialog first; otherwise only the settings list opens
      * @return true if the intent was successfully started, false if the activity was not found
      */
-    fun requestDisablingBatteryOptimization(): Boolean
+    fun requestDisablingBatteryOptimization(askDirectly: Boolean): Boolean
 }
 
 @ContributesBinding(AppScope::class)
@@ -56,9 +59,9 @@ class AndroidBatteryOptimization(
     }
 
     @SuppressLint("BatteryLife")
-    override fun requestDisablingBatteryOptimization(): Boolean {
-        val ignoreBatteryOptimizationsResult = launchAction(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, withData = true)
-        if (ignoreBatteryOptimizationsResult) {
+    override fun requestDisablingBatteryOptimization(askDirectly: Boolean): Boolean {
+        // AGENT-PLATFORM: the system's dialog only when DirectBatteryRequest allows it
+        if (askDirectly && launchAction(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, withData = true)) {
             return true
         }
         // Open settings as a fallback if the first attempt fails

@@ -17,7 +17,7 @@ object SpiralVersion {
     private const val PATCH = 0
 
     /** To be increased for every upload to Google Play. Back to 1 when the version changes. */
-    private const val BUILD = 1
+    private const val BUILD = 2
 
     val NAME = "$MAJOR.$MINOR.$PATCH"
     val CODE = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD

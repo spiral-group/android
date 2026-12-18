@@ -12,13 +12,20 @@ import io.element.android.tests.testutils.lambda.lambdaError
 
 class FakeBatteryOptimization(
     var isIgnoringBatteryOptimizationsResult: Boolean = false,
-    private val requestDisablingBatteryOptimizationResult: () -> Boolean = { lambdaError() }
+    // AGENT-PLATFORM: direct battery request only for UnifiedPush
+    private val requestDisablingBatteryOptimizationResult: (Boolean) -> Boolean = { lambdaError() }
 ) : BatteryOptimization {
     override fun isIgnoringBatteryOptimizations(): Boolean {
         return isIgnoringBatteryOptimizationsResult
     }
 
-    override fun requestDisablingBatteryOptimization(): Boolean {
-        return requestDisablingBatteryOptimizationResult()
+    // AGENT-PLATFORM: direct battery request only for UnifiedPush
+    override fun requestDisablingBatteryOptimization(askDirectly: Boolean): Boolean {
+        return requestDisablingBatteryOptimizationResult(askDirectly)
     }
+}
+
+// AGENT-PLATFORM: direct battery request only for UnifiedPush
+class FakeDirectBatteryRequest(private val allowed: Boolean = false) : DirectBatteryRequest {
+    override suspend fun isAllowed(): Boolean = allowed
 }

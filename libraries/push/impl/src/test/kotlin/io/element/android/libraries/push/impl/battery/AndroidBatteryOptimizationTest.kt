@@ -36,7 +36,22 @@ class AndroidBatteryOptimizationTest : RobolectricTest() {
         val sut = createAndroidBatteryOptimization(
             externalIntentLauncher = externalIntentLauncher,
         )
-        val result = sut.requestDisablingBatteryOptimization()
+        // AGENT-PLATFORM: direct battery request only for UnifiedPush
+        val result = sut.requestDisablingBatteryOptimization(askDirectly = true)
+        launchLambda.assertions().isCalledOnce()
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `without the direct request, only the settings list opens`() {
+        val launchLambda = lambdaRecorder<Intent, Unit> { intent ->
+            assertThat(intent.action).isEqualTo(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            assertThat(intent.data).isNull()
+        }
+        val sut = createAndroidBatteryOptimization(
+            externalIntentLauncher = FakeExternalIntentLauncher(launchLambda),
+        )
+        val result = sut.requestDisablingBatteryOptimization(askDirectly = false)
         launchLambda.assertions().isCalledOnce()
         assertThat(result).isTrue()
     }
@@ -66,7 +81,8 @@ class AndroidBatteryOptimizationTest : RobolectricTest() {
         val sut = createAndroidBatteryOptimization(
             externalIntentLauncher = externalIntentLauncher,
         )
-        val result = sut.requestDisablingBatteryOptimization()
+        // AGENT-PLATFORM: direct battery request only for UnifiedPush
+        val result = sut.requestDisablingBatteryOptimization(askDirectly = true)
         launchLambda.assertions().isCalledExactly(2)
         assertThat(result).isTrue()
     }
@@ -96,7 +112,8 @@ class AndroidBatteryOptimizationTest : RobolectricTest() {
         val sut = createAndroidBatteryOptimization(
             externalIntentLauncher = externalIntentLauncher,
         )
-        val result = sut.requestDisablingBatteryOptimization()
+        // AGENT-PLATFORM: direct battery request only for UnifiedPush
+        val result = sut.requestDisablingBatteryOptimization(askDirectly = true)
         launchLambda.assertions().isCalledExactly(2)
         assertThat(result).isFalse()
     }

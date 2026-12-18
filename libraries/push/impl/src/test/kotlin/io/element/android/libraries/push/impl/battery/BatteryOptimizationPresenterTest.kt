@@ -18,6 +18,7 @@ import io.element.android.libraries.push.impl.store.PushDataStore
 import io.element.android.tests.testutils.FakeLifecycleOwner
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.lambda.lambdaRecorder
+import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.testWithLifecycleOwner
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -106,7 +107,8 @@ class BatteryOptimizationPresenterTest {
     @Test
     fun `present - should display banner, user continue, error case`() = runTest {
         val onOptimizationBannerDismissedResult = lambdaRecorder<Unit> { }
-        val requestDisablingBatteryOptimizationResult = lambdaRecorder<Boolean> { false }
+        // AGENT-PLATFORM: direct battery request only for UnifiedPush
+        val requestDisablingBatteryOptimizationResult = lambdaRecorder<Boolean, Boolean> { _ -> false }
         val presenter = createPresenter(
             pushDataStore = InMemoryPushDataStore(
                 initialShouldDisplayBatteryOptimizationBanner = true,
@@ -132,7 +134,8 @@ class BatteryOptimizationPresenterTest {
 
     @Test
     fun `present - should display banner, user continue, nominal case`() = runTest {
-        val requestDisablingBatteryOptimizationResult = lambdaRecorder<Boolean> { true }
+        // AGENT-PLATFORM: direct battery request only for UnifiedPush
+        val requestDisablingBatteryOptimizationResult = lambdaRecorder<Boolean, Boolean> { _ -> true }
         val batteryOptimization = FakeBatteryOptimization(
             isIgnoringBatteryOptimizationsResult = false,
             requestDisablingBatteryOptimizationResult = requestDisablingBatteryOptimizationResult
@@ -159,13 +162,41 @@ class BatteryOptimizationPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: direct battery request only for UnifiedPush
+    @Test
+    fun `present - the direct request is asked only when DirectBatteryRequest allows it`() = runTest {
+        for (allowed in listOf(false, true)) {
+            val requestDisablingBatteryOptimizationResult = lambdaRecorder<Boolean, Boolean> { _ -> true }
+            val presenter = createPresenter(
+                pushDataStore = InMemoryPushDataStore(
+                    initialShouldDisplayBatteryOptimizationBanner = true,
+                ),
+                batteryOptimization = FakeBatteryOptimization(
+                    isIgnoringBatteryOptimizationsResult = false,
+                    requestDisablingBatteryOptimizationResult = requestDisablingBatteryOptimizationResult,
+                ),
+                directBatteryRequest = FakeDirectBatteryRequest(allowed = allowed),
+            )
+            presenter.testWithLifecycleOwner {
+                skipItems(1)
+                awaitItem().eventSink(BatteryOptimizationEvent.RequestDisableOptimizations)
+                requestDisablingBatteryOptimizationResult.assertions().isCalledOnce().with(value(allowed))
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
     private fun createPresenter(
         pushDataStore: PushDataStore = InMemoryPushDataStore(),
         mutableBatteryOptimizationStore: MutableBatteryOptimizationStore = FakeMutableBatteryOptimizationStore(),
         batteryOptimization: BatteryOptimization = FakeBatteryOptimization(),
+        // AGENT-PLATFORM: direct battery request only for UnifiedPush
+        directBatteryRequest: DirectBatteryRequest = FakeDirectBatteryRequest(),
     ) = BatteryOptimizationPresenter(
         pushDataStore = pushDataStore,
         mutableBatteryOptimizationStore = mutableBatteryOptimizationStore,
-        batteryOptimization = batteryOptimization
+        // AGENT-PLATFORM: direct battery request only for UnifiedPush
+        batteryOptimization = batteryOptimization,
+        directBatteryRequest = directBatteryRequest,
     )
 }

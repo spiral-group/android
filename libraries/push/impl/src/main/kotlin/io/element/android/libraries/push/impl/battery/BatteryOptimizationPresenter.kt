@@ -29,6 +29,7 @@ class BatteryOptimizationPresenter(
     private val pushDataStore: PushDataStore,
     private val mutableBatteryOptimizationStore: MutableBatteryOptimizationStore,
     private val batteryOptimization: BatteryOptimization,
+    private val directBatteryRequest: DirectBatteryRequest, // AGENT-PLATFORM: play-package.md § 4.5, § 13 Q4
 ) : Presenter<BatteryOptimizationState> {
     @Composable
     override fun present(): BatteryOptimizationState {
@@ -53,13 +54,14 @@ class BatteryOptimizationPresenter(
                 BatteryOptimizationEvent.Dismiss -> coroutineScope.launch {
                     mutableBatteryOptimizationStore.onOptimizationBannerDismissed()
                 }
-                BatteryOptimizationEvent.RequestDisableOptimizations -> {
+                // AGENT-PLATFORM: direct battery request only for UnifiedPush
+                BatteryOptimizationEvent.RequestDisableOptimizations -> coroutineScope.launch {
                     isRequestSent = true
-                    if (batteryOptimization.requestDisablingBatteryOptimization().not()) {
+                    // AGENT-PLATFORM: the system's dialog only for UnifiedPush, the settings list on Firebase (DirectBatteryRequest)
+                    val askDirectly = directBatteryRequest.isAllowed()
+                    if (batteryOptimization.requestDisablingBatteryOptimization(askDirectly).not()) {
                         // If not able to perform the request, ensure that we do not display the banner again
-                        coroutineScope.launch {
-                            mutableBatteryOptimizationStore.onOptimizationBannerDismissed()
-                        }
+                        mutableBatteryOptimizationStore.onOptimizationBannerDismissed()
                     }
                 }
             }
