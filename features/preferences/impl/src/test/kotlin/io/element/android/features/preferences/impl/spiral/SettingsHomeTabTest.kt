@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import app.cash.molecule.RecompositionMode
 import com.google.common.truth.Truth.assertThat
 import io.element.android.compound.theme.Theme
 import io.element.android.features.hometabs.api.HomeRoute
@@ -79,6 +81,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Test
 import java.util.Locale
+import kotlin.coroutines.EmptyCoroutineContext
 
 class SettingsHomeTabTest : RobolectricTest() {
     private val testScope = TestScope()
@@ -90,6 +93,14 @@ class SettingsHomeTabTest : RobolectricTest() {
         val tab = createTab()
         assertThat(tab.tab).isEqualTo(HomeTab.Settings)
         assertThat(tab.fab).isNull()
+    }
+
+    @Test
+    fun `in the app the presenter recomposes on Android's frames`() {
+        // In Molecule's Immediate mode every list of the app kept its stretch after a pull to an end, and took no tap (2026-12-17)
+        val tab = createAppTab()
+        assertThat(tab.recomposition.first).isSameInstanceAs(AndroidUiDispatcher.Main)
+        assertThat(tab.recomposition.second).isEqualTo(RecompositionMode.ContextClock)
     }
 
     @Test
@@ -289,7 +300,14 @@ class SettingsHomeTabTest : RobolectricTest() {
         }
     }
 
+    /** The presenter recomposes on the test's dispatcher, which the tests drive. */
     private fun createTab(
+        versionFormatter: VersionFormatter = FakeVersionFormatter(),
+        hasPlatform: Boolean = true,
+        links: SpiralLinks = SpiralLinks("server.org"),
+    ) = createAppTab(versionFormatter, hasPlatform, links).apply { recomposition = EmptyCoroutineContext to RecompositionMode.Immediate }
+
+    private fun createAppTab(
         versionFormatter: VersionFormatter = FakeVersionFormatter(),
         hasPlatform: Boolean = true,
         links: SpiralLinks = SpiralLinks("server.org"),

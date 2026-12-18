@@ -13,6 +13,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import app.cash.molecule.RecompositionMode
@@ -39,6 +40,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.plus
+import kotlin.coroutines.CoroutineContext
 import io.element.android.libraries.androidutils.R as AndroidUtilsR
 
 /**
@@ -64,8 +67,19 @@ class SettingsHomeTab(
     override val badgeCount: Flow<Int> = flowOf(0)
     override val fab: HomeTabFab? = null
 
+    /**
+     * Where the presenter recomposes: on Android's frames, as Element's nodes do (`Node.launchMolecule`). In Molecule's Immediate mode
+     * on Home's `Dispatchers.Main.immediate`, Molecule's snapshot observer sent every write's apply notification inline, also in the
+     * middle of a draw, and while the presenter was alive every list of the app kept its stretch after a pull to an end: the stretch
+     * never went back and each tap was taken as catching it (Home's chats, Settings, every page over them; a Redmi and the emulator
+     * with animations on, 2026-12-17). On Android's frame clock that work is posted, after the draw. Tests drive it on their own
+     * dispatcher.
+     */
+    internal var recomposition: Pair<CoroutineContext, RecompositionMode> = AndroidUiDispatcher.Main to RecompositionMode.ContextClock
+
     override fun onHomeBuilt(homeScope: CoroutineScope) {
-        stateFlow = homeScope.launchMolecule(RecompositionMode.Immediate) { presenter.present() }
+        val (context, mode) = recomposition
+        stateFlow = (homeScope + context).launchMolecule(mode) { presenter.present() }
     }
 
     @Composable
