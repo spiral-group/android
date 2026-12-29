@@ -7,7 +7,10 @@
 package io.element.android.libraries.agentplatform.api
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.agentplatform.api.model.ProblemDetails
+import kotlinx.serialization.json.Json
 import org.junit.Test
+import kotlin.time.Instant
 
 class AgentPlatformProblemTypeTest {
     @Test
@@ -29,6 +32,30 @@ class AgentPlatformProblemTypeTest {
         // Backend 8cf369be: 409 /errors/push-append-taker-mismatch
         assertThat(AgentPlatformProblemType.from("/errors/push-append-taker-mismatch"))
             .isEqualTo(AgentPlatformProblemType.PushAppendTakerMismatch)
+    }
+
+    @Test
+    fun `phone lookup's problems are their own types, with their extension members`() {
+        // API.md «Phone number and contact lookup» § Problem types (backend 25330225)
+        listOf(
+            "/errors/phone-number-required" to AgentPlatformProblemType.PhoneNumberRequired,
+            "/errors/phone-not-for-this-account" to AgentPlatformProblemType.PhoneNotForThisAccount,
+            "/errors/phone-link-other-account" to AgentPlatformProblemType.PhoneLinkOtherAccount,
+            "/errors/phone-link-expired" to AgentPlatformProblemType.PhoneLinkExpired,
+            "/errors/phone-not-found" to AgentPlatformProblemType.PhoneNotFound,
+            "/errors/lookup-batch-too-large" to AgentPlatformProblemType.LookupBatchTooLarge,
+            "/errors/lookup-quota-reached" to AgentPlatformProblemType.LookupQuotaReached,
+            "/errors/phone-link-unavailable" to AgentPlatformProblemType.PhoneLinkUnavailable,
+        ).forEach { (uri, type) -> assertThat(AgentPlatformProblemType.from(uri)).isEqualTo(type) }
+        val json = Json { ignoreUnknownKeys = true }
+        val quota = json.decodeFromString<ProblemDetails>(
+            """{"type":"/errors/lookup-quota-reached","title":"t","status":429,"detail":"d","remaining":120,"resets_at":"2026-12-22T00:00:00Z"}""",
+        )
+        assertThat(quota.problemType).isEqualTo(AgentPlatformProblemType.LookupQuotaReached)
+        assertThat(quota.remaining).isEqualTo(120)
+        assertThat(quota.resetsAt).isEqualTo(Instant.parse("2026-12-22T00:00:00Z"))
+        val batch = json.decodeFromString<ProblemDetails>("""{"type":"/errors/lookup-batch-too-large","status":422,"max_batch":1000}""")
+        assertThat(batch.maxBatch).isEqualTo(1000)
     }
 
     @Test

@@ -11,11 +11,13 @@ import io.element.android.features.spiralcall.core.CallEnd
 import io.element.android.features.spiralcall.core.CallFailure
 import io.element.android.features.spiralcall.core.CallMedia
 import io.element.android.features.spiralcall.core.CallState
+import io.element.android.features.spiralcall.impl.session.OWN_IDENTITY
 import io.element.android.features.spiralcall.impl.session.OWN_USER
 import io.element.android.features.spiralcall.impl.session.PEER_USER
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRingState
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcJoinException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -27,6 +29,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 /** The registry's ring (K1–K3 § 6.3 rows 1–9) and its calls (§ 6.5), on the core's slots with every port faked. */
@@ -136,22 +139,23 @@ class DefaultCallRegistryTest {
 
     // endregion
 
-    // region Row 3: the room's call, seen once first
+    // region Row 3: the ring's call, live or over as Rust says
 
     @Test
-    fun `a room not synced yet reads no call first, the ring waits for the call, and ends when the caller gives up`() = runTest {
+    fun `a room not synced yet can't say, the ring waits for the call, and ends when the caller gives up`() = runTest {
         val r = Registry(this)
         val room = r.rooms.rooms.getValue(ROOM)
-        room.roomCalls.value = RoomCall(hasCall = false, isOtherDeviceOfMineIn = false)
         r.registry.ring(aRing())
         runCurrent()
         advanceTimeBy(5_000)
         assertThat(r.ringingId).isNotNull()
 
-        room.roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = false)
+        room.ringState = { Result.success(SpiralRingState.LIVE) }
+        room.roomUpdates.emit(Unit)
         runCurrent()
         assertThat(r.ringingId).isNotNull()
-        room.roomCalls.value = RoomCall(hasCall = false, isOtherDeviceOfMineIn = false)
+        room.ringState = { Result.success(SpiralRingState.ENDED) }
+        room.roomUpdates.emit(Unit)
         runCurrent()
         assertThat(r.ringingId).isNull()
         assertThat(r.missedEvents).containsExactly(EventId("\$ring1"))
@@ -174,7 +178,7 @@ class DefaultCallRegistryTest {
         val r = Registry(this)
         r.registry.ring(aRing())
         runCurrent()
-        r.rooms.rooms.getValue(ROOM).roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = true)
+        r.rooms.rooms.getValue(ROOM).otherDevice.value = true
         runCurrent()
         assertThat(r.ringingId).isNull()
         assertThat(r.missedEvents).isEmpty()
@@ -191,7 +195,8 @@ class DefaultCallRegistryTest {
         r.registry.ring(aRing(eventId = "\$redial"))
         runCurrent()
         // This account is in the room's call, but only by this device's own membership
-        r.rooms.rooms.getValue(ROOM).roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = false)
+        assertThat(r.rooms.rooms.getValue(ROOM).otherDevice.value).isFalse()
+        r.rooms.rooms.getValue(ROOM).roomUpdates.emit(Unit)
         runCurrent()
         assertThat(r.ringingId).isNotNull()
     }
@@ -203,7 +208,6 @@ class DefaultCallRegistryTest {
         startAndHangUp(r)
         advanceTimeBy(10 * 60_000)
         assertThat(r.registry.calls.value).isEmpty()
-        r.rooms.rooms.getValue(ROOM).roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = false)
         r.registry.ring(aRing(eventId = "\$redial"))
         runCurrent()
         assertThat(r.ringingId).isNotNull()
@@ -215,11 +219,10 @@ class DefaultCallRegistryTest {
         startAndHangUp(r)
         advanceTimeBy(5_000)
         val room = r.rooms.rooms.getValue(ROOM)
-        room.roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = false)
         r.registry.ring(aRing(eventId = "\$redial"))
         runCurrent()
         assertThat(r.ringingId).isNotNull()
-        room.roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = true)
+        room.otherDevice.value = true
         runCurrent()
         assertThat(r.ringingId).isNull()
         assertThat(r.missedEvents).isEmpty()
@@ -231,11 +234,32 @@ class DefaultCallRegistryTest {
         val r = Registry(this)
         r.registry.ring(aRing())
         runCurrent()
-        r.rooms.rooms.getValue(ROOM).roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = null)
+        r.rooms.rooms.getValue(ROOM).otherDevice.value = null
         runCurrent()
         assertThat(r.ringingId).isNotNull()
         advanceTimeBy(31_000)
         assertThat(r.missedEvents).containsExactly(EventId("\$ring1"))
+    }
+
+    @Test
+    fun `a call's voices are read through the registry while it has a session, and are silence before and after`() = runTest {
+        val r = Registry(this)
+        val id = anId()
+        val voices = r.registry.voiceLevelsOf(id)
+        assertThat(voices.loudest).isEqualTo(0.0)
+        val started = async { r.registry.start(id, ME, ROOM, CallMedia.AUDIO) }
+        runCurrent()
+        started.await()
+        advanceTimeBy(1_000)
+        r.sessions.transports.getValue(id).levels = mapOf(OWN_IDENTITY to 0.1)
+        assertThat(voices.levelOf(OWN_USER)).isEqualTo(0.1)
+        assertThat(voices.loudest).isEqualTo(0.1)
+        assertThat(r.registry.voiceLevelsOf("another").loudest).isEqualTo(0.0)
+        r.registry.hangUp(id)
+        advanceTimeBy(5_000)
+        assertThat(r.registry.session(id)).isNull()
+        assertThat(voices.levelOf(OWN_USER)).isEqualTo(0.0)
+        assertThat(voices.loudest).isEqualTo(0.0)
     }
 
     /** An outgoing call in [ROOM], hung up: it is in `ending` for its end tone's 650 ms. */
@@ -279,25 +303,27 @@ class DefaultCallRegistryTest {
     }
 
     @Test
-    fun `a decline not sent within 8 s goes to a job`() = runTest {
+    fun `a decline still being tried after 8 s goes on in a job, with its ring's server time and window`() = runTest {
         val r = Registry(this)
         r.rooms.declineResult = {
             delay(20_000)
-            true
+            DeclineSend.SENT
         }
         val declined = async { r.registry.decline("dead", aRing()) }
         advanceTimeBy(9_000)
         assertThat(declined.await()).isFalse()
-        assertThat(r.declineWork).containsExactly(EventId("\$ring1"))
+        // A ring of a process that died: its own time isn't known here, so any ring's 90 s from the decline
+        val expected = DeclineRequest(ME, ROOM, EventId("\$ring1"), aRing().timestamp, deadlineElapsedMs = 90_000, callerId = UserId(PEER_USER))
+        assertThat(r.declineWork).containsExactly(expected)
     }
 
     @Test
-    fun `a failed decline is tried once more after 2 s`() = runTest {
+    fun `a decline that didn't go out is tried again after 1 s`() = runTest {
         val r = Registry(this)
         var tries = 0
-        r.rooms.declineResult = { ++tries == 2 }
+        r.rooms.declineResult = { if (++tries == 2) DeclineSend.SENT else DeclineSend.TRANSIENT }
         val declined = async { r.registry.decline("dead", aRing()) }
-        advanceTimeBy(3_000)
+        advanceTimeBy(1_001)
         assertThat(declined.await()).isTrue()
         assertThat(tries).isEqualTo(2)
         assertThat(r.declineWork).isEmpty()
@@ -672,11 +698,12 @@ class DefaultCallRegistryTest {
         val room = r.rooms.rooms.getValue(ROOM)
         r.registry.ring(aRing(eventId = "\$first"))
         runCurrent()
-        room.roomCalls.value = RoomCall(hasCall = false, isOtherDeviceOfMineIn = false)
+        room.ringState = { Result.success(SpiralRingState.ENDED) }
+        room.roomUpdates.emit(Unit)
         runCurrent()
         assertThat(r.ringingId).isNull()
         // The peer calls again; this ring's room isn't read yet when the person answers
-        room.roomCalls.value = RoomCall(hasCall = true, isOtherDeviceOfMineIn = false)
+        room.ringState = { Result.success(SpiralRingState.LIVE) }
         r.rooms.openDelay = 10.seconds
         r.registry.ring(aRing(eventId = "\$second"))
         runCurrent()
@@ -946,6 +973,22 @@ class DefaultCallRegistryTest {
         assertThat(answer.await()).isEqualTo(CallStart.Gone)
         assertThat(r.service.started).isEmpty()
         assertThat(r.registry.slots.value.accepted).isNull()
+    }
+
+    @Test
+    fun `a room that never says whether it is a DM holds an answer back for 2 s at most`() = runTest {
+        val r = Registry(this)
+        // A room this phone hasn't synced, with no network: the lookup waits for the whole room list
+        r.rooms.isDmDelay = 1.days
+        r.registry.ring(aRing())
+        runCurrent()
+        val ringId = r.ringingId!!
+        val answer = async { r.registry.answer(ringId) }
+        advanceTimeBy(1_999)
+        assertThat(answer.isCompleted).isFalse()
+        advanceTimeBy(2)
+        assertThat(answer.await()).isEqualTo(CallStart.Started(ringId))
+        assertThat(r.registry.slots.value.active?.id).isEqualTo(ringId)
     }
 
     // Check of a fix: End after the start registered, before its screen was told, hangs that call up

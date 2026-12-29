@@ -46,7 +46,7 @@ internal suspend fun sendThroughRefusals(room: BaseRoom, sheet: SpiralSendRefusa
     }
 }
 
-private const val MAX_ASKS = 3
+internal const val MAX_ASKS = 3
 
 /**
  * A post's content sent raw into [room] as `m.room.message`, a refusal for devices or an identity put to [sheet] (the resolve sheet):

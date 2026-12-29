@@ -68,6 +68,7 @@ import io.element.android.features.feed.impl.components.SpiralFeedNoticeLines
 import io.element.android.features.feed.impl.components.SpiralFeedPendingCommentRow
 import io.element.android.features.feed.impl.components.SpiralFeedPostCard
 import io.element.android.features.feed.impl.components.SpiralFeedPostPlaceholders
+import io.element.android.features.feed.impl.components.rememberDraftFieldValue
 import io.element.android.features.feed.impl.components.rememberFeedLinkOpener
 import io.element.android.features.feed.impl.components.rememberFeedNow
 import io.element.android.features.feed.impl.components.text
@@ -198,6 +199,7 @@ fun SpiralFeedPostPageView(
             SpiralFeedRulesSheet(
                 rules = rules,
                 onAgree = { state.eventSink(FeedPostEvent.AgreeToRules) },
+                onDecline = { state.eventSink(FeedPostEvent.DeclineRules) },
                 agreeText = SpiralStrings.screen_feed_rules_agree_comment,
             )
         }
@@ -267,7 +269,9 @@ private fun PostList(
             )
             HorizontalDivider()
         }
-        state.comments?.let { comments -> comments(comments = comments, state = state, now = now, onOpenLink = openLink, onOpen = { latestOnOpen(it) }) }
+        state.comments?.let { comments ->
+            comments(comments = comments, state = state, now = now, onComment = onComment, onOpenLink = openLink, onOpen = { latestOnOpen(it) })
+        }
     }
 }
 
@@ -305,6 +309,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.comments(
     comments: FeedCommentsContent,
     state: FeedPostPageState,
     now: Instant,
+    onComment: () -> Unit,
     onOpenLink: (String) -> Unit,
     onOpen: (FeedTarget) -> Unit,
 ) {
@@ -358,7 +363,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.comments(
             canReply = item.canReply,
             isRevealed = item.comment.id in state.revealed,
             onReveal = { state.eventSink(FeedPostEvent.RevealComment(item.comment.id)) },
-            onReply = { state.eventSink(FeedPostEvent.ReplyTo(item.comment.id)) },
+            onReply = {
+                state.eventSink(FeedPostEvent.ReplyTo(item.comment.id))
+                onComment()
+            },
             onDelete = { state.eventSink(FeedPostEvent.DeleteComment(item.comment.id)) },
             onOpenLink = onOpenLink,
             // Someone else's visible comment, where the report's page is built
@@ -552,7 +560,6 @@ private fun CommentField(field: FeedCommentField, focusRequester: FocusRequester
                     Icon(imageVector = CompoundIcons.Close(), contentDescription = stringResource(SpiralStrings.a11y_feed_cancel_reply))
                 }
             }
-            LaunchedEffect(reply.id) { focusRequester.requestFocus() }
         }
         Row(
             modifier = Modifier
@@ -562,9 +569,10 @@ private fun CommentField(field: FeedCommentField, focusRequester: FocusRequester
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val style = ElementTheme.typography.fontBodyLgRegular.copy(color = ElementTheme.colors.textPrimary)
+            val draft = rememberDraftFieldValue(field.text) { eventSink(FeedPostEvent.TextChanged(it)) }
             BasicTextField(
-                value = field.text,
-                onValueChange = { eventSink(FeedPostEvent.TextChanged(it)) },
+                value = draft.value,
+                onValueChange = draft.onValueChange,
                 textStyle = style,
                 minLines = 1,
                 maxLines = 5,

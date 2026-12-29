@@ -13,11 +13,13 @@ import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.ToolLabel
 import io.element.android.libraries.agents.api.tools.ToolsRow
 import io.element.android.libraries.agents.api.tools.ToolsRowLine
+import io.element.android.libraries.eventformatter.api.SpiralCallWords
 import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.roomlist.SpiralMoveLine
 import io.element.android.libraries.matrix.api.roomlist.SpiralMoveSender
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseMessageLikeContent
@@ -38,8 +40,10 @@ import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.media.aMediaSource
 import io.element.android.libraries.matrix.test.permalink.FakePermalinkParser
+import io.element.android.libraries.matrix.test.room.aLocalLatestEvent
 import io.element.android.libraries.matrix.test.room.aRemoteLatestEvent
 import io.element.android.libraries.matrix.test.timeline.aProfileDetails
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.services.toolbox.impl.strings.AndroidStringProvider
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.json.JSONObject
@@ -48,6 +52,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
+import kotlin.time.Duration.Companion.seconds
 
 /** A vector for each kind of W10 § 5.2, with a chat of two, a group, and an own message. */
 @Config(qualifiers = "en")
@@ -61,6 +67,183 @@ class SpiralRoomLatestEventFormatterTest : RobolectricTest() {
             )
         }
     }
+
+    @Test
+    fun `a call reads how Rust says it went, the length after a dot, with no sender prefix in any room`() {
+        val formatter = createFormatter()
+        val cases = listOf(
+            aCall(SpiralCall.Outcome.Missed) to "Missed call",
+            aCall(SpiralCall.Outcome.Answered(lengthSecs = 89)) to "Incoming call · 1m",
+            aCall(SpiralCall.Outcome.Answered(lengthSecs = 1458), SpiralCall.Direction.Outgoing) to "Outgoing call · 24m",
+            aCall(SpiralCall.Outcome.Answered(lengthSecs = null)) to "Incoming call",
+            aCall(SpiralCall.Outcome.Cancelled, SpiralCall.Direction.Outgoing) to "Cancelled call",
+            aCall(SpiralCall.Outcome.Declined(isByMe = true)) to "You declined a call",
+            aCall(SpiralCall.Outcome.Declined(isByMe = false), SpiralCall.Direction.Outgoing) to "Call declined",
+            aCall(SpiralCall.Outcome.Group(lengthSecs = 725, isOwnJoined = false)) to "Group call · 12m",
+            aCall(SpiralCall.Outcome.GroupDeclined(isByMe = true)) to "Call ended",
+            aCall(SpiralCall.Outcome.Ended) to "Call ended",
+            aCall(SpiralCall.Outcome.Group(lengthSecs = 725, isOwnJoined = false)).copy(isMissed = true) to "Missed group call · 12m",
+            aCall(SpiralCall.Outcome.GroupDeclined(isByMe = false)).copy(isMissed = true) to "Missed group call",
+            aCall(SpiralCall.Outcome.Ended).copy(isMissed = true) to "Missed group call",
+            aCall(running(isCallerAlone = true)) to "\u2068Bob\u2069 started a call",
+            aCall(running(isCallerAlone = true, isOwnInCall = true), SpiralCall.Direction.Outgoing) to "Outgoing call",
+            aCall(running(isCallerAlone = false)) to "Call in progress",
+            aCall(running(isGroup = true)) to "Group call in progress",
+        )
+        cases.forEach { (call, text) ->
+            listOf(true, false).forEach { isDmRoom ->
+                val isOwn = call.direction == SpiralCall.Direction.Outgoing
+                val event = aRemoteLatestEvent(
+                    senderId = if (isOwn) A_USER_ID else bob,
+                    senderProfile = aProfileDetails("Bob"),
+                    content = aRing,
+                    isOwn = isOwn,
+                    spiralCall = call,
+                )
+                assertWithMessage("$call, a DM: $isDmRoom").that(formatter.format(event, isDmRoom = isDmRoom).toString()).isEqualTo(text)
+            }
+        }
+    }
+
+    // Review: the length's units are the app's language, as its words are, whatever the JVM's default says
+    @Test
+    @Config(qualifiers = "uk")
+    fun `a call's length is in the app's language`() {
+        val default = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val event = aRemoteLatestEvent(
+                senderId = bob,
+                senderProfile = aProfileDetails("Bob"),
+                content = aRing,
+                spiralCall = aCall(SpiralCall.Outcome.Answered(lengthSecs = 89)),
+            )
+            assertThat(createFormatter().format(event, isDmRoom = true).toString()).isEqualTo("Вхідний дзвінок · 1\u00A0хв")
+        } finally {
+            Locale.setDefault(default)
+        }
+    }
+
+    // RELEASE-1.0.5: a Persian length's digits are Persian, and a «·» beside «۱» reads as one; the language's separator (iOS's string)
+    @Test
+    @Config(qualifiers = "fa")
+    fun `a call's length is joined by the language's separator`() {
+        val resources = (RuntimeEnvironment.getApplication() as Context).resources
+        val event = aRemoteLatestEvent(
+            senderId = bob,
+            senderProfile = aProfileDetails("Bob"),
+            content = aRing,
+            spiralCall = aCall(SpiralCall.Outcome.Answered(lengthSecs = 89)),
+        )
+        val title = resources.getString(SpiralStrings.screen_native_call_tile_incoming)
+        val length = SpiralCallWords.listLengthText(89.seconds, resources.configuration.locales[0])
+        assertThat(createFormatter().format(event, isDmRoom = true).toString()).isEqualTo("$title\u060C $length")
+    }
+
+    @Test
+    fun `my own ring, still sending, reads as Rust's answer too`() {
+        val event = aLocalLatestEvent(
+            content = aRing,
+            isSending = true,
+            spiralCall = aCall(running(isCallerAlone = true, isOwnInCall = true), SpiralCall.Direction.Outgoing),
+        )
+        listOf(true, false).forEach { isDmRoom ->
+            assertThat(createFormatter().format(event, isDmRoom = isDmRoom).toString()).isEqualTo("Outgoing call")
+        }
+    }
+
+    // call-outcome.json's answers (the SDK's, 1.0.5) as the row draws them: in the tile's own words, as iOS's tests word them, with the
+    // length the vectors give
+    @Test
+    fun `every call-outcome vector's row reads in the tile's words`() {
+        val bytes = File(CALL_VECTORS).readBytes()
+        assertThat(MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }).isEqualTo(CALL_VECTORS_SHA256)
+        val cases = JSONObject(bytes.decodeToString()).getJSONArray("facts_cases")
+        assertThat(cases.length()).isEqualTo(75)
+        val formatter = createFormatter()
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val expect = case.getJSONObject("expect")
+            val call = expect.toCall()
+            val event = aRemoteLatestEvent(senderId = bob, senderProfile = aProfileDetails("Bob"), content = aRing, spiralCall = call)
+            val wanted = rowWords(expect)
+            assertWithMessage(case.getString("name")).that(formatter.format(event, isDmRoom = case.getJSONObject("facts").getBoolean("is_dm")).toString())
+                .isEqualTo(wanted)
+            // The missed look is `is_missed`'s alone, never the outcome's
+            val isMissed = expect.getBoolean("is_missed")
+            assertWithMessage("${case.getString("name")}: colour").that(SpiralCallWords.tone(call) == SpiralCallWords.Tone.Critical).isEqualTo(isMissed)
+            assertWithMessage("${case.getString("name")}: icon").that(SpiralCallWords.icon(call) == SpiralCallWords.Icon.Missed).isEqualTo(isMissed)
+        }
+    }
+
+    /** The words iOS's vector test expects of each outcome, with Rust's length. */
+    private fun rowWords(expect: JSONObject): String {
+        val outcome = expect.getString("outcome")
+        // Rust's length, as the vectors give it: the test words it as the lists do
+        val length = if (expect.has("length_secs") && !expect.isNull("length_secs")) lengthInWords(expect.getLong("length_secs")) else null
+        val isOutgoing = expect.getString("direction") == "outgoing"
+        val title = when (outcome) {
+            // Who rang, and no more
+            "ringing" -> "\u2068Bob\u2069 started a call"
+            "declined" -> if (expect.getBoolean("by_me")) "You declined a call" else "Call declined"
+            "group_declined", "ended" -> if (expect.getBoolean("is_missed")) "Missed group call" else "Call ended"
+            "missed" -> "Missed call"
+            "cancelled" -> "Cancelled call"
+            "answered" -> if (isOutgoing) "Outgoing call" else "Incoming call"
+            "group" -> if (expect.getBoolean("is_missed")) "Missed group call" else "Group call"
+            "running" -> when {
+                expect.getBoolean("is_group") -> "Group call in progress"
+                expect.getBoolean("caller_alone") -> if (isOutgoing) "Outgoing call" else "\u2068Bob\u2069 started a call"
+                else -> "Call in progress"
+            }
+            else -> error("an outcome the vectors don't define: $outcome")
+        }
+        return listOfNotNull(title, length.takeIf { outcome == "answered" || outcome == "group" }).joinToString(" · ")
+    }
+
+    /** As the lists have it: whole minutes, and seconds only under one. */
+    private fun lengthInWords(secs: Long): String =
+        listOfNotNull(
+            (secs / 3600).takeIf { it > 0 }?.let { "${it}h" },
+            (secs / 60 % 60).takeIf { it > 0 }?.let { "${it}m" },
+            secs.takeIf { it < 60 }?.let { "${it}s" },
+        ).joinToString("\u00A0")
+
+    private fun JSONObject.toCall(): SpiralCall {
+        fun longOrNull(key: String) = if (isNull(key)) null else getLong(key)
+        return SpiralCall(
+            outcome = when (val outcome = getString("outcome")) {
+                "running" -> SpiralCall.Outcome.Running(
+                    startedMillis = longOrNull("started_ts"),
+                    isGroup = getBoolean("is_group"),
+                    isCallerAlone = getBoolean("caller_alone"),
+                    isOwnInCall = getBoolean("own_in_call"),
+                    canJoin = getBoolean("can_join"),
+                )
+                "ringing" -> SpiralCall.Outcome.Ringing
+                "declined" -> SpiralCall.Outcome.Declined(getBoolean("by_me"))
+                "missed" -> SpiralCall.Outcome.Missed
+                "cancelled" -> SpiralCall.Outcome.Cancelled
+                "answered" -> SpiralCall.Outcome.Answered(longOrNull("length_secs"))
+                "group" -> SpiralCall.Outcome.Group(longOrNull("length_secs"), getBoolean("own_joined"))
+                "group_declined" -> SpiralCall.Outcome.GroupDeclined(getBoolean("by_me"))
+                "ended" -> SpiralCall.Outcome.Ended
+                else -> error("an outcome the vectors don't define: $outcome")
+            },
+            kind = if (getString("kind") == "voice") SpiralCall.Kind.Voice else SpiralCall.Kind.Video,
+            direction = if (getString("direction") == "outgoing") SpiralCall.Direction.Outgoing else SpiralCall.Direction.Incoming,
+            isMissed = getBoolean("is_missed"),
+            ringsUntilMillis = if (optBoolean("rings")) 30_000 else null,
+        )
+    }
+
+    private val aRing = CallNotifyContent(CallIntent.AUDIO, emptyList(), activeMembers = emptyList(), isJoined = false, callStartTsMillis = null)
+
+    private fun aCall(outcome: SpiralCall.Outcome, direction: SpiralCall.Direction = SpiralCall.Direction.Incoming) =
+        SpiralCall(outcome, SpiralCall.Kind.Voice, direction, isMissed = outcome == SpiralCall.Outcome.Missed, ringsUntilMillis = null)
+
+    private fun running(isGroup: Boolean = false, isCallerAlone: Boolean = false, isOwnInCall: Boolean = false) =
+        SpiralCall.Outcome.Running(null, isGroup, isCallerAlone, isOwnInCall, canJoin = true)
 
     @Test
     fun `an undecryptable message says why where iOS does`() {
@@ -118,6 +301,21 @@ class SpiralRoomLatestEventFormatterTest : RobolectricTest() {
             val event = aRemoteLatestEvent(senderId = bob, senderProfile = aProfileDetails("Bob"), content = toolsState, spiralRow = row)
             assertThat(formatter.format(event, isDmRoom = isDmRoom).toString()).isEqualTo(text)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "fa")
+    fun `an agent's tools are a list in the language's separator`() {
+        val tools = listOf(ToolLabel(RoomToolKind.Translate, language = "uk"), ToolLabel(RoomToolKind.Summarize, language = null))
+        val event = aRemoteLatestEvent(
+            senderId = bob,
+            senderProfile = aProfileDetails("Bob"),
+            content = toolsState,
+            spiralRow = ToolsRow(lines = listOf(ToolsRowLine.Snapshot(tools)), isByYou = false),
+        )
+        val text = createFormatter().format(event, isDmRoom = true).toString()
+        assertThat(text).contains("\u060C ")
+        assertThat(text).doesNotContain("\u00B7")
     }
 
     @Test
@@ -236,11 +434,21 @@ class SpiralRoomLatestEventFormatterTest : RobolectricTest() {
     }
 
     private fun createFormatter(titles: SpiralTemplateTitles = SpiralTemplateTitles.None) =
-        SpiralRoomLatestEventFormatter(defaultFormatter = createDefaultFormatter(titles), sp = strings)
+        SpiralRoomLatestEventFormatter(
+            defaultFormatter = createDefaultFormatter(titles),
+            sp = strings,
+            resources = (RuntimeEnvironment.getApplication() as Context).resources,
+        )
 
     private val bob = UserId("@bob:domain")
 
     private companion object {
+        // The device tests' copy (libraries/matrix/impl androidTest), from the module's directory
+        const val CALL_VECTORS = "../../matrix/impl/src/androidTest/assets/vectors/call-outcome.json"
+
+        // crates/spiral-platform/tests/vectors/SHA256 of the SDK at d359c260a (Kotlin SDK 26.12.17-spiral.19); iOS's copy is the same
+        const val CALL_VECTORS_SHA256 = "a94a289a818327753357225dcf7cd8a87b34cff0b3ccb8bc203bf642e34a13c7"
+
         // The device test's copy (libraries/matrix/impl androidTest), from the module's directory
         const val ROOM_LIST_VECTORS = "../../matrix/impl/src/androidTest/assets/vectors/room-list-line-vectors.json"
 

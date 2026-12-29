@@ -18,7 +18,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class FeedActivityEntry(
     /**
-     * Who did it, newest first: up to three people of a like group ("Taras and 3 others"), the comment's author. Never empty.
+     * Who did it, newest first: up to three people of a like group ("Victor and 3 others"), the comment's author. Never empty.
      */
     val actors: List<FeedAuthor>,
     /**

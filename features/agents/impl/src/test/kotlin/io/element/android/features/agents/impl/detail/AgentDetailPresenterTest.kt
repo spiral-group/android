@@ -17,16 +17,14 @@ import io.element.android.libraries.agents.api.AgentsRead
 import io.element.android.libraries.agents.api.AgentsRepository
 import io.element.android.libraries.agents.api.AgentsResource
 import io.element.android.libraries.agents.api.AgentsResult
+import io.element.android.libraries.agents.api.OwnerDmMembership
 import io.element.android.libraries.agents.api.OwnerDmReinvite
 import io.element.android.libraries.agents.api.OwnerDmReinviteResult
 import io.element.android.libraries.agents.api.model.AgentEdit
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.AgentKind
-import io.element.android.libraries.agents.api.model.AgentVerificationState
 import io.element.android.libraries.agents.api.model.BlockedContact
-import io.element.android.libraries.agents.api.model.NeedsActionItem
 import io.element.android.libraries.agents.api.model.Paged
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.rules.AgentRoomTitle
 import io.element.android.libraries.agents.test.AN_AGENTS_INSTANT
 import io.element.android.libraries.agents.test.AN_AGENT_ID
@@ -40,7 +38,6 @@ import io.element.android.libraries.agents.test.anAgentDetail
 import io.element.android.libraries.agents.test.anAgentPage
 import io.element.android.libraries.agents.test.anAgentRoom
 import io.element.android.libraries.agents.test.anAgentSpace
-import io.element.android.libraries.agents.test.anAgentVerification
 import io.element.android.libraries.agents.test.anApproval
 import io.element.android.libraries.agents.test.someAgentSpaces
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
@@ -48,6 +45,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
+import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevels
 import io.element.android.libraries.matrix.api.spiral.SpiralAgentGrantException
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
@@ -55,6 +53,7 @@ import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.room.aRoomSummary
+import io.element.android.libraries.matrix.test.room.defaultRoomPowerLevelValues
 import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
 import io.element.android.libraries.roomselect.api.RoomSelectFilter
@@ -62,6 +61,7 @@ import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.tests.testutils.FakeLifecycleOwner
 import io.element.android.tests.testutils.testWithLifecycleOwner
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -171,18 +171,14 @@ class AgentDetailPresenterTest {
         }
     }
 
+    // Any app can send a link to an agent's page: it would stay nameless, its rows leading to settings nobody can read
     @Test
-    fun `the banner counts the requests that still wait and opens the first, and none read is no banner`() = runTest {
-        val waiting = anAgentVerification(id = VerificationId.of("first"))
-        val second = anAgentVerification(id = VerificationId.of("second"), state = AgentVerificationState.Waiting)
-        val done = anAgentVerification(id = VerificationId.of("done"), state = AgentVerificationState.Confirmed)
-        store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(verifications = null))
+    fun `an agent that isn't the person's leaves no page, and one that couldn't be read does`() = runTest {
+        store.givenRead(AgentsResource.Agent(AN_AGENT_ID), AgentsRead.Failed(AgentsError.Forbidden))
         createAgentDetailPresenter().testOnScreen {
-            assertThat(awaitLast().verifications).isNull()
-            store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(verifications = listOf(done)))
-            assertThat(awaitLast().verifications).isNull()
-            store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(verifications = listOf(waiting, done, second)))
-            assertThat(awaitLast().verifications).isEqualTo(VerificationBanner(count = 2, first = VerificationId.of("first")))
+            assertThat(awaitLast().isGone).isTrue()
+            store.givenRead(AgentsResource.Agent(AN_AGENT_ID), AgentsRead.Failed(AgentsError.Transport))
+            assertThat(awaitLast().isGone).isFalse()
         }
     }
 
@@ -199,10 +195,9 @@ class AgentDetailPresenterTest {
 
     @Test
     fun `waiting counts this agent's cards only, blocked the first page, with a plus when there are more`() = runTest {
-        val mine = NeedsActionItem.ApprovalCard(anApproval())
-        val others = NeedsActionItem.ApprovalCard(anApproval(agentId = AgentId.of("other")))
-        val verification = NeedsActionItem.VerificationRequest(anAgentVerification())
-        store.givenLoaded(AgentsResource.NeedsAction, aNeedsAction(items = listOf(mine, others, verification)))
+        val mine = anApproval()
+        val others = anApproval(agentId = AgentId.of("other"))
+        store.givenLoaded(AgentsResource.NeedsAction, aNeedsAction(approvals = listOf(mine, others)))
         store.givenLoaded(AgentsResource.Blocks(AN_AGENT_ID), Paged(persistentListOf(aBlock("a"), aBlock("b")), nextCursor = null))
         createAgentDetailPresenter().testOnScreen {
             val state = awaitLast()
@@ -365,7 +360,7 @@ class AgentDetailPresenterTest {
             awaitLast().eventSink(AgentDetailEvent.Message)
             awaitLast()
             assertThat(reinvite.asked).hasSize(1)
-            answer.complete(OwnerDmReinviteResult.Room(repaired))
+            answer.complete(OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited))
             assertThat(awaitLast().isOpeningChat).isFalse()
             assertThat(navigator.openedRooms).containsExactly(repaired)
         }
@@ -377,7 +372,7 @@ class AgentDetailPresenterTest {
             // A chat with the agent the person is in, and its invite pending: neither is the one the agent can reach them in
             client.givenFindDmResult(Result.success(ownDm))
             summaries.value = listOf(aPendingInviteFromTheAgent())
-            val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired) })
+            val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited) })
             store.givenLoaded(AgentsResource.Spaces, someAgentSpaces())
             store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(detail = anAgentDetail(isOwnerDmReachable = false)))
             createAgentDetailPresenter(reinvite = reinvite).testOnScreen {
@@ -456,7 +451,7 @@ class AgentDetailPresenterTest {
     fun `an owner DM the page names that doesn't come in 3 seconds is given back by the platform, never another chat`() = runTest {
         val named = RoomId("!owner-dm:spiral.md")
         summaries.value = listOf(aPendingInviteFromTheAgent())
-        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired) })
+        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited) })
         store.givenLoaded(AgentsResource.Spaces, someAgentSpaces())
         store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(detail = anAgentDetail(ownerDmRoomId = named)))
         createAgentDetailPresenter(reinvite = reinvite).testOnScreen {
@@ -474,7 +469,7 @@ class AgentDetailPresenterTest {
     @Test
     fun `a re-invite gets its share of Message's deadline to wait for its room, so one that succeeds late opens it`() = runTest {
         val named = RoomId("!owner-dm:spiral.md")
-        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired) })
+        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited) })
         store.givenLoaded(AgentsResource.Spaces, someAgentSpaces())
         store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(detail = anAgentDetail(ownerDmRoomId = named)))
         createAgentDetailPresenter(reinvite = reinvite).testOnScreen {
@@ -493,7 +488,7 @@ class AgentDetailPresenterTest {
         // The room list leaves out rooms the person left: the room's own membership says it
         summaries.value = listOf(aPendingInviteFromTheAgent())
         client.getRoomInfoLambda = { Result.success(aRoomOnTheDevice(named, CurrentUserMembership.LEFT).info) }
-        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired) })
+        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited) })
         store.givenLoaded(AgentsResource.Spaces, someAgentSpaces())
         store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(detail = anAgentDetail(ownerDmRoomId = named)))
         createAgentDetailPresenter(reinvite = reinvite).testOnScreen {
@@ -563,7 +558,7 @@ class AgentDetailPresenterTest {
     fun `while a read says the person can't be reached, the owner DM the page names isn't opened and the platform is asked`() = runTest {
         val named = RoomId("!owner-dm:spiral.md")
         summaries.value = listOf(aRoomOnTheDevice(named, CurrentUserMembership.JOINED))
-        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired) })
+        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited) })
         store.givenLoaded(AgentsResource.Spaces, someAgentSpaces())
         store.givenLoaded(
             AgentsResource.Agent(AN_AGENT_ID),
@@ -581,7 +576,7 @@ class AgentDetailPresenterTest {
     fun `a chat that couldn't be looked for on the device is given back by the platform`() = runTest {
         client.givenFindDmResult(Result.failure(IllegalStateException("no sync")))
         store.givenLoaded(AgentsResource.Spaces, someAgentSpaces())
-        createAgentDetailPresenter(reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired) })).testOnScreen {
+        createAgentDetailPresenter(reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited) })).testOnScreen {
             awaitLast().eventSink(AgentDetailEvent.Message)
             awaitLast()
             assertThat(navigator.openedRooms).containsExactly(repaired)
@@ -605,7 +600,7 @@ class AgentDetailPresenterTest {
             asked.await()
             cancelAndIgnoreRemainingEvents()
         }
-        answer.complete(OwnerDmReinviteResult.Room(repaired))
+        answer.complete(OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited))
         advanceTimeBy(11.seconds)
         assertThat(navigator.openedRooms).isEmpty()
     }
@@ -645,8 +640,8 @@ class AgentDetailPresenterTest {
         summaries.value = listOf(
             // A chat of two
             aRoomSummary(info = aRoomInfo(id = RoomId("!two:spiral.md"), isDirect = true, activeMembersCount = 2)),
-            // It is there already
-            aRoomSummary(info = aRoomInfo(id = RoomId("!group:spiral.md"), activeMembersCount = 5)),
+            // It is there already, in a group the person may invite into: nothing to pick, and no «may not invite» line
+            aGroupOnTheDevice(RoomId("!group:spiral.md"), canOwnUserInvite = true),
         )
         createAgentDetailPresenter().testOnScreen {
             awaitLast().eventSink(AgentDetailEvent.AddToChat)
@@ -659,9 +654,24 @@ class AgentDetailPresenterTest {
     }
 
     @Test
+    fun `groups none of which lets the person invite say why instead of an empty picker`() = runTest {
+        store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(rooms = emptyList()))
+        summaries.value = listOf(
+            aGroupOnTheDevice(RoomId("!closed:spiral.md"), canOwnUserInvite = false),
+            // Power levels not in the store yet: not offered either
+            aRoomSummary(info = aRoomInfo(id = RoomId("!unknown:spiral.md"), activeMembersCount = 4, roomPowerLevels = null)),
+        )
+        createAgentDetailPresenter().testOnScreen {
+            awaitLast().eventSink(AgentDetailEvent.AddToChat)
+            assertThat(awaitLast().addToChat).isEqualTo(AddToChatState.NoneMayInvite)
+            assertThat(navigator.pickers).isEmpty()
+        }
+    }
+
+    @Test
     fun `the picker leaves out the chats the agent is in`() = runTest {
         store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage(rooms = listOf(anAgentRoom(roomId = RoomId("!group:spiral.md")))))
-        summaries.value = listOf(aRoomSummary(info = aRoomInfo(id = RoomId("!other:spiral.md"), activeMembersCount = 3)))
+        summaries.value = listOf(aGroupOnTheDevice(RoomId("!other:spiral.md"), canOwnUserInvite = true))
         createAgentDetailPresenter().testOnScreen {
             awaitLast().eventSink(AgentDetailEvent.AddToChat)
             awaitLast()
@@ -732,6 +742,21 @@ class AgentDetailPresenterTest {
         val kicks = mutableListOf<UserId>()
         val room = givenGroup(inviteResult = Result.failure(IllegalStateException()), member = RoomMembershipState.INVITE, kicks = kicks)
         val repository = FakeAgentsRepository(joinRoomResult = { _, _ -> AgentsResult.Failure(AgentsError.Transport) })
+        store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage())
+        createAgentDetailPresenter(repository).testOnScreen {
+            awaitLast()
+            pickedRooms.send(room)
+            assertThat(awaitLast().addToChat).isEqualTo(AddToChatState.Failed)
+            assertThat(kicks).isEmpty()
+        }
+    }
+
+    @Test
+    fun `a re-invite that succeeds for an agent invited before isn't withdrawn when the join fails`() = runTest {
+        val kicks = mutableListOf<UserId>()
+        // A member invited the agent before this attempt: that invite isn't this attempt's to take back
+        val room = givenGroup(inviteResult = Result.success(Unit), member = RoomMembershipState.INVITE, kicks = kicks)
+        val repository = FakeAgentsRepository(joinRoomResult = { _, _ -> AgentsResult.Failure(AgentsError.Server(502)) })
         store.givenLoaded(AgentsResource.Agent(AN_AGENT_ID), anAgentPage())
         createAgentDetailPresenter(repository).testOnScreen {
             awaitLast()
@@ -832,6 +857,14 @@ class AgentDetailPresenterTest {
     }
 
     private val repaired = RoomId("!repaired:spiral.md")
+
+    private fun aGroupOnTheDevice(roomId: RoomId, canOwnUserInvite: Boolean) = aRoomSummary(
+        info = aRoomInfo(
+            id = roomId,
+            activeMembersCount = 3,
+            roomPowerLevels = RoomPowerLevels(defaultRoomPowerLevelValues(), persistentMapOf(), canOwnUserInvite),
+        ),
+    )
 
     private fun aRoomOnTheDevice(roomId: RoomId, membership: CurrentUserMembership) = aRoomSummary(
         info = aRoomInfo(id = roomId, isDirect = true, currentUserMembership = membership, inviter = aRoomMember(userId = AN_AGENT_USER_ID)),

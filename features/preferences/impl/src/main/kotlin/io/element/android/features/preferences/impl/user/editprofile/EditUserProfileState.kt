@@ -8,15 +8,19 @@
 
 package io.element.android.features.preferences.impl.user.editprofile
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Immutable
+import io.element.android.features.preferences.impl.spiral.bio.ProfileBioState // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.ui.media.AvatarAction
 import io.element.android.libraries.permissions.api.PermissionsState
 import kotlinx.collections.immutable.ImmutableList
 
+@Immutable
 data class EditUserProfileState(
     val userId: UserId,
-    val displayName: String,
+    val displayName: TextFieldState,
     val userAvatarUrl: String?,
     val avatarActions: ImmutableList<AvatarAction>,
     val saveButtonEnabled: Boolean,
@@ -24,5 +28,6 @@ data class EditUserProfileState(
     val cameraPermissionState: PermissionsState,
     val canChangeDisplayName: Boolean,
     val canChangeAvatarUrl: Boolean,
+    val bio: ProfileBioState, // AGENT-PLATFORM: one's own bio, Spiral's profile field
     val eventSink: (EditUserProfileEvent) -> Unit
 )

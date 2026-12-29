@@ -87,5 +87,9 @@ private fun SemanticColors.ownBubbleInk(fill: Color): SemanticColors {
         bgSubtleTertiary = darker,
         borderInteractiveSecondary = ink.copy(alpha = 0.45f),
         separatorPrimary = ink.copy(alpha = 0.45f),
+        // A poll's answer is a radio button or a checkbox since Element's v26.12.3: its ring and its fill white, as its icons were
+        // (a checkbox's tick is textOnSolidPrimary, the blue: Checkbox.kt)
+        borderInteractivePrimary = ink,
+        bgAccentRest = ink,
     )
 }

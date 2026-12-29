@@ -7,6 +7,8 @@
 package io.element.android.libraries.agents.api.tools
 
 import androidx.compose.runtime.Immutable
+import io.element.android.libraries.agents.api.model.AgentId
+import io.element.android.libraries.agents.api.model.RoomToolsRead
 import io.element.android.libraries.matrix.api.roomlist.SpiralLatestEventRow
 
 /*
@@ -311,6 +313,132 @@ sealed interface ToolRowTap {
 
     /** The read-only page, from the public fields. */
     data object Detail : ToolRowTap
+}
+
+/**
+ * A chat's «Call translation» (ADR-0094 D9): «in calls here I listen in [language]; if nobody translates, my assistant does». The listening
+ * language is kept on this phone; the server's `live_translate` tool is armed only while the second half is on.
+ *
+ * @property isEnabled the person listens in [language] in this chat's calls.
+ * @property language a voice catalog code; empty while off.
+ * @property translatesIfNobodyDoes the server's tool is armed.
+ * @property toolId the armed tool.
+ * @property agentId the person's agent it is armed for, or would be; null when none of theirs is in the chat.
+ * @property isEditable whether it can be changed here: not one set for some speakers only, which is only turned off.
+ * @property blocked why no assistant of theirs translates here, as far as the chat says: that there is none, or nothing. The other reasons come
+ * with a store ([CallTranslationStep.Store]). Not read in what is wanted.
+ */
+@Immutable
+data class CallTranslationTool(
+    val isEnabled: Boolean,
+    val language: String,
+    val translatesIfNobodyDoes: Boolean,
+    val toolId: String?,
+    val agentId: AgentId?,
+    val isEditable: Boolean,
+    val blocked: CallTranslationBlock? = null,
+)
+
+/** Why the person's assistant doesn't translate in a chat though they want it to: only what is certain. */
+enum class CallTranslationBlock {
+    /** They have no assistant in the chat. */
+    NoAssistant,
+
+    /** They haven't allowed AI. */
+    AiNotAllowed,
+
+    /** The assistant has as many tools on in the chat as it can have. */
+    CapReached,
+
+    /** It would never translate here: a chat of two, or an assistant that joins no calls. */
+    NotHere,
+}
+
+/**
+ * What the person did that a store is for: the SDK decides by it alone who is asked about AI and whether the assistant is wanted. Of several
+ * that one store is for, the first in this order; for one that turns the call translation off it makes no difference.
+ */
+sealed interface CallTranslationGesture {
+    /**
+     * Turned the call translation on. [neverAnswered]: the server has no decision of theirs about AI on this version of the text, and this
+     * phone remembers no «Not now»; false when that isn't known. Worked out as each store begins.
+     */
+    data class TurnedOn(val neverAnswered: Boolean) : CallTranslationGesture
+
+    /** Turned «my assistant translates» on or off. */
+    data object AssistantRow : CallTranslationGesture
+
+    /** Picked another language, and nothing else. [neverAnswered] as in [TurnedOn]. */
+    data class Language(val neverAnswered: Boolean) : CallTranslationGesture
+
+    /** Any of these from the call, where nobody is asked. [isLanguage]: it was the language alone. */
+    data class InCall(val isLanguage: Boolean) : CallTranslationGesture
+
+    /** The same store again after its question about AI was answered «Not now». [wasRow]: it was for [AssistantRow]. */
+    data class AfterNotNow(val wasRow: Boolean) : CallTranslationGesture
+}
+
+/** What to do next in a [CallTranslationWrite]. */
+sealed interface CallTranslationStep {
+    /** Read the room's tools, then [CallTranslationWrite.roomRead]. */
+    data object ReadRoom : CallTranslationStep
+
+    /**
+     * Arm, an edit when [replacesToolId] names a tool, then [CallTranslationWrite.armed]. Refused for the want of the person's AI consent they
+     * are asked for it, once in a store, only if [asksForAi]; else the refusal goes back as it came.
+     */
+    data class Arm(val agentId: AgentId, val language: String, val replacesToolId: String?, val asksForAi: Boolean) : CallTranslationStep
+
+    /** Turn it off, then [CallTranslationWrite.disabled]. */
+    data class Disable(val agentId: AgentId, val toolId: String) : CallTranslationStep
+
+    /**
+     * Keep [listenLanguage] on this phone, or none: stored. With [blocked] the person only listens in it, and that is why their assistant
+     * doesn't translate.
+     */
+    data class Store(val listenLanguage: String?, val blocked: CallTranslationBlock?, override val remembersNotNow: Boolean) : End
+
+    /** The change was refused, and their tool runs as it did: nothing is kept, and what was before stands, with the reason. */
+    data class Refused(val block: CallTranslationBlock, override val remembersNotNow: Boolean) : End
+
+    /** Failed: nothing is kept, and what was before stands. */
+    data class Failed(override val remembersNotNow: Boolean) : End
+
+    /** The last step. */
+    sealed interface End : CallTranslationStep {
+        /** They said «Not now» to a question that is put only once: this phone keeps that, whatever came of the store. */
+        val remembersNotNow: Boolean
+    }
+}
+
+/** How an arm of the call translation went. */
+sealed interface CallTranslationArm {
+    data object Armed : CallTranslationArm
+
+    /** The person was asked about AI, and said «Not now» or closed the question. */
+    data object NotNow : CallTranslationArm
+
+    /** They were to be asked, and there was no page left to ask on. */
+    data object NotAsked : CallTranslationArm
+
+    /** As the server answered: the SDK tells a refusal from a failure. */
+    data class Failed(val error: ToolWriteError) : CallTranslationArm
+}
+
+/**
+ * One store of a chat's call translation, step by step, as the SDK plans it: [start], then each step done and answered with the method it
+ * names, until a [CallTranslationStep.End]. One at a time in a chat; an answer out of turn fails it. It holds memory of the SDK's: close it.
+ */
+interface CallTranslationWrite : AutoCloseable {
+    fun start(): CallTranslationStep
+
+    /** [room] is null when it couldn't be read, which is no answer; [listenLanguage] what this phone keeps for the chat. */
+    fun roomRead(room: RoomToolsRead?, listenLanguage: String?): CallTranslationStep
+
+    fun armed(arm: CallTranslationArm): CallTranslationStep
+
+    /** The turn-off's answer as it came: its HTTP [status], 0 when none did, and its [body]. Which answers mean off is the SDK's to say. */
+    fun disabled(status: Int, body: String): CallTranslationStep
 }
 
 /** The kind of [ToolParams], case for case; null for one newer than this build. */

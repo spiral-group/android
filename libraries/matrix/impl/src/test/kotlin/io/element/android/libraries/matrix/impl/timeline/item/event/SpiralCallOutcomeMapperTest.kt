@@ -35,6 +35,7 @@ class SpiralCallOutcomeMapperTest {
                     firstJoinedTsMillis = 3u,
                     ownUserJoined = true,
                     endedTsMillis = 4u,
+                    agentsAnswer = true,
                 ),
             )
         )
@@ -54,6 +55,7 @@ class SpiralCallOutcomeMapperTest {
                     firstJoinedTimestamp = 3L,
                     ownUserJoined = true,
                     endedTimestamp = 4L,
+                    agentsAnswer = true,
                 ),
             )
         )
@@ -70,11 +72,11 @@ class SpiralCallOutcomeMapperTest {
                 isJoined = false,
                 notificationType = null,
                 lifetimeMs = null,
-                outcome = RtcCallOutcome(emptyList(), null, emptyList(), null, false, null),
+                outcome = RtcCallOutcome(emptyList(), null, emptyList(), null, false, null, false),
             )
         ) as CallNotifyContent
         assertThat(result.notificationType).isNull()
         assertThat(result.lifetimeMillis).isNull()
-        assertThat(result.outcome).isEqualTo(SpiralCallOutcome(emptyList(), null, emptyList(), null, false, null))
+        assertThat(result.outcome).isEqualTo(SpiralCallOutcome(emptyList(), null, emptyList(), null, false, null, false))
     }
 }

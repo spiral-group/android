@@ -36,6 +36,15 @@ class SpiralLinks(host: String, private val appClipBundleId: String? = null) {
     /** Whether only this app should answer [uri]. Its scheme and host decide, whatever is wrong with the rest. */
     fun ownUri(uri: String): OwnUri = UriParts.parse(uri)?.let(::ownUri) ?: OwnUri.None
 
+    /** What the page that confirms a phone number answers in [uri]; null when it isn't that page's way back. Only a web link is one. */
+    fun phoneLinkReturn(uri: String): PhoneLinkReturn? {
+        val parts = UriParts.parse(uri) ?: return null
+        if (ownUri(parts) != OwnUri.Web || parts.path != PHONE_LINKED_PATH) return null
+        val nonce = fragmentParameter(uri, "nonce")?.takeIf(LinkGrammar::isPhoneCode)
+        val code = fragmentParameter(uri, "code")?.takeIf(LinkGrammar::isPhoneCode) ?: return PhoneLinkReturn.Nothing(nonce)
+        return PhoneLinkReturn.Confirmed(code = code, nonce = nonce)
+    }
+
     private fun ownUri(parts: UriParts): OwnUri = when {
         parts.scheme == SPIRAL -> OwnUri.Scheme
         parts.scheme == HTTPS && parts.host == host -> OwnUri.Web

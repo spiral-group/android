@@ -10,7 +10,6 @@ import androidx.compose.runtime.Immutable
 import io.element.android.features.agents.impl.common.ActivityListState
 import io.element.android.features.agents.impl.common.RoomLabel
 import io.element.android.libraries.agents.api.model.ApprovalId
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.model.VisitorMessage
 import io.element.android.libraries.agents.api.model.VisitorMessageKind
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
@@ -46,32 +45,18 @@ sealed interface HubNeedsAction {
     data class Rows(val items: ImmutableList<NeedsActionRow>) : HubNeedsAction
 }
 
-/** A card or a verification that waits. A preview only: the card reads itself before anything can be decided. */
+/** A card that waits. A preview only: the card reads itself before anything can be decided. */
 @Immutable
-sealed interface NeedsActionRow {
-    val key: String
-    val createdAt: Instant
-
-    data class Approval(
-        val id: ApprovalId,
-        /** `null` until the spaces are read. */
-        val agentName: String?,
-        /** The draft, trimmed and cut to 160. */
-        val preview: String,
-        val detail: ApprovalRowDetail?,
-        override val createdAt: Instant,
-    ) : NeedsActionRow {
-        override val key: String get() = "approval_${id.value}"
-    }
-
-    data class Verification(
-        val id: VerificationId,
-        val requesterId: String,
-        val deviceId: String?,
-        override val createdAt: Instant,
-    ) : NeedsActionRow {
-        override val key: String get() = "verification_${id.value}"
-    }
+data class NeedsActionRow(
+    val id: ApprovalId,
+    /** `null` until the spaces are read. */
+    val agentName: String?,
+    /** The draft, trimmed and cut to 160. */
+    val preview: String,
+    val detail: ApprovalRowDetail?,
+    val createdAt: Instant,
+) {
+    val key: String get() = "approval_${id.value}"
 }
 
 /** Whom or where a card is about: the counterpart's name, else their MXID, else the room. */
@@ -102,8 +87,6 @@ sealed interface NotificationsHubEvent {
     data object LoadMore : NotificationsHubEvent
 
     data class SelectApproval(val id: ApprovalId) : NotificationsHubEvent
-
-    data class SelectVerification(val id: VerificationId) : NotificationsHubEvent
 
     data class SelectVisitor(val message: VisitorMessage) : NotificationsHubEvent
 

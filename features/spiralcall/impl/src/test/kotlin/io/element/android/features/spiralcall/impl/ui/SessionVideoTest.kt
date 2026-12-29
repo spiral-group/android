@@ -9,15 +9,20 @@
 package io.element.android.features.spiralcall.impl.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.spiralcall.core.VideoSource
 import io.element.android.features.spiralcall.impl.transport.CallVideo
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.livekit.android.renderer.SurfaceViewRenderer
+import livekit.org.webrtc.NV21Buffer
+import livekit.org.webrtc.VideoFrame
 import livekit.org.webrtc.VideoSink
 import org.junit.Test
 
@@ -47,5 +52,23 @@ class SessionVideoTest : RobolectricTest() {
         waitForIdle()
         assertThat(fetched).containsExactly(own, own)
         assertThat(drawn).hasSize(1)
+    }
+
+    @Test
+    fun `until a picture's first frame something else stands in its place`() = runAndroidComposeUiTest<ComponentActivity> {
+        val sinks = mutableListOf<VideoSink>()
+        val video = CallVideo(initRenderer = {}, initTextureRenderer = {}, addSink = { sinks += it }, removeSink = { sinks -= it })
+        val peer = VideoSource(identity = "@peer:spiral.md:PHONE", trackId = "TR_peer", isLocal = false)
+        setContent {
+            SessionVideo(id = "call-1", source = peer, look = VideoLook(mirror = false, inFrame = false, meanwhile = { Text("card") })) { _, _ -> video }
+        }
+        waitForIdle()
+        onNodeWithText("card").assertExists()
+        // The renderer draws nothing here: whoever listens for the first frame is the other one
+        val listener = sinks.single { it !is SurfaceViewRenderer }
+        listener.onFrame(VideoFrame(NV21Buffer(ByteArray(6), 2, 2) {}, 0, 0L))
+        waitForIdle()
+        onNodeWithText("card").assertDoesNotExist()
+        assertThat(sinks).doesNotContain(listener)
     }
 }

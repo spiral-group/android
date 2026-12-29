@@ -14,6 +14,7 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppCapability
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppManifest
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppOrigin
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralArtifactOpening
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralDraftPost
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostAction
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralMountRefusal
@@ -21,15 +22,18 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralMountVerdict
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackRefusal
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackRefusedException
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedPost
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedSeed
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostAgentDm
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContent
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContentException
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContentRefusal
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOriginCheck
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPublishDestination
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralRequestMember
-import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedCheck
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedRefusal
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedRefusedException
 import org.matrix.rustcomponents.sdk.InteractivePostContent
 import org.matrix.rustcomponents.sdk.SpiralArtifactRefusal
 import org.matrix.rustcomponents.sdk.SpiralPostArtifact
@@ -38,7 +42,6 @@ import org.matrix.rustcomponents.sdk.SpiralPostManifest
 import org.matrix.rustcomponents.sdk.SpiralPostMountRefusal
 import org.matrix.rustcomponents.sdk.SpiralPostMountVerdict
 import org.matrix.rustcomponents.sdk.SpiralPostOrigin
-import org.matrix.rustcomponents.sdk.SpiralSeedRefusal
 import org.matrix.rustcomponents.sdk.spiralLivePostMarker
 import org.matrix.rustcomponents.sdk.spiralLivePostMarkerBodyPrefix
 import org.matrix.rustcomponents.sdk.spiralLivePostMarkerContent
@@ -47,8 +50,10 @@ import org.matrix.rustcomponents.sdk.spiralPostContentCheck
 import org.matrix.rustcomponents.sdk.spiralPostContentJson
 import org.matrix.rustcomponents.sdk.spiralPostDigest
 import org.matrix.rustcomponents.sdk.spiralPostDisplayAspect
+import org.matrix.rustcomponents.sdk.spiralPostFromDraft
 import org.matrix.rustcomponents.sdk.spiralPostMountVerdict
 import org.matrix.rustcomponents.sdk.spiralPostOpen
+import org.matrix.rustcomponents.sdk.spiralPostOpening
 import org.matrix.rustcomponents.sdk.spiralPostOriginCheck
 import org.matrix.rustcomponents.sdk.spiralPostPackTemplate
 import org.matrix.rustcomponents.sdk.spiralPostPublishDestination
@@ -58,14 +63,19 @@ import org.matrix.rustcomponents.sdk.spiralPostRuntimeSupported
 import org.matrix.rustcomponents.sdk.spiralPostSeedBodyPrefix
 import org.matrix.rustcomponents.sdk.spiralPostSeedCheck
 import org.matrix.rustcomponents.sdk.spiralPostSeedContent
+import org.matrix.rustcomponents.sdk.spiralPostSeedFileCheck
+import org.matrix.rustcomponents.sdk.spiralPostSeedPack
 import org.matrix.rustcomponents.sdk.spiralPostThreadText
+import uniffi.matrix_sdk_base.EncryptionState
 import org.matrix.rustcomponents.sdk.SpiralLivePostAction as RustSpiralLivePostAction
 import org.matrix.rustcomponents.sdk.SpiralLivePostMarker as RustSpiralLivePostMarker
 import org.matrix.rustcomponents.sdk.SpiralPackRefusal as RustSpiralPackRefusal
 import org.matrix.rustcomponents.sdk.SpiralPostAgentDm as RustSpiralPostAgentDm
 import org.matrix.rustcomponents.sdk.SpiralPostContentRefusal as RustSpiralPostContentRefusal
+import org.matrix.rustcomponents.sdk.SpiralPostOpening as RustSpiralPostOpening
 import org.matrix.rustcomponents.sdk.SpiralPostOriginCheck as RustSpiralPostOriginCheck
 import org.matrix.rustcomponents.sdk.SpiralRequestMember as RustSpiralRequestMember
+import org.matrix.rustcomponents.sdk.SpiralSeedRefusal as RustSpiralSeedRefusal
 
 /**
  * The SDK's posts crate (`spiral_post`), mapped: every answer is the SDK's, nothing is added or checked again here. A refusal the SDK
@@ -99,6 +109,10 @@ class RustSpiralPostArtifacts : SpiralPostArtifacts {
     override fun isRuntimeSupported(runtime: String): Boolean = spiralPostRuntimeSupported(runtime)
 
     override fun displayAspect(aspect: String): Double = spiralPostDisplayAspect(aspect)
+
+    // The six cases of the rule are Rust's (spiral-app-state `encryption.rs`); the two mappings around it are tested here
+    override fun opening(cameInClear: Boolean, isEncrypted: Boolean?): SpiralPostOpening =
+        spiralPostOpening(cameInClear, isEncrypted.toEncryptionState()).map()
 
     override fun packTemplate(manifestJson: String, module: String, title: String): Result<SpiralPackedPost> = try {
         val packed = spiralPostPackTemplate(manifestJson, module, title)
@@ -175,20 +189,50 @@ class RustSpiralPostArtifacts : SpiralPostArtifacts {
         ownUserId = ownUserId,
     )
 
-    override fun seedContent(threadRoot: String, inReplyTo: String, body: String, title: String, aspect: String, source: String, asks: String?): String? =
-        spiralPostSeedContent(threadRoot, inReplyTo, body, title, aspect, source, asks)
+    override fun seedPack(source: String): Result<SpiralPackedSeed> = try {
+        val packed = spiralPostSeedPack(source)
+        Result.success(SpiralPackedSeed(packed = packed.packed, sha256 = packed.sha256))
+    } catch (refusal: RustSpiralSeedRefusal) {
+        Result.failure(SpiralSeedRefusedException(refusal.map()))
+    }
 
-    override fun seedBodyPrefix(): String = spiralPostSeedBodyPrefix()
+    override fun seedCheck(body: String, title: String, aspect: String, asks: String?): SpiralSeedRefusal? = refusalOf {
+        spiralPostSeedCheck(body, title, aspect, asks)
+    }
 
-    override fun seedCheck(body: String, title: String, aspect: String, source: String, asks: String?): SpiralSeedCheck = try {
-        spiralPostSeedCheck(body, title, aspect, source, asks)
-        SpiralSeedCheck.Ok
-    } catch (refusal: SpiralSeedRefusal) {
+    override fun seedFileCheck(fileJson: String, ownServer: String): SpiralSeedRefusal? = refusalOf { spiralPostSeedFileCheck(fileJson, ownServer) }
+
+    private fun refusalOf(check: () -> Unit): SpiralSeedRefusal? = try {
+        check()
+        null
+    } catch (refusal: RustSpiralSeedRefusal) {
+        refusal.map()
+    }
+
+    override fun seedContent(
+        threadRoot: String,
+        inReplyTo: String,
+        body: String,
+        title: String,
+        aspect: String,
+        sha256: String,
+        fileJson: String,
+        ownServer: String,
+        asks: String?,
+    ): String? = spiralPostSeedContent(threadRoot, inReplyTo, body, title, aspect, sha256, fileJson, ownServer, asks)
+
+    override fun postFromDraft(packed: ByteArray, claimedSha256: String, title: String, aspect: String): SpiralDraftPost = try {
+        SpiralDraftPost.Post(spiralPostFromDraft(packed, claimedSha256, title, aspect).map())
+    } catch (refusal: SpiralArtifactRefusal) {
         when (refusal) {
-            is SpiralSeedRefusal.NoCode -> SpiralSeedCheck.NoCode
-            is SpiralSeedRefusal.TooLarge -> SpiralSeedCheck.TooLarge
+            is SpiralArtifactRefusal.TooLarge -> SpiralDraftPost.TooLarge(refusal.byteCount.toLong())
+            is SpiralArtifactRefusal.DigestMismatch -> SpiralDraftPost.Refused("digest_mismatch")
+            is SpiralArtifactRefusal.NotAContainer -> SpiralDraftPost.Refused("not_a_container:${refusal.reason.name.lowercase()}")
+            is SpiralArtifactRefusal.ManifestUnreadable -> SpiralDraftPost.Refused("manifest_unreadable")
         }
     }
+
+    override fun seedBodyPrefix(): String = spiralPostSeedBodyPrefix()
 
     override fun threadText(threadRoot: String, inReplyTo: String, text: String): String? = spiralPostThreadText(threadRoot, inReplyTo, text)
 
@@ -284,4 +328,24 @@ private fun SpiralLivePostAction.toFfi() = when (this) {
     SpiralLivePostAction.Published -> RustSpiralLivePostAction.PUBLISHED
     SpiralLivePostAction.Updated -> RustSpiralLivePostAction.UPDATED
     SpiralLivePostAction.Editing -> RustSpiralLivePostAction.EDITING
+}
+
+/** Unknown stays unknown: room info's isEncrypted is null until the server answered (RoomInfoMapper). */
+internal fun Boolean?.toEncryptionState(): EncryptionState = when (this) {
+    true -> EncryptionState.ENCRYPTED
+    false -> EncryptionState.NOT_ENCRYPTED
+    null -> EncryptionState.UNKNOWN
+}
+
+internal fun RustSpiralPostOpening.map(): SpiralPostOpening = when (this) {
+    RustSpiralPostOpening.OPENS -> SpiralPostOpening.Opens
+    RustSpiralPostOpening.ROOM_NOT_KNOWN -> SpiralPostOpening.RoomNotKnown
+    RustSpiralPostOpening.SENT_IN_CLEAR -> SpiralPostOpening.SentInClear
+}
+
+private fun RustSpiralSeedRefusal.map(): SpiralSeedRefusal = when (this) {
+    is RustSpiralSeedRefusal.NoCode -> SpiralSeedRefusal.NoCode
+    is RustSpiralSeedRefusal.SourceTooLarge -> SpiralSeedRefusal.SourceTooLarge(byteCount.coerceAtMost(Long.MAX_VALUE.toULong()).toLong())
+    is RustSpiralSeedRefusal.TooLarge -> SpiralSeedRefusal.TooLarge
+    is RustSpiralSeedRefusal.BadFile -> SpiralSeedRefusal.BadFile
 }

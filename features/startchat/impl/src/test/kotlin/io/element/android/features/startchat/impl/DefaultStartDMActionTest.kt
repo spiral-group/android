@@ -18,6 +18,7 @@ import io.element.android.features.enterprise.test.FakeSessionEnterpriseService
 import io.element.android.features.startchat.api.AgentChatNotGivenBackException // AGENT-PLATFORM
 import io.element.android.features.startchat.api.ConfirmingStartDmWithMatrixUser
 import io.element.android.libraries.agents.api.AgentsResource // AGENT-PLATFORM
+import io.element.android.libraries.agents.api.OwnerDmMembership // AGENT-PLATFORM
 import io.element.android.libraries.agents.api.OwnerDmReinvite // AGENT-PLATFORM
 import io.element.android.libraries.agents.api.OwnerDmReinviteResult // AGENT-PLATFORM
 import io.element.android.libraries.agents.api.model.AgentOwnership // AGENT-PLATFORM
@@ -51,6 +52,7 @@ import kotlinx.coroutines.test.testTimeSource // AGENT-PLATFORM
 import org.junit.Test
 import kotlin.time.Duration.Companion.milliseconds // AGENT-PLATFORM
 import kotlin.time.TimeSource // AGENT-PLATFORM
+import im.vector.app.features.analytics.plan.CreatedRoom.JoinRule as AnalyticsJoinRule
 
 class DefaultStartDMActionTest {
     @Test
@@ -90,7 +92,7 @@ class DefaultStartDMActionTest {
         val state = mutableStateOf<AsyncAction<RoomId>>(AsyncAction.Uninitialized)
         action.execute(aMatrixUser(), true, state)
         assertThat(state.value).isEqualTo(AsyncAction.Success(A_ROOM_ID))
-        assertThat(analyticsService.capturedEvents).containsExactly(CreatedRoom(isDM = true))
+        assertThat(analyticsService.capturedEvents).containsExactly(CreatedRoom(isDM = true, joinRule = AnalyticsJoinRule.Invite))
     }
 
     @Test
@@ -197,11 +199,13 @@ class DefaultStartDMActionTest {
     fun `the person's own agent without its chat has the platform give it back, and creates none`() = runTest {
         val agent = aMatrixUser(id = "@assistant-ann:spiral.md")
         val matrixClient = FakeMatrixClient().apply { createDmResult = { _, _ -> error("An agent's chat is never created") } }
-        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(A_ROOM_ID) })
+        val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(A_ROOM_ID, OwnerDmMembership.Invited) })
         val state = mutableStateOf<AsyncAction<RoomId>>(AsyncAction.Uninitialized)
         createStartDMAction(matrixClient, agentChats = { _, _ -> AgentChat.Own(AN_AGENT_ID) }, ownerDmReinvite = reinvite)
             .execute(agent, createIfDmDoesNotExist = false, actionState = state)
         assertThat(reinvite.asked).containsExactly(AN_AGENT_ID)
+        // Message opens the room, which has to be on the device: the invite is waited for
+        assertThat(reinvite.waitsForAnInvite).containsExactly(true)
         assertThat(state.value).isEqualTo(AsyncAction.Success(A_ROOM_ID))
     }
 
@@ -228,7 +232,7 @@ class DefaultStartDMActionTest {
                 givenFindDmResult(Result.success(A_ROOM_ID))
                 createDmResult = { _, _ -> error("An agent's chat is never created") }
             }
-            val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(ownerDm) })
+            val reinvite = FakeOwnerDmReinvite(result = { OwnerDmReinviteResult.Room(ownerDm, OwnerDmMembership.Invited) })
             val state = mutableStateOf<AsyncAction<RoomId>>(AsyncAction.Uninitialized)
             createStartDMAction(matrixClient, agentChats = DefaultAgentChats(matrixClient, anUnreachableOwnAgent(agent.userId)), ownerDmReinvite = reinvite)
                 .execute(agent, createIfDmDoesNotExist = true, actionState = state)
@@ -307,9 +311,7 @@ class DefaultStartDMActionTest {
             matrixClient = matrixClient,
             analyticsService = analyticsService,
             sessionEnterpriseService = sessionEnterpriseService,
-            agentChats = agentChats, // AGENT-PLATFORM
-            ownerDmReinvite = ownerDmReinvite, // AGENT-PLATFORM
-            timeSource = timeSource, // AGENT-PLATFORM
+            agentChatLookup = DefaultAgentChatLookup(agentChats, ownerDmReinvite, timeSource), // AGENT-PLATFORM
         )
     }
 }

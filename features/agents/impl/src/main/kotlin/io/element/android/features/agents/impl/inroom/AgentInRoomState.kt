@@ -74,9 +74,6 @@ sealed interface AgentToolDialog {
     /** The form can't say it: Cancel or Turn off. */
     data class NotEditableHere(val toolId: String) : AgentToolDialog
 
-    /** Call translation has no form in this version (AD38): Cancel or Turn off. */
-    data class CallTranslationLater(val toolId: String) : AgentToolDialog
-
     data class TurnOffFailed(val error: ToolWriteError) : AgentToolDialog
 }
 

@@ -42,6 +42,7 @@ import io.element.android.libraries.designsystem.utils.snackbar.LocalSnackbarDis
 import io.element.android.services.analytics.compose.LocalAnalyticsService
 import io.element.android.x.di.AppBindings
 import io.element.android.x.spiral.SpiralLaunchIntent // AGENT-PLATFORM
+import io.element.android.x.spiral.routedIntent // AGENT-PLATFORM
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -124,7 +125,11 @@ class MainActivity : NodeActivity() {
                         override fun init(node: MainNode) {
                             Timber.tag(loggerTag.value).d("onMainNodeInit")
                             mainNode = node
-                            if (launchIntent.consume()) mainNode.handleIntent(intent) // AGENT-PLATFORM: not again when recreated
+                            // AGENT-PLATFORM: not again when recreated; what may not stay with the activity goes
+                            if (launchIntent.consume()) {
+                                mainNode.handleIntent(intent)
+                                intent = routedIntent(intent, appBindings.spiralLinks())
+                            }
                         }
                     },
                 ),

@@ -221,6 +221,9 @@ private fun Slots.onRing(e: SlotEvent.Ring, atMs: Long): Pair<Slots, List<SlotEf
         return copy(keptRings = keptRings + kept) to emptyList()
     }
     if (e.remainingMs <= 0) return this to listOf(SlotEffect.Missed(call, inCall))
+    // A ring from another room doesn't replace the one ringing (1.0.5, rings-and-clear-posts § A5): it is a missed call at once, and
+    // spent, so its push again changes nothing. A new ring for the ringing room still replaces it
+    if (ringing != null && !ringing.isIn(call)) return spending(listOf(call)) to listOf(SlotEffect.Missed(call, inCall))
     val replaced = ringing?.let { listOf(SlotEffect.ClearRing(it.id), SlotEffect.Missed(it, inCall)) }.orEmpty()
     return copy(ringing = call).spending(listOfNotNull(ringing)) to
         replaced + SlotEffect.ShowRing(call, remainingMs = minOf(e.remainingMs, MAX_RING_MS))

@@ -21,7 +21,6 @@ import io.element.android.libraries.agentplatform.api.rest.SessionControlsApi
 import io.element.android.libraries.agentplatform.api.rest.SyncApi
 import io.element.android.libraries.agentplatform.api.rest.ToolsApi
 import io.element.android.libraries.agentplatform.api.rest.UsersApi
-import io.element.android.libraries.agentplatform.api.rest.VerificationsApi
 import io.element.android.libraries.agentplatform.api.rest.VoiceSessionsApi
 import io.element.android.libraries.agentplatform.api.rest.WaitlistApi
 import io.element.android.libraries.agentplatform.test.rest.FakeAgentSpacesApi
@@ -36,7 +35,6 @@ import io.element.android.libraries.agentplatform.test.rest.FakeSessionControlsA
 import io.element.android.libraries.agentplatform.test.rest.FakeSyncApi
 import io.element.android.libraries.agentplatform.test.rest.FakeToolsApi
 import io.element.android.libraries.agentplatform.test.rest.FakeUsersApi
-import io.element.android.libraries.agentplatform.test.rest.FakeVerificationsApi
 import io.element.android.libraries.agentplatform.test.rest.FakeVoiceSessionsApi
 import io.element.android.libraries.agentplatform.test.rest.FakeWaitlistApi
 
@@ -53,7 +51,6 @@ class FakeAgentPlatformClient(
     override val sync: SyncApi = FakeSyncApi(),
     override val tools: ToolsApi = FakeToolsApi(),
     override val users: UsersApi = FakeUsersApi(),
-    override val verifications: VerificationsApi = FakeVerificationsApi(),
     override val voiceSessions: VoiceSessionsApi = FakeVoiceSessionsApi(),
     override val waitlist: WaitlistApi = FakeWaitlistApi(),
 ) : AgentPlatformClient

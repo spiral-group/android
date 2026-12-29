@@ -52,6 +52,7 @@ fun TimelineItemPollView(
         onEditPoll = ::onEditPoll,
         onEndPoll = ::onEndPoll,
         modifier = modifier,
+        isEnding = content.isEnding, // AGENT-PLATFORM (1.0.5)
     )
 }
 

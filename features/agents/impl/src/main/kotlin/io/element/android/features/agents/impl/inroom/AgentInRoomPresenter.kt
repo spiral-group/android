@@ -36,6 +36,7 @@ import io.element.android.libraries.agents.api.model.AgentRoomTool
 import io.element.android.libraries.agents.api.model.RoomToolsRead
 import io.element.android.libraries.agents.api.rules.agentRoomTitle
 import io.element.android.libraries.agents.api.tools.RoomTool
+import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.RoomToolsRules
 import io.element.android.libraries.agents.api.tools.ToolCatalog
 import io.element.android.libraries.agents.api.tools.ToolRowTap
@@ -277,7 +278,7 @@ class AgentInRoomPresenter(
         val availableToolKinds = store.read(catalog).value.valueOrNull()?.availableToolKinds
         return when (val tap = rules.toolTap(tool, isMine = true, availableToolKinds = availableToolKinds)) {
             is ToolRowTap.EditForm -> ToolTap.Open(ToolEdit(tap.kind, id))
-            ToolRowTap.CallTranslation -> ToolTap.Say(AgentToolDialog.CallTranslationLater(id))
+            ToolRowTap.CallTranslation -> ToolTap.Open(ToolEdit(RoomToolKind.LiveTranslate, id))
             ToolRowTap.UnavailableDialog -> ToolTap.Say(AgentToolDialog.Unavailable(id))
             ToolRowTap.NeedsUpdateDialog -> ToolTap.Say(AgentToolDialog.NeedsUpdate(id))
             ToolRowTap.NotEditableHereDialog -> ToolTap.Say(AgentToolDialog.NotEditableHere(id))
@@ -348,6 +349,5 @@ private fun AgentToolDialog.turnOffToolId(): String? = when (this) {
     is AgentToolDialog.Unavailable -> toolId
     is AgentToolDialog.NeedsUpdate -> toolId
     is AgentToolDialog.NotEditableHere -> toolId
-    is AgentToolDialog.CallTranslationLater -> toolId
     AgentToolDialog.ToolUnavailable, is AgentToolDialog.TurnOffFailed -> null
 }

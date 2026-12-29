@@ -80,8 +80,11 @@ purpose: the other languages take the system's). A new text may start in English
 `$copies`: Element's strings that Spiral shows from a module that doesn't have them, copied as
 `spiral_<name>`, with iOS's words in a language whose table has the key. `$copies_from`: the release to copy one from that upstream has since deleted.
 
+`$lost_since`: an older upstream release; a translation it had and upstream lost, its English unchanged, is put back into the
+overrides, except where a rule of ours rewrites the string. A new loss needs a later release here, once the old ones are back.
+
 The rest replaces Element's strings that name Element, through resources of the app module. Beside them go iOS's own words
-for upstream's keys (ru, uk), which apply wherever Android uses the key. Reviewed on v26.11.1 (nothing new there names Element); after an upstream sync, look again for `Element` in `src/main/res/values/*.xml`. Not replaced, as no Spiral
+for upstream's keys (ru, uk), which apply wherever Android uses the key. Reviewed on v26.12.3 (the one new string that names Element, `screen_labs_enable_native_calls`, belongs to the Labs flag Spiral removed); after an upstream sync, look again for `Element` in `src/main/res/values/*.xml`. Not replaced, as no Spiral
 screen shows them while Element Pro's check and Element Classic's import stay out:
 
 - `screen_change_server_error_element_pro_required_message`, `_title`

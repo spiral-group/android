@@ -7,14 +7,11 @@
 package io.element.android.features.agents.impl.detail
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,10 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -46,7 +40,6 @@ import io.element.android.features.agents.impl.common.loadingSemantics
 import io.element.android.features.agents.impl.common.silentPlaceholder
 import io.element.android.libraries.agents.api.model.ActivityFilter
 import io.element.android.libraries.agents.api.rules.AgentRoomTitle
-import io.element.android.libraries.designsystem.atomic.atoms.CounterAtom
 import io.element.android.libraries.designsystem.components.ProgressDialog
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
@@ -73,7 +66,6 @@ import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarHost
 import io.element.android.libraries.designsystem.utils.snackbar.rememberSnackbarHostState
 import io.element.android.libraries.matrix.api.core.RoomId
-import io.element.android.libraries.spiral.strings.SpiralPlurals
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
@@ -124,9 +116,6 @@ fun AgentDetailView(
                 onAddToChatClick = { state.eventSink(AgentDetailEvent.AddToChat) },
             )
             if (state.isOwnerDmUnreachable) OwnerDmUnreachableBanner(name = state.hero?.name.orEmpty())
-            state.verifications?.let { banner ->
-                VerificationBannerRow(banner = banner, onClick = { onOpen(AgentPageTarget.Verification(banner.first)) })
-            }
             NavigationRow(
                 title = stringResource(SpiralStrings.action_agent_activity),
                 icon = CompoundIcons.History(),
@@ -243,6 +232,12 @@ private fun AddToChatDialogs(state: AddToChatState, onDismiss: () -> Unit) {
             submitText = stringResource(CommonStrings.action_ok),
             onSubmit = onDismiss,
         )
+        AddToChatState.NoneMayInvite -> ErrorDialog(
+            title = stringResource(SpiralStrings.screen_agent_detail_add_to_chat_empty_title),
+            content = stringResource(SpiralStrings.screen_agent_detail_add_to_chat_empty_no_invite_message),
+            submitText = stringResource(CommonStrings.action_ok),
+            onSubmit = onDismiss,
+        )
         AddToChatState.AlreadyInChat -> ErrorDialog(
             title = null,
             content = stringResource(SpiralStrings.screen_agent_detail_already_in_chat),
@@ -329,31 +324,6 @@ private fun OwnerDmUnreachableBanner(name: String) {
             style = ElementTheme.typography.fontBodyMdRegular,
             color = ElementTheme.colors.textPrimary,
         )
-    }
-}
-
-@Composable
-private fun VerificationBannerRow(banner: VerificationBanner, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Icon(imageVector = CompoundIcons.Shield(), contentDescription = null, tint = ElementTheme.colors.iconAccentPrimary)
-        Text(
-            text = pluralStringResource(SpiralPlurals.screen_agent_detail_verification_banner, banner.count, banner.count),
-            style = ElementTheme.typography.fontBodyLgMedium,
-            color = ElementTheme.colors.textPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        // The text says the number already: a screen reader reads it once
-        Box(modifier = Modifier.clearAndSetSemantics {}) {
-            CounterAtom(count = banner.count, isCritical = true)
-        }
     }
 }
 

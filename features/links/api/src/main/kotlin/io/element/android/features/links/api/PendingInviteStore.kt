@@ -6,6 +6,7 @@
 
 package io.element.android.features.links.api
 
+import io.element.android.libraries.spirallinks.InviteLookup
 import io.element.android.libraries.spirallinks.PendingInvite
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,12 @@ interface PendingInviteStore {
      * in when the server answers; a dead one is withdrawn.
      */
     val offered: StateFlow<PendingInvite?>
+
+    /**
+     * Why the invitation opened last can't be used, while nobody is signed in and there is no other to use: the start screen says it in the
+     * invitation's place, instead of forgetting it without a word. In memory alone, without its token.
+     */
+    val dead: StateFlow<InviteLookup.Dead?>
 
     /**
      * A link with [token] was opened. While nobody is signed in it is stored, before the server is asked who invites, which follows by

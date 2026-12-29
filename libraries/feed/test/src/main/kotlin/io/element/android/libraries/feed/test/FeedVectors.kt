@@ -17,7 +17,7 @@ import java.security.MessageDigest
  * side shows. Recompute with `shasum -a 256` over those lines when the spec changes, and run every block again.
  */
 object FeedVectors {
-    const val SHA_256 = "5dd2da47d02a6784c5bea68cf87b0434f5ba64c38598a7219eda4aafa4140cab"
+    const val SHA_256 = "64f1f08987fc2d8c96f82397304bb8707eac55cf8f1a107cbb99c530e14ea669"
 
     private val all: JsonObject by lazy {
         val stream = checkNotNull(javaClass.getResourceAsStream("/vectors/w12-feed.json")) { "No vectors" }

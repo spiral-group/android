@@ -9,10 +9,13 @@
 package io.element.android.libraries.agentplatform.api.rest
 
 import io.element.android.libraries.agentplatform.api.AgentPlatformResult
+import io.element.android.libraries.agentplatform.api.NullableBody
 import io.element.android.libraries.agentplatform.api.Operation
 import io.element.android.libraries.agentplatform.api.model.AiConsentRequest
 import io.element.android.libraries.agentplatform.api.model.AiConsentResponse
 import io.element.android.libraries.agentplatform.api.model.AppleLinkResponse
+import io.element.android.libraries.agentplatform.api.model.CompletePhoneRequest
+import io.element.android.libraries.agentplatform.api.model.CompletePhoneResponse
 import io.element.android.libraries.agentplatform.api.model.ContactBlocksResponse
 import io.element.android.libraries.agentplatform.api.model.DeleteMeResponse
 import io.element.android.libraries.agentplatform.api.model.DeleteMemoryResponse
@@ -21,12 +24,19 @@ import io.element.android.libraries.agentplatform.api.model.IgnoredUsersBody
 import io.element.android.libraries.agentplatform.api.model.InviteResponse
 import io.element.android.libraries.agentplatform.api.model.InvitedByResponse
 import io.element.android.libraries.agentplatform.api.model.JoinedResponse
+import io.element.android.libraries.agentplatform.api.model.LookupRequest
+import io.element.android.libraries.agentplatform.api.model.LookupResponse
+import io.element.android.libraries.agentplatform.api.model.PatchPhoneRequest
+import io.element.android.libraries.agentplatform.api.model.PhoneLinkResponse
+import io.element.android.libraries.agentplatform.api.model.PhoneResponse
 import io.element.android.libraries.agentplatform.api.model.PhraseResetResponse
 import io.element.android.libraries.agentplatform.api.model.SignInMethodsResponse
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Query
@@ -36,6 +46,25 @@ import retrofit2.http.Streaming
  * The platform's `me` operations.
  */
 interface MeApi {
+    /**
+     * Which of the caller's contacts are on Spiral and allow being found.
+     */
+    @Operation("me.lookupContacts")
+    @POST("api/v1/contacts/lookup")
+    suspend fun lookupContacts(
+        @Body body: LookupRequest,
+    ): AgentPlatformResult<LookupResponse>
+
+    /**
+     * [lookupContacts] with its bodies as they are on the wire.
+     */
+    @Operation("me.lookupContacts")
+    @NullableBody
+    @POST("api/v1/contacts/lookup")
+    suspend fun lookupContactsRaw(
+        @Body body: RequestBody,
+    ): AgentPlatformResult<ResponseBody?>
+
     /**
      * Delete the caller's account (GDPR Article 17 — right to erasure).
      *
@@ -97,9 +126,13 @@ interface MeApi {
      * transcripts, summaries, consent log, recording publications, voice and AI usage, the person's company spaces and their seats in other
      * people's, approvals, the agents' action log, memory, contact relationships, outreach targets, long flows, tools, AI-consent decisions, push
      * devices, the hub read marker, invites and their redemptions, phrase resets, `gdpr_audit_log` rows and the visitor messages an assistant
-     * under «Не отвечать» kept (decision 195, the fields the notifications hub shows). Secrets are left out: invite tokens, LiveKit JWTs,
-     * recording encryption keys (and memory embeddings, derived numbers). Records a surviving row in `gdpr_audit_log` (`kind =
-     * gdpr_tenant_export`).
+     * under «Не отвечать» kept (decision 195, the fields the notifications hub shows). Three more sections come from outside the platform's
+     * database, each `{ "status", "data" }`: `sign_in_identity` (the sign-in service: public sign-in keys, passkeys, the Apple and Google links,
+     * the registration language, the accepted Terms versions), `sign_in_sessions` and `matrix_devices` (name, dates, last use, IP address).
+     * `status` is `complete`, `truncated` (not every session: there are more than one export reads, the newest are given, or the time ran out) or
+     * `unavailable` (the store did not answer: `data` is null, the rest of the file stands). Secrets are left out: invite tokens, LiveKit JWTs,
+     * recording encryption keys, push keys, Apple's token (and memory embeddings, derived numbers). Records a surviving row in `gdpr_audit_log`
+     * (`kind = gdpr_tenant_export`).
      */
     @Operation("me.exportMe")
     @Streaming
@@ -134,11 +167,17 @@ interface MeApi {
     suspend fun getMyInvite(): AgentPlatformResult<InviteResponse>
 
     /**
-     * Who registered through the caller's invites, newest first (50 max).
+     * Who registered through the caller's invites, newest first, in pages of at most 50. Without parameters: the newest 50.
+     *
+     * @param cursor `next_cursor` of the previous page; absent for the first.
+     * @param limit People a page, 1 to 50 (the default).
      */
     @Operation("me.listJoined")
     @GET("api/v1/me/invite/joined")
-    suspend fun listJoined(): AgentPlatformResult<JoinedResponse>
+    suspend fun listJoined(
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int? = null,
+    ): AgentPlatformResult<JoinedResponse>
 
     /**
      * Who invited the caller, and whether the welcome is still owed.
@@ -174,6 +213,53 @@ interface MeApi {
     suspend fun deleteMeMemory(
         @Query("contact_mxid") contactMxid: String,
     ): AgentPlatformResult<DeleteMemoryResponse>
+
+    /**
+     * The caller's phone number (a mask) and today's lookup quota.
+     */
+    @Operation("me.getPhone")
+    @GET("api/v1/me/phone")
+    suspend fun getPhone(): AgentPlatformResult<PhoneResponse>
+
+    /**
+     * [getPhone] with its bodies as they are on the wire.
+     */
+    @Operation("me.getPhone")
+    @NullableBody
+    @GET("api/v1/me/phone")
+    suspend fun getPhoneRaw(): AgentPlatformResult<ResponseBody?>
+
+    /**
+     * «Don't show me»: whether people who have the number find the caller.
+     */
+    @Operation("me.patchPhone")
+    @PATCH("api/v1/me/phone")
+    suspend fun patchPhone(
+        @Body body: PatchPhoneRequest,
+    ): AgentPlatformResult<PhoneResponse>
+
+    /**
+     * Remove the caller's phone number for good. `204` also when there was none.
+     */
+    @Operation("me.deletePhone")
+    @DELETE("api/v1/me/phone")
+    suspend fun deletePhone(): AgentPlatformResult<Unit>
+
+    /**
+     * A one-time link to add or replace the caller's phone number. Issuing a new link retires the previous unused one.
+     */
+    @Operation("me.createPhoneLink")
+    @POST("api/v1/me/phone-link")
+    suspend fun createPhoneLink(): AgentPlatformResult<PhoneLinkResponse>
+
+    /**
+     * Finish adding a phone number: the code from the page's return link, sent by the app that asked for the link.
+     */
+    @Operation("me.completePhone")
+    @POST("api/v1/me/phone/complete")
+    suspend fun completePhone(
+        @Body body: CompletePhoneRequest,
+    ): AgentPlatformResult<CompletePhoneResponse>
 
     /**
      * A one-time link to replace the caller's account phrase without the old one. Issuing a new link retires the previous unused one.

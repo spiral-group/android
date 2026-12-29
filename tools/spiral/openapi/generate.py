@@ -10,7 +10,8 @@
 
 The backend writes its export with `cargo test --test openapi_export`
 (`target/openapi/openapi.json`). `spec.json` is that export without the admin
-operations and what only they use.
+operations, what WITHDRAWN_TAGS and WITHDRAWN_FIELDS name, and what only they
+use.
 
 Written by hand, and checked here against the spec so that they cannot drift:
 the schemas in HAND_WRITTEN and the problem types (`AgentPlatformProblemType`).
@@ -41,18 +42,43 @@ METHODS = ("get", "post", "put", "patch", "delete")
 TAG_NAMES = {"operator-voice-sessions": "VoiceSessions"}
 
 # Answers handed over as bytes: the GDPR documents, which the person receives
-# exactly as the server wrote them, the event stream, and the room tools' reads,
-# which the SDK's rules read (spiral-platform::tools, RoomToolsRules).
-RAW_OPERATIONS = {"export_me", "export_handler", "get_sync", "get_room_tools", "get_tools_catalog"}
+# exactly as the server wrote them, the event stream, the room tools' reads,
+# which the SDK's rules read (spiral-platform::tools, RoomToolsRules), and the
+# voice catalog, which Rust reads too (spiral-platform::call::language).
+RAW_OPERATIONS = {"export_me", "export_handler", "get_sync", "get_room_tools", "get_tools_catalog", "get_voice_languages"}
+
+# Operations that also get a twin named `…Raw`: the request's JSON body as given, and the answer's as the server wrote it, whatever its
+# status (a failure's is `AgentPlatformError.Http.body`). What Rust's Agent Center writes and reads (spiral-platform::call::agent_center),
+# what its phone lookup reads (spiral-platform::phone_lookup), and the turn-off whose answer its store of the chat's call translation reads
+# (spiral-platform::tools::call_translation).
+# Read whole, not streamed, so a read whose connection was lost goes once more, as any other.
+RAW_TWINS = {
+    "attach_handler",
+    "delete_tool",
+    "end_or_purge_handler",
+    "fetch_agent_usage",
+    "fetch_session_handler",
+    "get_phone",
+    "get_session_controls",
+    "join_check_handler",
+    "list_for_owner_handler",
+    "lookup_contacts",
+    "put_session_control",
+}
 
 # The owner's decisions: bounded in time.
-ONE_SHOT_OPERATIONS = {"decide_handler", "confirm_handler", "reject_handler"}
+ONE_SHOT_OPERATIONS = {"decide_handler"}
 
 # Takes no token. Any other operation without `security` is taken for a mistake in the spec.
 UNAUTHENTICATED_OPERATIONS = {"join_waitlist"}
 
 # Sent on every request by the client itself.
 IMPLICIT_HEADERS = {"accept-language"}
+
+# What the server dropped after the commit of the committed export, or is about to: every operation of a tag, and fields of a schema.
+# `--refresh` leaves them out. An export that has none of an entry is refused, so an entry goes when the server's change arrives.
+WITHDRAWN_TAGS = set()
+WITHDRAWN_FIELDS = {}
 
 # Problem types only an admin operation answers.
 ADMIN_PROBLEMS = {"report-already-handled"}
@@ -87,10 +113,13 @@ HAND_WRITTEN = {
             "existing_session_id": False,
             "handled": False,
             "instance": False,
+            "max_batch": False,
             "pause_until": False,
             "reason": False,
             "recording_agent": False,
             "recording_owner": False,
+            "remaining": False,
+            "resets_at": False,
             "room_kind": False,
             "rules_version": False,
             "status": True,
@@ -191,10 +220,34 @@ def is_admin(path, operation):
     return path.startswith("/api/v1/admin/") or "admin" in operation.get("tags", [])
 
 
+def leave_out_withdrawn(spec):
+    """Takes WITHDRAWN_TAGS and WITHDRAWN_FIELDS out of the spec; how many operations went."""
+    left_out, tags = 0, set()
+    for path in list(spec["paths"]):
+        item = spec["paths"][path]
+        for method in [m for m in METHODS if m in item and WITHDRAWN_TAGS & set(item[m].get("tags", []))]:
+            tags |= set(item[method]["tags"])
+            left_out += 1
+            del item[method]
+        if not any(method in item for method in METHODS):
+            del spec["paths"][path]
+    gone = sorted(WITHDRAWN_TAGS - tags)
+    for name, fields in WITHDRAWN_FIELDS.items():
+        schema = spec["components"]["schemas"].get(name, {})
+        for field in sorted(fields):
+            if schema.get("properties", {}).pop(field, None) is None:
+                gone.append(f"{name}.{field}")
+            schema["required"] = [f for f in schema.get("required", []) if f != field]
+    if gone:
+        fail(f"the server dropped {gone}: take them out of WITHDRAWN_TAGS and WITHDRAWN_FIELDS")
+    return left_out
+
+
 def filter_spec(export, commit):
-    """The export without the admin operations and the schemas and tags only they use."""
+    """The export without the admin operations, what the server withdraws, and the schemas and tags only they use."""
     spec = copy.deepcopy(export)
-    admin = total = 0
+    withdrawn = leave_out_withdrawn(spec)
+    admin, total = 0, withdrawn
     for path in list(spec["paths"]):
         item = spec["paths"][path]
         for method in METHODS:
@@ -212,7 +265,7 @@ def filter_spec(export, commit):
     tags = {tag for item in spec["paths"].values() for m in METHODS if m in item for tag in item[m].get("tags", [])}
     spec["tags"] = [tag for tag in spec.get("tags", []) if tag["name"] in tags]
     spec["paths"] = dict(sorted(spec["paths"].items()))
-    spec["x-spiral-source"] = {"commit": commit, "operations": total, "admin_operations_left_out": admin}
+    spec["x-spiral-source"] = {"commit": commit, "operations": total, "admin_operations_left_out": admin, "withdrawn_operations_left_out": withdrawn}
     return spec
 
 
@@ -272,6 +325,12 @@ def hand_written_variants(spec):
     if variants & elsewhere:
         fail(f"variants of a hand-written union used on their own: {sorted(variants & elsewhere)}; write them by hand too")
     return variants
+
+
+def check_raw_twins(spec):
+    known = {item[method]["operationId"] for item in spec["paths"].values() for method in METHODS if method in item}
+    if RAW_TWINS - known:
+        fail(f"RAW_TWINS not in the spec: {sorted(RAW_TWINS - known)}")
 
 
 def check_problem_types(spec):
@@ -521,11 +580,27 @@ def operation_model(path, method, operation):
         "type": kind + ("?" if nullable else ""),
         "imports": set(imports),
         "nullable": nullable,
-        "raw": raw,
+        "streamed": raw,
         "one_shot": where in ONE_SHOT_OPERATIONS,
         "authenticated": authenticated,
         "summary": operation.get("summary", ""),
         "description": operation.get("description", ""),
+    }
+
+
+def raw_twin(op):
+    """The twin of an operation in RAW_TWINS. Its answer may lack a body, so that a success without one keeps its status."""
+    if op["streamed"]:
+        fail(f"{op['name']}: answers raw already; not one for RAW_TWINS")
+    body = {"type": "RequestBody", "imports": {"okhttp3.RequestBody"}}
+    return op | {
+        "name": f"{op['name']}Raw",
+        "params": [p | body if p["wire"] == "body" else p for p in op["params"]],
+        "type": "ResponseBody?",
+        "imports": {"okhttp3.ResponseBody"},
+        "nullable": True,
+        "summary": f"[{op['name']}] with its bodies as they are on the wire.",
+        "description": "",
     }
 
 
@@ -557,7 +632,7 @@ def generate_api(tag, operations):
         if op["nullable"]:
             imports.add(f"{PACKAGE}.NullableBody")
             body.append("    @NullableBody")
-        if op["raw"]:
+        if op["streamed"]:
             imports.add("retrofit2.http.Streaming")
             body.append("    @Streaming")
         body.append(f"    @{op['method']}({literal(op['path'].lstrip('/'))})")
@@ -632,6 +707,7 @@ def generate(spec):
     schemas = spec["components"]["schemas"]
     check_hand_written(schemas)
     check_problem_types(spec)
+    check_raw_twins(spec)
     by_tag = {}
     for path, item in spec["paths"].items():
         for method in METHODS:
@@ -639,7 +715,9 @@ def generate(spec):
                 operation = item[method]
                 if len(operation.get("tags", [])) != 1:
                     fail(f"{operation['operationId']}: one tag expected, has {operation.get('tags')}")
-                by_tag.setdefault(operation["tags"][0], []).append(operation_model(path, method, operation))
+                model = operation_model(path, method, operation)
+                has_twin = operation["operationId"] in RAW_TWINS
+                by_tag.setdefault(operation["tags"][0], []).extend([model, raw_twin(model)] if has_twin else [model])
     tags = sorted(by_tag, key=tag_name)
     files, used = {}, set()
     for tag in tags:

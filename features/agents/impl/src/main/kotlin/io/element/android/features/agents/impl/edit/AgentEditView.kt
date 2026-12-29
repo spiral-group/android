@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +51,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.theme.components.rememberSpiralTextFieldState
 import io.element.android.libraries.matrix.ui.components.AvatarActionBottomSheet
 import io.element.android.libraries.matrix.ui.components.AvatarPickerState
 import io.element.android.libraries.matrix.ui.components.AvatarPickerView
@@ -125,11 +127,10 @@ fun AgentEditView(
             Spacer(modifier = Modifier.height(32.dp))
             TextField(
                 label = stringResource(SpiralStrings.screen_agent_edit_display_name_section),
-                value = state.name,
-                singleLine = true,
+                state = rememberSpiralTextFieldState(state.name) { state.eventSink(AgentEditEvent.NameChanged(it)) },
+                lineLimits = TextFieldLineLimits.SingleLine,
                 // Closed until the bounds are known: a name can't be checked without them
                 enabled = state.nameBounds is AsyncData.Success,
-                onValueChange = { state.eventSink(AgentEditEvent.NameChanged(it)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 modifier = Modifier
                     .fillMaxWidth()

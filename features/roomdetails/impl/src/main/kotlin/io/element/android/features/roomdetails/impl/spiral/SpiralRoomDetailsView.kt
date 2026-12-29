@@ -173,7 +173,7 @@ fun SpiralRoomDetailsView(
                 .verticalScroll(rememberScrollState())
         ) {
             leaveRoomView()
-            Hero(details, state.peopleCount, state.presence, openAvatarPreview)
+            Hero(details, state.peopleCount, state.presence, state.hasPresenceLine, openAvatarPreview)
             Spacer(Modifier.height(32.dp))
             ActionRow(state, onShareRoom, invitePeople, onJoinCallClick, onOwnAgentClick)
             Spacer(Modifier.height(12.dp))
@@ -334,7 +334,13 @@ private fun ColumnScope.BodyRows(
 }
 
 @Composable
-private fun Hero(details: RoomDetailsState, peopleCount: Long?, presence: Presence?, openAvatarPreview: (name: String, url: String) -> Unit) {
+private fun Hero(
+    details: RoomDetailsState,
+    peopleCount: Long?,
+    presence: Presence?,
+    hasPresenceLine: Boolean,
+    openAvatarPreview: (name: String, url: String) -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -383,7 +389,7 @@ private fun Hero(details: RoomDetailsState, peopleCount: Long?, presence: Presen
                 textAlign = TextAlign.Center,
             )
         }
-        if (details.isDm) HeroPresence(details.dmOther(), presence)
+        if (details.isDm) HeroPresence(hasPresenceLine, presence)
         // The person's status, as their profile shows it (iOS 1.0.4): the emoji leads the first line when the text wraps
         dmMember?.displayedStatus?.let { status ->
             Spacer(modifier = Modifier.height(8.dp))
@@ -421,8 +427,8 @@ private fun RoomDetailsState.dmOther(): UserId? = (roomType as? RoomDetailsType.
  * paused agent «Paused». Until it is known, a blank line holds its place, so the actions below don't move when it comes.
  */
 @Composable
-private fun HeroPresence(other: UserId?, presence: Presence?) {
-    val line = presenceLine(other, presence) ?: return
+private fun HeroPresence(hasPresenceLine: Boolean, presence: Presence?) {
+    val line = presenceLine(hasPresenceLine, presence) ?: return
     Text(
         text = line,
         // The blank line holding the presence's place says nothing

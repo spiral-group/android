@@ -7,6 +7,7 @@
 package io.element.android.features.spiralaccount.impl.delete
 
 import android.content.Context
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -41,5 +42,22 @@ class DataStorePendingAccountDeletionsTest : RobolectricTest() {
         second.clearMark("@alice:server.org", newer)
         assertThat(second.isPending("@alice:server.org")).isFalse()
         secondJob.cancelAndJoin()
+    }
+
+    @Test
+    fun `a corrupt file reads as no mark, and marking and clearing work again`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.preferencesDataStoreFile("spiral_pending_account_deletions").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(0x7f, 0x01, 0x02, 0x03, 0x04, 0x05))
+        }
+        val job = Job()
+        val store = DataStorePendingAccountDeletions(context, CoroutineScope(job))
+        assertThat(store.pendingMark("@alice:server.org")).isNull()
+        val mark = store.mark("@alice:server.org")
+        assertThat(store.pendingMark("@alice:server.org")).isEqualTo(mark)
+        store.clear("@alice:server.org")
+        assertThat(store.isPending("@alice:server.org")).isFalse()
+        job.cancelAndJoin()
     }
 }

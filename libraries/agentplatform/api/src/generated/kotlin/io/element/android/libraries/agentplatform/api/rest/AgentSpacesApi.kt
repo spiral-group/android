@@ -9,6 +9,7 @@
 package io.element.android.libraries.agentplatform.api.rest
 
 import io.element.android.libraries.agentplatform.api.AgentPlatformResult
+import io.element.android.libraries.agentplatform.api.NullableBody
 import io.element.android.libraries.agentplatform.api.Operation
 import io.element.android.libraries.agentplatform.api.model.AgentDetailResponse
 import io.element.android.libraries.agentplatform.api.model.AgentEditSchemaResponse
@@ -23,6 +24,7 @@ import io.element.android.libraries.agentplatform.api.model.LeaveRoomRequest
 import io.element.android.libraries.agentplatform.api.model.LeaveRoomResponse
 import io.element.android.libraries.agentplatform.api.model.ListAgentSpacesResponse
 import io.element.android.libraries.agentplatform.api.model.PatchAgentSpaceRequest
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.PATCH
@@ -140,6 +142,18 @@ interface AgentSpacesApi {
     suspend fun fetchAgentUsage(
         @Path("id") id: String,
     ): AgentPlatformResult<AgentUsageResponse>
+
+    /**
+     * [fetchAgentUsage] with its bodies as they are on the wire.
+     *
+     * @param id Agent id
+     */
+    @Operation("agentSpaces.fetchAgentUsage")
+    @NullableBody
+    @GET("api/v1/agents/{id}/usage")
+    suspend fun fetchAgentUsageRaw(
+        @Path("id") id: String,
+    ): AgentPlatformResult<ResponseBody?>
 
     /**
      * List the caller's Agent-Spaces (their Personal org + companies).

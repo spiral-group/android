@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -54,6 +56,8 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.LocalBubbleInkColors
 import io.element.android.compound.theme.bubbleInkColors
 import io.element.android.compound.theme.spiralColors
+import io.element.android.features.spiralpost.api.LocalSpiralPostListPlace
+import io.element.android.features.spiralpost.api.MutableSpiralPostListPlace
 import io.element.android.libraries.designsystem.R
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -86,7 +90,17 @@ fun SpiralChatBackground(
     val shadowColor = ElementTheme.spiralColors.chatShadow
     val density = LocalDensity.current.density
     val shadows = remember(isPictureDrawn, shadowColor, density) { if (isPictureDrawn) ChatShadows(shadowColor, density) else null }
-    Box(modifier = modifier.background(ElementTheme.colors.bgCanvasDefault)) {
+    // The list fills this box: its place in the window is what a post's field measures the keyboard's room against
+    val listPlace = remember { MutableSpiralPostListPlace() }
+    Box(
+        modifier = modifier
+            .background(ElementTheme.colors.bgCanvasDefault)
+            .onGloballyPositioned {
+                val bounds = it.boundsInWindow()
+                listPlace.top = bounds.top.roundToInt()
+                listPlace.bottom = bounds.bottom.roundToInt()
+            },
+    ) {
         if (isPictureDrawn) {
             Image(
                 painter = painterResource(if (ElementTheme.isLightTheme) R.drawable.spiral_chat_background_light else R.drawable.spiral_chat_background_dark),
@@ -103,6 +117,7 @@ fun SpiralChatBackground(
             LocalChatBackgroundDrawn provides isPictureDrawn,
             LocalChatShadows provides shadows,
             LocalBubbleInkColors provides inks,
+            LocalSpiralPostListPlace provides listPlace,
         ) {
             content()
         }

@@ -19,13 +19,19 @@ fun interface OwnerDmReinvite {
     /**
      * The platform invites the person back (`POST /agents/{id}/owner-dm/invite`); the room it answers is returned once the sync brought it
      * in the membership the platform said, or once its share of Message's [deadline] is up, half the time left after the platform answered,
-     * so that a re-invite that succeeded opens its room. The answer is recorded for every screen even when the caller stopped waiting.
+     * so that a re-invite that succeeded opens its room. Without [waitsForAnInvite], an «invite» answer is returned at once: a post's thread
+     * only opens the invite for the person's accept, which needs nothing from the sync (iOS `postThreadDM`); a «joined» one still waits, as
+     * the room has to be on the device to be written in. The answer is recorded for every screen even when the caller stopped waiting.
      */
-    suspend fun reinvite(agentId: AgentId, deadline: MessageDeadline): OwnerDmReinviteResult
+    suspend fun reinvite(agentId: AgentId, deadline: MessageDeadline, waitsForAnInvite: Boolean): OwnerDmReinviteResult
 }
 
 sealed interface OwnerDmReinviteResult {
-    data class Room(val roomId: RoomId) : OwnerDmReinviteResult
+    /**
+     * The room to open, [membership] as the platform answered it: [OwnerDmMembership.Invited] is an invite the person is to accept even
+     * while the sync hasn't brought it, as iOS's `deadline.reinvite` (the slow connection of `RELEASE-1.0.5.md`).
+     */
+    data class Room(val roomId: RoomId, val membership: OwnerDmMembership) : OwnerDmReinviteResult
 
     /**
      * Nothing to open; [messageResId] says why, in iOS's words. [canRetry] is false where a retry now can't help: a paused agent, the

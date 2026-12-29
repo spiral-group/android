@@ -44,15 +44,15 @@ You do not need:
 ## Requirements
 
 - JDK 21 (`JAVA_HOME`, or on the `PATH`). Gradle itself comes from the
-  wrapper (`gradle/wrapper`, Gradle 9.9.1).
+  wrapper (`gradle/wrapper`, Gradle 9.9.4).
 - The Android SDK, its location in `ANDROID_HOME` or as `sdk.dir` in
   `local.properties`, with:
-  - the platform `android-37` and the build tools `37.0.0`;
+  - the platform `android-37.1` and the build tools `37.0.0`;
   - the NDK `29.0.14206865` and CMake `4.1.2`, for the one native file of
     the posts host (`features/spiralpost/host/src/main/cpp`) and to strip
     the native libraries of a release build.
 
-  For example: `sdkmanager "platforms;android-37" "build-tools;37.0.0"
+  For example: `sdkmanager "platforms;android-37.1" "build-tools;37.0.0"
   "ndk;29.0.14206865" "cmake;4.1.2"`.
 - Git: a release build writes the commit it was built from into the app
   (`git rev-parse`), so build in a clone, not in an unpacked archive.
@@ -111,8 +111,9 @@ key, which is not published.
 
 - **The Matrix SDK.** Clone `matrix-rust-sdk` at the commit the
   `PROVENANCE.json` of the `matrix-rust-components-kotlin` release names,
-  and `matrix-rust-components-kotlin` at that release's tag. With the Rust
-  toolchain, Android NDK and `cargo-ndk` versions that `PROVENANCE.json`
+  on a branch (`git switch -c build <commit>`: the build script refuses a
+  detached checkout), and `matrix-rust-components-kotlin` at that release's
+  tag. With the Rust toolchain, Android NDK and `cargo-ndk` versions that `PROVENANCE.json`
   records:
 
   ```sh
@@ -131,7 +132,7 @@ key, which is not published.
   repository that doesn't exist.
 
   ```sh
-  git clone --branch spiral/2.31.0 https://github.com/spiral-group/client-sdk-android
+  git clone --branch spiral/2.32.0 https://github.com/spiral-group/client-sdk-android
   cd client-sdk-android
   git config submodule.protocol.url https://github.com/livekit/protocol.git
   git submodule update --init
@@ -157,8 +158,8 @@ images are not part of the published source, so in this tree such a test
 has nothing to compare against and fails until you record the images
 (`./gradlew recordPaparazziDebug`).
 
-The tests of `libraries/mediaupload/impl` (`AndroidMediaPreProcessorTest`,
-`SpiralMediaFilesTest`) read media files kept in Git LFS
+The tests of `libraries/mediaupload/impl`
+(`AndroidMediaPreProcessorTest`) read media files kept in Git LFS
 (`libraries/mediaupload/impl/src/test/assets`); without `git lfs pull`
 they fail. No other test needs LFS.
 

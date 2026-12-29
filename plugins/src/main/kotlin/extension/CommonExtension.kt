@@ -21,6 +21,7 @@ import java.io.File
 
 fun ApplicationExtension.androidAppConfig(project: Project) {
     compileSdk = Versions.COMPILE_SDK
+    compileSdkMinor = Versions.COMPILE_SDK_MINOR
     ndkVersion = Versions.NDK_VERSION // AGENT-PLATFORM: so that the release strips native libraries (Versions.NDK_VERSION)
 
     defaultConfig { defaultApplicationConfig(this, project) }
@@ -34,6 +35,7 @@ fun ApplicationExtension.androidAppConfig(project: Project) {
 
 fun LibraryExtension.androidLibraryConfig(project: Project) {
     compileSdk = Versions.COMPILE_SDK
+    compileSdkMinor = Versions.COMPILE_SDK_MINOR
     ndkVersion = Versions.NDK_VERSION // AGENT-PLATFORM: one NDK for every module (Versions.NDK_VERSION)
 
     defaultConfig { defaultLibraryConfig(this, project) }

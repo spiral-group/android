@@ -25,7 +25,6 @@ private val removedFeatures: Set<Feature> = setOf(
     FeatureFlags.Knock,
     FeatureFlags.MultiAccount,
     FeatureFlags.QrCodeLogin,
-    FeatureFlags.ReceiveNotificationsFromOtherSignedInAccounts,
 )
 
 /**

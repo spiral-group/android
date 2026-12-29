@@ -23,13 +23,15 @@ import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostAgentDm
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPublishDestination
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftCode
 
 class FakeSpiralDraftVerdicts(
     private val verdictResult: suspend (SpiralDraft) -> SpiralDraftVerdict = { error("Not expected") },
+    private val codeResult: suspend (SpiralDraft) -> String? = { (it.code as? InteractiveDraftCode.Inline)?.source },
 ) : SpiralDraftVerdicts {
     override suspend fun verdict(draft: SpiralDraft) = verdictResult(draft)
 
-    override fun code(draft: SpiralDraft) = draft.source
+    override suspend fun code(draft: SpiralDraft) = codeResult(draft)
 }
 
 class FakeSpiralDraftPublishing(
@@ -87,14 +89,14 @@ fun aSpiralDraft(
     sender: UserId = UserId("@assistant-owner:server.org"),
     targetRoomId: String? = "!group:server.org",
     sha256: String = "aa",
+    code: InteractiveDraftCode = InteractiveDraftCode.Inline(manifestJson = """{"app_id":"gen-1"}""", source = "export default function App() { return null }"),
 ) = SpiralDraft(
     eventId = eventId,
     threadRoot = threadRoot,
     sender = sender,
     title = "Poll",
     aspect = "1:1",
-    manifestJson = """{"app_id":"gen-1"}""",
-    source = "export default function App() { return null }",
+    code = code,
     sha256 = sha256,
     targetRoomId = targetRoomId,
     version = 2,

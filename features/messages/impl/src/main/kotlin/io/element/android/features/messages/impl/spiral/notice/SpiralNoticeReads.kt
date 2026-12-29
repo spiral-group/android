@@ -16,6 +16,7 @@ import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -65,6 +66,7 @@ class SpiralNoticeReads(
     private var newestNotice = Long.MIN_VALUE
     private var isReadOwed = false
     private val names = MutableStateFlow<Map<RoomId, String?>>(emptyMap())
+    private val people = MutableStateFlow<Map<UserId, String?>>(emptyMap())
 
     /** The reader's answer as this room knows it now. */
     fun readerAiNow(): ReaderAi = consentNow().toReaderAi()
@@ -116,6 +118,23 @@ class SpiralNoticeReads(
         return name
     }
 
+    /** The name of the person a relayed note is from, as read before in this room; none when not read or when they have none. */
+    fun personNameNow(userId: UserId): String? = people.value[userId]
+
+    /**
+     * Their name from their profile, on one line, as iPhone's card reads it: they wrote to the assistant elsewhere and are no member of the
+     * owner's chat with it. None for the reader's own note. An answer is kept for the room; a failed read isn't, and the next card asks again.
+     */
+    suspend fun personName(userId: UserId): String? {
+        if (userId == matrixClient.sessionId) return null
+        if (userId in people.value) return people.value[userId]
+        val profile = matrixClient.getProfile(userId).getOrElse { return null }
+        // Whoever may write to the assistant chose this name: its line breaks don't stretch the owner's card
+        val name = profile.displayName?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
+        people.update { it + (userId to name) }
+        return name
+    }
+
     private fun consent(answer: Answer?, now: AiConsent?): ReaderConsent = when {
         answer == null -> ReaderConsent.Unknown
         now !== answer.baseline -> (now?.granted == true).toConsent()
@@ -132,4 +151,8 @@ class SpiralNoticeReads(
     }
 
     private fun String.toRoomIdOrNull(): RoomId? = takeIf { MatrixPatterns.isRoomId(it) }?.let(::RoomId)
+
+    private companion object {
+        val WHITESPACE = Regex("\\s+")
+    }
 }

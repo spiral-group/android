@@ -84,6 +84,8 @@ import io.element.android.libraries.matrix.api.core.toThreadId
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
+import io.element.android.libraries.matrix.api.permalink.ShareableLinkBuilder
+import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.MessageEventType
 import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
@@ -114,6 +116,7 @@ import io.element.android.libraries.matrix.test.A_USER_ID_2
 import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.permalink.FakePermalinkParser
+import io.element.android.libraries.matrix.test.permalink.FakeShareableLinkBuilder
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
@@ -142,6 +145,7 @@ import io.element.android.tests.testutils.FakeLifecycleOwner
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.consumeItemsUntilTimeout
+import io.element.android.tests.testutils.lambda.any
 import io.element.android.tests.testutils.lambda.assert
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.lambda.lambdaRecorder
@@ -416,22 +420,17 @@ class MessagesPresenterTest {
     fun `present - handle action copy link`() = runTest {
         val clipboardHelper = FakeClipboardHelper()
         val event = aMessageEvent()
-        val room = FakeJoinedRoom(
-            baseRoom = FakeBaseRoom(
-                roomPermissions = roomPermissions(),
-                eventPermalinkResult = { Result.success("a link") },
-            ),
-            typingNoticeResult = { Result.success(Unit) },
-        )
+        val forEventLambda = lambdaRecorder<BaseRoom, EventId, Result<String>> { _, _ -> Result.success("a link") }
         val presenter = createMessagesPresenter(
             clipboardHelper = clipboardHelper,
-            joinedRoom = room,
+            shareableLinkBuilder = FakeShareableLinkBuilder(forEventLambda = forEventLambda),
         )
         presenter.testWithLifecycleOwner {
             val initialState = awaitItem()
             initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.CopyLink, event))
             skipItems(2)
             assertThat(clipboardHelper.clipboardContents).isEqualTo("a link")
+            forEventLambda.assertions().isCalledOnce().with(any(), value(event.eventId))
         }
     }
 
@@ -440,15 +439,14 @@ class MessagesPresenterTest {
     fun `present - handle action copy link, when there is no link`() = runTest {
         val clipboardHelper = FakeClipboardHelper()
         val room = FakeJoinedRoom(
-            baseRoom = FakeBaseRoom(
-                roomPermissions = roomPermissions(),
-                eventPermalinkResult = { Result.failure(IllegalStateException("No Spiral link")) },
-            ),
+            baseRoom = FakeBaseRoom(roomPermissions = roomPermissions()),
             typingNoticeResult = { Result.success(Unit) },
         )
         val presenter = createMessagesPresenter(
             clipboardHelper = clipboardHelper,
             joinedRoom = room,
+            // Since v26.12.3 the link comes from the ShareableLinkBuilder, which asks the room for its Spiral link
+            shareableLinkBuilder = FakeShareableLinkBuilder(forEventLambda = { _, _ -> Result.failure(IllegalStateException("No Spiral link")) }),
         )
         presenter.testWithLifecycleOwner {
             val initialState = awaitItem()
@@ -820,7 +818,7 @@ class MessagesPresenterTest {
             val localEcho = aMessageEvent(
                 eventId = null,
                 transactionId = A_TRANSACTION_ID,
-                sendState = LocalEventSendState.Failed.Unknown("Error"),
+                sendState = LocalEventSendState.Failed.Unknown("Error", isRecoverable = false),
             )
             initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.Redact, localEcho))
             advanceUntilIdle()
@@ -1306,6 +1304,88 @@ class MessagesPresenterTest {
     }
 
     @Test
+    fun `present - permission to post is updated when the power levels change, even if the room info does not change`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(canSendMessage = true),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+            baseRoom.givenRoomPermissions(roomPermissions(canSendMessage = false))
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isFalse()
+            baseRoom.givenRoomPermissions(roomPermissions(canSendMessage = true))
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+        }
+    }
+
+    @Test
+    fun `present - power levels updates are not observed for privileged creators`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(canSendMessage = true),
+            initialRoomInfo = aRoomInfo(
+                privilegedCreatorRole = true,
+                roomCreators = listOf(A_SESSION_ID),
+            ),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+            baseRoom.givenRoomPermissions(roomPermissions(canSendMessage = false))
+            // Permissions are not recomputed
+            assertThat(consumeItemsUntilTimeout().map { it.userEventPermissions.canSendMessage }).doesNotContain(false)
+        }
+    }
+
+    @Test
+    fun `present - encrypted room uses the m_room_encrypted power level to post`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(
+                canSendMessage = false,
+                canSendEncryptedMessage = true,
+            ),
+            initialRoomInfo = aRoomInfo(isEncrypted = true),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            val state = consumeItemsUntilTimeout().last()
+            assertThat(state.userEventPermissions.canSendMessage).isTrue()
+        }
+    }
+
+    @Test
+    fun `present - unencrypted room uses the m_room_message power level to post, and is updated when encryption is enabled`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(
+                canSendMessage = false,
+                canSendEncryptedMessage = true,
+            ),
+            initialRoomInfo = aRoomInfo(isEncrypted = false),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isFalse()
+            baseRoom.givenRoomInfo(aRoomInfo(isEncrypted = true))
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+        }
+    }
+
+    @Test
     fun `present - permission to redact own`() = runTest {
         val joinedRoom = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
@@ -1560,7 +1640,7 @@ class MessagesPresenterTest {
     fun `present - handle action retry sending`() = runTest {
         val retryLambda = lambdaRecorder { _: EventOrTransactionId -> Result.success(true) }
         val messageEvent = aMessageEvent(
-            sendState = LocalEventSendState.Failed.Unknown("Error"),
+            sendState = LocalEventSendState.Failed.Unknown("Error", isRecoverable = false),
         )
         val presenter = createMessagesPresenter(timeline = FakeTimeline(retrySendResult = retryLambda))
         presenter.testWithLifecycleOwner {
@@ -1576,7 +1656,7 @@ class MessagesPresenterTest {
     fun `present - handle action retry sending - failure is ignored`() = runTest {
         val retryLambda = lambdaRecorder { _: EventOrTransactionId -> Result.failure<Boolean>(AN_EXCEPTION) }
         val messageEvent = aMessageEvent(
-            sendState = LocalEventSendState.Failed.Unknown("Error"),
+            sendState = LocalEventSendState.Failed.Unknown("Error", isRecoverable = false),
         )
         val presenter = createMessagesPresenter(timeline = FakeTimeline(retrySendResult = retryLambda))
         presenter.testWithLifecycleOwner {
@@ -1585,6 +1665,28 @@ class MessagesPresenterTest {
             initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.RetrySending, messageEvent))
             advanceUntilIdle()
             retryLambda.assertions().isCalledOnce()
+            cancelAndIgnoreRemainingEvents() // AGENT-PLATFORM (1.0.5): the failure says so now, in a snackbar
+        }
+    }
+
+    // AGENT-PLATFORM (1.0.5): a retry or a removal from the send failure dialog that fails says so
+    @Test
+    fun `present - handle action retry or abort sending - a failure says so`() = runTest {
+        val messageEvent = aMessageEvent(sendState = LocalEventSendState.Failed.Unknown("Error", isRecoverable = false))
+        for (action in listOf(TimelineItemAction.RetrySending, TimelineItemAction.AbortSending)) {
+            val presenter = createMessagesPresenter(
+                timeline = FakeTimeline(
+                    retrySendResult = { Result.failure(AN_EXCEPTION) },
+                    abortSendResult = { Result.failure(AN_EXCEPTION) },
+                ),
+            )
+            presenter.testWithLifecycleOwner {
+                skipItems(1)
+                awaitItem().eventSink(MessagesEvent.HandleAction(action, messageEvent))
+                val withMessage = consumeItemsUntilPredicate { it.snackbarMessage != null }.last()
+                assertThat(withMessage.snackbarMessage?.messageResId).isEqualTo(CommonStrings.error_unknown)
+                cancelAndIgnoreRemainingEvents()
+            }
         }
     }
 
@@ -1820,11 +1922,14 @@ class MessagesPresenterTest {
         }
     }
 
+    // Only the event types used by the test are expected, any other type is an error
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
     private fun roomPermissions(
         canStartCall: Boolean = true,
         canRedactOther: Boolean = true,
         canRedactOwn: Boolean = true,
         canSendMessage: Boolean = true,
+        canSendEncryptedMessage: Boolean = false,
         canSendReaction: Boolean = true,
         canPinUnpin: Boolean = true,
     ) = FakeRoomPermissions(
@@ -1837,6 +1942,7 @@ class MessagesPresenterTest {
         canSendMessage = { type ->
             when (type) {
                 MessageEventType.RoomMessage -> canSendMessage
+                MessageEventType.RoomEncrypted -> canSendEncryptedMessage
                 MessageEventType.Reaction -> canSendReaction
                 else -> lambdaError()
             }
@@ -1915,6 +2021,7 @@ class MessagesPresenterTest {
         timelineEventSink: (TimelineEvent) -> Unit = {},
         timelineState: TimelineState = aTimelineState(eventSink = timelineEventSink),
         permalinkParser: PermalinkParser = FakePermalinkParser(),
+        shareableLinkBuilder: ShareableLinkBuilder = FakeShareableLinkBuilder(),
         messageComposerPresenter: Presenter<MessageComposerState> = Presenter {
             aMessageComposerState(
                 // Use TextEditorState.Markdown, so that we can request focus manually.
@@ -1963,6 +2070,7 @@ class MessagesPresenterTest {
                 dispatchers = coroutineDispatchers,
             ),
             permalinkParser = permalinkParser,
+            shareableLinkBuilder = shareableLinkBuilder,
             analyticsService = analyticsService,
             encryptionService = encryptionService,
             featureFlagService = featureFlagService,

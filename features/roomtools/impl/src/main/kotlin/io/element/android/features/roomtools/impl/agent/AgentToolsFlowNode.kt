@@ -27,6 +27,7 @@ import io.element.android.features.roomtools.impl.form.ToolFormNode
 import io.element.android.features.roomtools.impl.kinds.ToolKindsNode
 import io.element.android.features.roomtools.impl.pickers.LanguagePickerNode
 import io.element.android.features.roomtools.impl.pickers.MemberPickerNode
+import io.element.android.features.spiralcall.api.CallTranslationToolEntryPoint
 import io.element.android.libraries.agents.api.AgentsStore
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.tools.RoomToolKind
@@ -53,6 +54,7 @@ class AgentToolsFlowNode(
     @Assisted plugins: List<Plugin>,
     matrixClient: MatrixClient,
     private val aiConsentEntryPoint: AiConsentEntryPoint,
+    private val callTranslationToolEntryPoint: CallTranslationToolEntryPoint,
     private val store: AgentsStore,
     private val toastHelper: ToastHelper,
 ) : BaseFlowNode<AgentToolsFlowNode.NavTarget>(
@@ -70,6 +72,10 @@ class AgentToolsFlowNode(
         /** [toolId] for an edit. */
         @Parcelize
         data class Form(val kind: RoomToolKind, val toolId: String?) : NavTarget
+
+        /** The chat's call translation, a page of its own. */
+        @Parcelize
+        data object CallTranslation : NavTarget
 
         @Parcelize
         data class Language(val kind: RoomToolKind, val selected: String?) : NavTarget
@@ -98,6 +104,11 @@ class AgentToolsFlowNode(
         is NavTarget.Form -> createNode<ToolFormNode>(
             buildContext,
             listOf(room.toolsRoom, ToolFormNode.Inputs(agentId, navTarget.kind, navTarget.toolId), formCallback()),
+        )
+        NavTarget.CallTranslation -> callTranslationToolEntryPoint.createNode(
+            parentNode = this,
+            buildContext = buildContext,
+            params = CallTranslationToolEntryPoint.Params(agentId, room.toolsRoom.roomId),
         )
         is NavTarget.Language -> createNode<LanguagePickerNode>(
             buildContext,
@@ -136,11 +147,7 @@ class AgentToolsFlowNode(
         override fun done() = navigateUp()
     }
 
-    private fun openForm(kind: RoomToolKind) {
-        // Call translation isn't in this version (AD38): no form opens for it
-        if (kind == RoomToolKind.LiveTranslate) return
-        backstack.push(NavTarget.Form(kind, toolId = null))
-    }
+    private fun openForm(kind: RoomToolKind) = backstack.push(formTarget(kind, toolId = null))
 
     /** A picker's answer, or the AI consent sheet's, goes into the form under it. */
     private fun returnToForm(edit: FormEdit) {
@@ -155,12 +162,13 @@ class AgentToolsFlowNode(
     }
 }
 
-/** Call translation's form isn't in this version (AD38): an edit of one opens the kinds, as the chat's own way in does. */
 internal fun AgentToolsTarget.toNavTarget(): AgentToolsFlowNode.NavTarget {
-    val edit = edit
-    return if (edit == null || edit.kind == RoomToolKind.LiveTranslate) {
-        AgentToolsFlowNode.NavTarget.Kinds
-    } else {
-        AgentToolsFlowNode.NavTarget.Form(edit.kind, edit.toolId)
-    }
+    val edit = edit ?: return AgentToolsFlowNode.NavTarget.Kinds
+    return formTarget(edit.kind, edit.toolId)
+}
+
+/** What opens for a tool of [kind]: its form, or the call translation's own page. */
+private fun formTarget(kind: RoomToolKind, toolId: String?): AgentToolsFlowNode.NavTarget = when (kind) {
+    RoomToolKind.LiveTranslate -> AgentToolsFlowNode.NavTarget.CallTranslation
+    else -> AgentToolsFlowNode.NavTarget.Form(kind, toolId)
 }

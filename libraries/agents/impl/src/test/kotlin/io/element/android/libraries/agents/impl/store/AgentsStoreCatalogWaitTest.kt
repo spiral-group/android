@@ -25,6 +25,7 @@ import io.element.android.libraries.agents.api.model.RoomToolsRead
 import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.ToolCatalog
 import io.element.android.libraries.agents.test.FakeAgentsCoreFactory
+import io.element.android.libraries.agents.test.FakeOwnAgents
 import io.element.android.libraries.agents.test.FakeRoomToolsRules
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -248,7 +249,7 @@ class AgentsStoreCatalogWaitTest {
         return DefaultAgentsStore(
             sessionCoroutineScope = backgroundScope,
             dispatchers = testCoroutineDispatchers(useUnconfinedTestDispatcher = false),
-            reader = AgentsReader(FakeAgentPlatformClient(tools = tools), rules, testCoroutineDispatchers()),
+            reader = AgentsReader(FakeAgentPlatformClient(tools = tools), rules, FakeOwnAgents(), testCoroutineDispatchers()),
             coreFactory = { effects ->
                 cores.create(effects).also {
                     cores.latest.scriptedVerdict = { resource, outcome ->

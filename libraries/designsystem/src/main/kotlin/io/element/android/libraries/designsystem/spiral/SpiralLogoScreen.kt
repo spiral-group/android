@@ -117,13 +117,16 @@ internal fun SpiralLogoWaitIndicator() {
 /** The owners that take turns wait for the same thing: the indicator of one goes on in the next. */
 @Composable
 private fun rememberRestOfTheWait(): Duration {
-    val rest = remember { indicatorDelay - logoWait.elapsed() }
+    val rest = remember { timeToTheWaitMark() }
     DisposableEffect(Unit) {
         logoWait.enter()
         onDispose { logoWait.leave() }
     }
     return rest
 }
+
+/** How long until the wait mark, when the indicator shows: 3 s from when the logo was first drawn. */
+internal fun timeToTheWaitMark(): Duration = indicatorDelay - logoWait.elapsed()
 
 private val logoWait = LogoWait(TimeSource.Monotonic)
 

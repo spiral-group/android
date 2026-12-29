@@ -17,6 +17,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.appconfig.LearnMoreConfig
+import io.element.android.features.logout.impl.spiral.SignOutWaitPresenter // AGENT-PLATFORM
 import io.element.android.features.logout.impl.spiral.SpiralLogoutView // AGENT-PLATFORM
 import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.architecture.callback
@@ -29,6 +30,7 @@ class LogoutNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     presenterFactory: LogoutPresenter.Factory,
+    private val signOutWaitPresenter: SignOutWaitPresenter, // AGENT-PLATFORM: an app opened without the server
 ) : Node(buildContext, plugins = plugins) {
     data class Inputs(
         /** Whether the user has just finished with their recovery key, which means that the device is removed once the keys are backed up. */
@@ -58,6 +60,7 @@ class LogoutNode(
             onOpenSettingsClick = callback::onOpenSecureBackupSettings,
             onLearnMoreClick = { uriHandler.openUri(LearnMoreConfig.SECURE_BACKUP_URL) },
             modifier = modifier,
+            unknown = signOutWaitPresenter.present(state),
         )
     }
 }

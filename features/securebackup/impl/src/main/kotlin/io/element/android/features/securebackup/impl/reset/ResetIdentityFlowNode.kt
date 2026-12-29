@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.DialogProperties
+import com.bumble.appyx.core.lifecycle.subscribe // AGENT-PLATFORM
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
@@ -85,6 +86,7 @@ class ResetIdentityFlowNode(
         resetIdentityFlowManager.whenResetIsDone {
             callback.onDone()
         }
+        lifecycle.subscribe(onDestroy = resetIdentityFlowManager::cancelWaiting) // AGENT-PLATFORM
     }
 
     override fun resolve(navTarget: NavTarget, buildContext: BuildContext): Node {
@@ -141,7 +143,8 @@ class ResetIdentityFlowNode(
                     is IdentityPasswordResetHandle -> backstack.push(NavTarget.ResetPassword)
                 }
             }
-            else -> Unit
+            AsyncData.Uninitialized,
+            is AsyncData.Loading -> Unit
         }
     }
 
@@ -173,7 +176,10 @@ class ResetIdentityFlowNode(
         if (startResetState.isLoading()) {
             ProgressDialog(
                 properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
-                onDismissRequest = { sessionCoroutineScope.launch { cancelResetJob() } }
+                onDismissRequest = {
+                    resetIdentityFlowManager.cancelWaiting() // AGENT-PLATFORM
+                    sessionCoroutineScope.launch { cancelResetJob() }
+                }
             )
         }
 

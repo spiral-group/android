@@ -7,7 +7,6 @@
 
 package io.element.android.features.securebackup.impl.check
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,10 +20,12 @@ import io.element.android.features.securebackup.impl.R
 import io.element.android.features.securebackup.impl.setup.views.RecoveryKeyView
 import io.element.android.libraries.designsystem.atomic.pages.FlowStepPage
 import io.element.android.libraries.designsystem.components.BigIcon
+import io.element.android.libraries.designsystem.components.dialogs.ErrorDialog // AGENT-PLATFORM
 import io.element.android.libraries.designsystem.modifiers.bringIntoViewOnImeVisible
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Button
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 /**
@@ -35,7 +36,7 @@ import io.element.android.libraries.ui.strings.CommonStrings
  * @param state the recovery key being entered and whether it is correct.
  * @param doneButtonText the string resource of the button that finishes the screen once the key is known to be correct.
  * @param onDone called when the user taps the done button.
- * @param onBackClick called when the user navigates back; not available once the key is confirmed.
+ * @param onBackClick called when the user navigates back.
  * @param modifier the modifier to apply to the screen.
  */
 @Composable
@@ -46,13 +47,10 @@ fun SecureBackupCheckKeyView(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // The key is confirmed, so there is nothing to go back to.
-    BackHandler(enabled = state.isCompleted) {}
-
     FlowStepPage(
         modifier = modifier,
         isScrollable = true,
-        onBackClick = onBackClick.takeUnless { state.isCompleted },
+        onBackClick = onBackClick, // AGENT-PLATFORM: after a right key too, as the only other way on may sign out
         title = stringResource(id = if (state.isCompleted) R.string.screen_recovery_key_check_success_title else R.string.screen_recovery_key_check_title),
         subTitle = stringResource(
             id = if (state.isCompleted) R.string.screen_custom_recovery_key_success_subtitle else R.string.screen_recovery_key_check_subtitle
@@ -64,6 +62,15 @@ fun SecureBackupCheckKeyView(
             Content(state)
         }
     }
+
+    // AGENT-PLATFORM: only a key that was refused is called wrong
+    if (state.isCheckNotDone) {
+        ErrorDialog(
+            title = stringResource(id = CommonStrings.common_something_went_wrong),
+            content = stringResource(id = SpiralStrings.screen_recovery_key_unknown_description_spiral),
+            onSubmit = { state.eventSink(SecureBackupCheckKeyEvent.ClearDialog) },
+        )
+    }
 }
 
 @Composable
@@ -74,7 +81,8 @@ private fun Content(state: SecureBackupCheckKeyState) {
             .padding(top = 52.dp, bottom = 32.dp),
         state = state.recoveryKeyViewState,
         onClick = null,
-        onChange = { state.eventSink(SecureBackupCheckKeyEvent.OnRecoveryKeyChange(it)) },
+        recoveryKey = state.recoveryKey,
+        recoveryKeyInputTransformation = state.recoveryKeyInputTransformation,
         onSubmit = { state.eventSink(SecureBackupCheckKeyEvent.Submit) },
         toggleRecoveryKeyVisibility = { state.eventSink(SecureBackupCheckKeyEvent.ChangeRecoveryKeyFieldContentsVisibility(it)) },
         label = stringResource(id = R.string.screen_recovery_key_check_key_title),

@@ -2,6 +2,8 @@
 # beginning. Every variant of each is compared with its reference (verifyPaparazziDebug with -Pspiral.preview=<these names>
 # -Pspiral.variants=all), so a change to an approved screen fails until the new look is approved and recorded again.
 SpiralTimelineGroup
+SpiralTimelineMentions
+SpiralTimelineLinks
 SpiralTimelineDetails
 SpiralTimelineAlbums
 SpiralTimelineOwnContent
@@ -20,7 +22,9 @@ DeleteAccountView
 SecurityView
 YourDataView
 SpiralAccountDeletedView
+SpiralSignedOutView
 SpiralSettingsRootView
+SpiralLogReportView
 SpiralActionSheet
 SpiralComposer
 InReplyToView
@@ -33,6 +37,8 @@ AgentSettingsView
 SpiralAboutView
 InviteWelcomeView
 SpiralInviteView
+SpiralInviteUnlimited
+EveryoneView
 SpiralFeedLatestView
 SpiralFeedPostCard
 SpiralFeedComposerView
@@ -42,7 +48,6 @@ SpiralFeedPostPlaceholders
 SpiralFeedPostPageView
 SpiralFeedAuthorView
 SpiralFeedLikersView
-VerificationView
 AgentActivityView
 AgentInRoomView
 ToolsSheetView
@@ -71,6 +76,8 @@ ThreadsListView
 SpiralPostView
 SpiralWidePostView
 SpiralPostFallbackCard
+SpiralPostNotOpenedCard
+SpiralDraftView
 SpiralWidePostFallbackCard
 CallScreenView
 CallBar
@@ -78,7 +85,21 @@ SpiralIncomingCallScreen
 CallScreenTwoCalls
 CallScreenPip
 CallScreenGroup
-SpiralCallTileRow
+CallScreenSwapped
+CallScreenTranslate
+TranslateMenu
+SpokenLanguageMenu
+SpokenLanguagePage
+AssistantsPill
+AssistantsSheet
+AssistantMenuItems
+CallScreenAssistants
+CallAssistantPage
+AssistantPageSheet
+NeighbourLanguagePage
+CallTranslationToolView
+SpiralCallTileView
+SpiralCallTileLengths
 SpiralTimelineNotTranslated
 SpiralNotTranslatedLine
 SpiralLivePost
@@ -92,3 +113,17 @@ SpiralHeaderVerified
 AgeClosedAccounts
 AgeClosedView
 AgeClosedSource
+ChatsPeopleSection
+CallsTabView
+CallsSearchView
+CallsChips
+SpiralTabBar
+ContactsView
+FindPeopleInfoSheet
+PhoneNumberView
+SettingsWithPhoneNumber
+OwnDeviceRefusalView
+SignOutUnreachableDialog
+EndCurrentCallDialog
+SpiralTimelineAiNotice
+SpiralEditProfileBio

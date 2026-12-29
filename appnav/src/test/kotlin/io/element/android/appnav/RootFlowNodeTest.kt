@@ -15,6 +15,8 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.bumble.appyx.core.modality.AncestryInfo
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
+import com.bumble.appyx.core.node.node
+import com.bumble.appyx.navmodel.backstack.activeElement
 import com.bumble.appyx.testing.junit4.util.MainDispatcherRule
 import com.bumble.appyx.testing.unit.common.helper.parentNodeTestHelper
 import com.bumble.appyx.utils.customisations.NodeCustomisationDirectoryImpl
@@ -27,6 +29,7 @@ import io.element.android.appnav.root.RootNavStateFlowFactory
 import io.element.android.appnav.root.RootPresenter
 import io.element.android.appnav.session.FakeSyncOrchestratorFactory
 import io.element.android.appnav.session.MatrixSessionCache
+import io.element.android.appnav.spiral.SpiralPhoneLinkRoute
 import io.element.android.appnav.spiral.SpiralSplashNode // AGENT-PLATFORM
 import io.element.android.appnav.verification.IncomingVerificationRequestObserver
 import io.element.android.features.agecheck.test.FakeAppClosed // AGENT-PLATFORM
@@ -40,10 +43,12 @@ import io.element.android.features.preferences.test.FakeCacheService
 import io.element.android.features.rageshake.test.FakeBugReportEntryPoint
 import io.element.android.features.share.api.ShareEntryPoint
 import io.element.android.features.share.test.FakeShareIntentHandler
+import io.element.android.features.signedout.api.SignedOutEntryPoint
 import io.element.android.features.signedout.test.FakeSignedOutEntryPoint
 import io.element.android.libraries.accountselect.test.FakeAccountSelectEntryPoint
 import io.element.android.libraries.androidutils.toast.FakeToastHelper
 import io.element.android.libraries.architecture.AssistedNodeFactory
+import io.element.android.libraries.architecture.spiral.KeptForms
 import io.element.android.libraries.deeplink.api.DeeplinkData // AGENT-PLATFORM
 import io.element.android.libraries.deeplink.api.DeeplinkParser // AGENT-PLATFORM
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
@@ -66,6 +71,7 @@ import io.element.android.libraries.roomselect.api.RoomSelectEntryPoint
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.sessionstorage.test.aSessionData
+import io.element.android.libraries.spiralcontacts.test.FakePhoneLinkAccounts
 import io.element.android.libraries.spirallinks.SpiralLinks
 import io.element.android.libraries.spiralpush.api.SpiralTarget // AGENT-PLATFORM
 import io.element.android.services.analytics.test.FakeAnalyticsService
@@ -85,6 +91,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -251,10 +258,56 @@ class RootFlowNodeTest : RobolectricTest() {
 
     private fun aSpiralIntent() = Intent(Intent.ACTION_VIEW, Uri.parse("elementx://spiral/%40bob%3Aexample.com/post/p1"))
 
+    @Test
+    fun `the nav state is observed once the root is restored`() = runTest {
+        val rootFlowNode = createRootFlowNode(
+            loginEntryPoint = FakeLoginEntryPoint { buildContext, _ -> node(buildContext) {} },
+        )
+        rootFlowNode.parentNodeTestHelper()
+        // The restoration of the sessions and of the root has not run yet, the signed out screens must not be displayed
+        assertThat(rootFlowNode.isNavStateObserved.value).isFalse()
+        runCurrent()
+        assertThat(rootFlowNode.isNavStateObserved.value).isTrue()
+    }
+
+    @Test
+    fun `the signed out sessions node is always attached`() = runTest {
+        val createSignedOutNodeResult = lambdaRecorder<BuildContext, Node> { buildContext -> node(buildContext) {} }
+        val rootFlowNode = createRootFlowNode(
+            loginEntryPoint = FakeLoginEntryPoint { buildContext, _ -> node(buildContext) {} },
+            signedOutEntryPoint = FakeSignedOutEntryPoint(createSignedOutNodeResult),
+        )
+        rootFlowNode.parentNodeTestHelper()
+        runCurrent()
+        // AGENT-PLATFORM: Spiral's sign-in takes no login params
+        assertThat(rootFlowNode.backstack.activeElement).isEqualTo(RootFlowNode.NavTarget.NotLoggedInFlow)
+        createSignedOutNodeResult.assertions().isCalledOnce()
+    }
+
+    @Test
+    fun `given the active session is signed out, then the root is the splash screen until the session is removed`() = runTest {
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = "@alice:example.com", isTokenValid = false)),
+        )
+        val rootFlowNode = createRootFlowNode(
+            loginEntryPoint = FakeLoginEntryPoint { buildContext, _ -> node(buildContext) {} },
+            sessionStore = sessionStore,
+        )
+        rootFlowNode.parentNodeTestHelper()
+        runCurrent()
+        assertThat(rootFlowNode.backstack.activeElement).isEqualTo(RootFlowNode.NavTarget.SplashScreen)
+        // Done by the signed out screen
+        sessionStore.removeSession("@alice:example.com")
+        runCurrent()
+        // AGENT-PLATFORM: Spiral's sign-in takes no login params
+        assertThat(rootFlowNode.backstack.activeElement).isEqualTo(RootFlowNode.NavTarget.NotLoggedInFlow)
+    }
+
     private fun twoSessionsStore(setLatestSessionResult: (String) -> Unit) = InMemorySessionStore(
+        // AGENT-PLATFORM: signed in; a refused token's notice holds every link until it is read (1.0.5, iOS Q9)
         initialList = listOf(
-            aSessionData(sessionId = "@alice:example.com"),
-            aSessionData(sessionId = "@bob:example.com"),
+            aSessionData(sessionId = "@alice:example.com", isTokenValid = true),
+            aSessionData(sessionId = "@bob:example.com", isTokenValid = true),
         ),
         setLatestSessionResult = setLatestSessionResult,
     )
@@ -281,6 +334,7 @@ class RootFlowNodeTest : RobolectricTest() {
         permalinkParser: PermalinkParser = FakePermalinkParser(),
         permalinkSessionResolver: PermalinkSessionResolver = FakePermalinkSessionResolver(),
         deeplinkParser: DeeplinkParser = DeeplinkParser { null }, // AGENT-PLATFORM
+        signedOutEntryPoint: SignedOutEntryPoint = FakeSignedOutEntryPoint(createNodeResult = { buildContext -> node(buildContext) {} }),
     ): RootFlowNode {
         val matrixSessionCache = MatrixSessionCache(
             authenticationService = FakeMatrixAuthenticationService(),
@@ -289,6 +343,7 @@ class RootFlowNodeTest : RobolectricTest() {
             appMigrationRunner = FakeAppMigrationRunner(),
             activeRoomsHolder = FakeActiveRoomsHolder(), // AGENT-PLATFORM: a session's held rooms end with it
             roomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM: and its left rooms
+            spiralClientTasks = emptySet(), // AGENT-PLATFORM
         )
         val parentNode = FakeParentNode(
             graph = FakeNodeFactoriesBindings(
@@ -331,7 +386,7 @@ class RootFlowNodeTest : RobolectricTest() {
                 sdkMetadata = FakeSdkMetadata("sha"),
             ),
             bugReportEntryPoint = FakeBugReportEntryPoint(),
-            signedOutEntryPoint = FakeSignedOutEntryPoint(),
+            signedOutEntryPoint = signedOutEntryPoint,
             accountSelectEntryPoint = FakeAccountSelectEntryPoint(),
             intentResolver = IntentResolver(
                 deeplinkParser = deeplinkParser, // AGENT-PLATFORM
@@ -370,6 +425,8 @@ class RootFlowNodeTest : RobolectricTest() {
             },
             spiralCatalogLinks = { lambdaError() },
             appClosed = FakeAppClosed(),
+            keptForms = KeptForms(),
+            phoneLinkRoute = SpiralPhoneLinkRoute(FakePhoneLinkAccounts(), sessionStore, {}),
             roomSelectEntryPoint = object : RoomSelectEntryPoint {
                 override fun createNode(
                     parentNode: Node,

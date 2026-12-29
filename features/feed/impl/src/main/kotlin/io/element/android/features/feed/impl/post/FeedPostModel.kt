@@ -83,6 +83,7 @@ class FeedPostModel(
     private val engagement: FeedEngagement,
     private val snackbarDispatcher: SnackbarDispatcher,
     private val deletes: FeedPostDeletes,
+    private val drafts: FeedCommentDrafts,
     restored: FeedPostSavedState,
     private val onClose: () -> Unit,
 ) {
@@ -122,11 +123,23 @@ class FeedPostModel(
     /** Rebuilt while its delete was on its way; settled once, by [settleRestoredDelete]. */
     private var isRestoredDeleting = restored.isDeleting
 
+    /** The comment being written on this post, on whichever of its pages. */
+    var draft: FeedCommentDraft
+        get() = drafts[postId]
+        set(value) {
+            drafts[postId] = value
+        }
+
+    init {
+        drafts.restore(postId, restored.draft)
+    }
+
     /** What the node saves, for the page rebuilt after a recreation or a process death. */
     fun savedState() = FeedPostSavedState(
         // Also when saved again before it settled what it was rebuilt with
         isDeleting = _progress.value == FeedPostProgress.Deleting || isRestoredDeleting,
         hasAcceptedRules = hasAcceptedRules,
+        draft = draft,
     )
 
     /** Oldest first; a re-read goes from the start to the last shown comment (W12 § 5), and the next page waits for a tap. */

@@ -52,6 +52,9 @@ class SpiralComposerFieldTest : RobolectricTest() {
     @Test
     fun `a tap in the field's row outside the line of text focuses the field`() = runAndroidComposeUiTest {
         setTextComposer(aTextEditorStateMarkdown(initialText = "", initialFocus = false))
+        // Under Robolectric 4.18 the EditText comes out of its style not focusable in touch mode, which a device's is (and the
+        // field itself would take no tap): made so here, the tap's path is what this test is about
+        runOnUiThread { editText().isFocusableInTouchMode = true }
         assertThat(editText().isFocused).isFalse()
         // The row's top edge, above the one line of text the EditText covers
         onNodeWithTag(TestTags.textEditor.value).performTouchInput { click(Offset(centerX, 1f)) }

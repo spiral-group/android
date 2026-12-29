@@ -34,4 +34,18 @@ sealed class SpiralRawSendException(message: String, cause: Throwable?) : Except
     class MaybeSent(cause: Throwable? = null) : SpiralRawSendException("The write may have been sent", cause)
 
     class Other(message: String, val details: String? = null, cause: Throwable? = null) : SpiralRawSendException(message, cause)
+
+    /** For a log: the refusal's kind, and how many users and devices it names; never who, nor the SDK's text. */
+    val logDescription: String
+        get() = when (this) {
+            is InsecureDevices -> "InsecureDevices(users=${devices.size}, devices=${devices.values.sumOf { it.size }})"
+            is IdentityViolations -> "IdentityViolations(users=${userIds.size})"
+            is CrossVerificationRequired -> "CrossVerificationRequired"
+            is MaybeSent -> "MaybeSent"
+            is Other -> "Other"
+        }
 }
+
+/** A raw send's failure for a log: a refusal's [SpiralRawSendException.logDescription], any other failure's class. */
+val Throwable.sendLogDescription: String
+    get() = (this as? SpiralRawSendException)?.logDescription ?: javaClass.simpleName

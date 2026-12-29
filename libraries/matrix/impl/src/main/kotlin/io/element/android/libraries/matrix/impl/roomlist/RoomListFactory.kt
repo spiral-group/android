@@ -13,6 +13,7 @@ import io.element.android.libraries.matrix.api.roomlist.RoomList
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter.Companion.all
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
+import io.element.android.libraries.matrix.impl.room.RoomInfoMapper
 import io.element.android.libraries.matrix.impl.spiral.SpiralStringsLanguage
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction
 import io.element.android.services.analytics.api.AnalyticsService
@@ -34,8 +35,9 @@ internal class RoomListFactory(
     private val analyticsService: AnalyticsService,
     // AGENT-PLATFORM: the language a post's move line is worded in
     private val language: SpiralStringsLanguage,
+    roomInfoMapper: RoomInfoMapper, // AGENT-PLATFORM: the client's own, which words an empty chat's name
 ) {
-    private val roomSummaryFactory: RoomSummaryFactory = RoomSummaryFactory(language)
+    private val roomSummaryFactory: RoomSummaryFactory = RoomSummaryFactory(language, roomInfoMapper) // AGENT-PLATFORM
 
     /**
      * Creates a room list that can be used to load more rooms and filter them dynamically.
@@ -88,7 +90,8 @@ internal class RoomListFactory(
                     }
                     .launchIn(this)
 
-                // AGENT-PLATFORM: a move's line is worded for its reader when the summary is made: a new language makes them again
+                // AGENT-PLATFORM: a move's line and an empty chat's name are worded for their reader when the summary is made: a new language
+                // makes them again
                 language.changes
                     .onEach { processor.rebuildRoomSummaries() }
                     .launchIn(this)

@@ -15,8 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import dev.zacsweers.metro.Inject
-import io.element.android.features.call.api.CurrentCall
 import io.element.android.features.call.api.CurrentCallService
+import io.element.android.features.call.api.isIn
 import io.element.android.features.enterprise.api.SessionEnterpriseService
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.libraries.architecture.Presenter
@@ -25,12 +25,15 @@ import io.element.android.libraries.matrix.api.room.CallIntentConsensus
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.powerlevels.canCall
 import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallRules
+import io.element.android.libraries.matrix.api.spiral.calls.isCallShown
 
 @Inject
 class RoomCallStatePresenter(
     private val room: JoinedRoom,
     private val currentCallService: CurrentCallService,
     private val sessionEnterpriseService: SessionEnterpriseService,
+    private val callRules: SpiralCallRules, // AGENT-PLATFORM
 ) : Presenter<RoomCallState> {
     @Composable
     override fun present(): RoomCallState {
@@ -48,14 +51,18 @@ class RoomCallStatePresenter(
         val isUserLocallyInTheCall by remember {
             derivedStateOf {
                 // AGENT-PLATFORM: a held call is this device's too
-                (currentCall as? CurrentCall.RoomCall)?.let { it.roomId == room.roomId || it.heldRoomId == room.roomId } == true
+                currentCall.isIn(room.roomId)
             }
+        }
+        // AGENT-PLATFORM: a call with nobody to join reads as none, since a tap rings; the one this device is in stays its call (D12)
+        val isCallShown by remember {
+            derivedStateOf { callRules.isCallShown(roomInfo, room.sessionId, isThisDeviceInCall = isUserLocallyInTheCall) }
         }
         val callState by remember {
             derivedStateOf {
                 when {
                     isAvailable.not() -> RoomCallState.Unavailable
-                    roomInfo.hasRoomCall -> RoomCallState.OnGoing(
+                    isCallShown -> RoomCallState.OnGoing(
                         canJoinCall = canJoinCall,
                         isUserInTheCall = isUserInTheCall,
                         isUserLocallyInTheCall = isUserLocallyInTheCall,

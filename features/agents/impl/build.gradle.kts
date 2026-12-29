@@ -27,7 +27,6 @@ dependencies {
     api(projects.features.agents.api)
     implementation(projects.features.hometabs.api)
     implementation(projects.features.roomtools.api)
-    implementation(projects.features.verifysession.api)
     implementation(projects.libraries.agents.api)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<!-- The contacts app finds the rows' labels through it; it uploads nothing and is never listed in the settings (T4). -->
+<sync-adapter xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="@string/spiral_contact_card_account_type"
+    android:allowParallelSyncs="false"
+    android:contentAuthority="com.android.contacts"
+    android:isAlwaysSyncable="true"
+    android:supportsUploading="false"
+    android:userVisible="false" />

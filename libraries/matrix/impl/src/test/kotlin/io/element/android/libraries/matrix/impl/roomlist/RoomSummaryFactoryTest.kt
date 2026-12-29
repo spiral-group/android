@@ -15,6 +15,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.event.RoomMembershipContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomInfo
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -26,6 +27,11 @@ import org.matrix.rustcomponents.sdk.OtherState
 import org.matrix.rustcomponents.sdk.ProfileDetails
 import org.matrix.rustcomponents.sdk.Room
 import org.matrix.rustcomponents.sdk.RoomInfo
+import org.matrix.rustcomponents.sdk.RtcCallOutcome
+import org.matrix.rustcomponents.sdk.SpiralCall
+import org.matrix.rustcomponents.sdk.SpiralCallDirection
+import org.matrix.rustcomponents.sdk.SpiralCallKind
+import org.matrix.rustcomponents.sdk.SpiralCallOutcome
 import org.matrix.rustcomponents.sdk.SpiralLatestEventToolsRow
 import org.matrix.rustcomponents.sdk.SpiralMoveLine
 import org.matrix.rustcomponents.sdk.SpiralMoveSender
@@ -34,10 +40,12 @@ import org.matrix.rustcomponents.sdk.SpiralToolLabel
 import org.matrix.rustcomponents.sdk.SpiralToolsRow
 import org.matrix.rustcomponents.sdk.SpiralToolsRowLine
 import org.matrix.rustcomponents.sdk.TimelineItemContent
+import uniffi.matrix_sdk_ui.LatestEventValueLocalState
 import uniffi.ruma_events.MessageLikeEventType
 import io.element.android.libraries.matrix.api.roomlist.LatestEventValue as ApiLatestEventValue
 import io.element.android.libraries.matrix.api.roomlist.SpiralMoveLine as ApiSpiralMoveLine
 import io.element.android.libraries.matrix.api.roomlist.SpiralMoveSender as ApiSpiralMoveSender
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall as ApiSpiralCall
 
 /** A room's latest event: an agent's tools change reads as the SDK's row of it, and everything else as Element maps it. */
 class RoomSummaryFactoryTest {
@@ -49,8 +57,17 @@ class RoomSummaryFactoryTest {
         // The time of the event the SDK's one read found latest: the same event as `latest` unless the room moved on in between
         private val rowAt: ULong = 100u,
         private val rowBy: String = "@nova:matrix.org",
+        private val call: SpiralCall? = null,
     ) : Room(NoHandle) {
         var rowsAsked = 0
+
+        /** How many times the SDK was asked how the latest call went. */
+        var callsAsked = 0
+
+        override suspend fun spiralLatestCall(): SpiralCall? {
+            callsAsked++
+            return call
+        }
 
         /** The languages the SDK was asked a move line in. */
         val moveLinesAsked = mutableListOf<String>()
@@ -89,7 +106,10 @@ class RoomSummaryFactoryTest {
         content = content,
     )
 
-    private suspend fun latestOf(room: ToolsRoom) = RoomSummaryFactory(language = { "uk" }).create(room).latestEvent as ApiLatestEventValue.Remote
+    private suspend fun latestOf(room: ToolsRoom): ApiLatestEventValue.Remote {
+        val factory = RoomSummaryFactory(language = { "uk" }, roomInfoMapper = aRoomInfoMapper())
+        return factory.create(room).latestEvent as ApiLatestEventValue.Remote
+    }
 
     // What Element has no content for, as a post's action
     private val action = TimelineItemContent.MsgLike(
@@ -174,5 +194,96 @@ class RoomSummaryFactoryTest {
         assertThat(room.rowsAsked).isEqualTo(0)
         assertThat(room.moveLinesAsked).isEmpty()
         assertThat(latest.spiralMoveLine).isNull()
+        assertThat(room.callsAsked).isEqualTo(0)
+    }
+
+    private val ring = TimelineItemContent.RtcNotification(
+        callIntent = "audio",
+        declinedBy = emptyList(),
+        activeMembers = emptyList(),
+        callStartTsMillis = null,
+        isJoined = false,
+        notificationType = "ring",
+        lifetimeMs = 30_000u,
+        outcome = RtcCallOutcome(emptyList(), null, emptyList(), null, false, null, false),
+    )
+
+    @Test
+    fun `a call reads as Rust's answer for it`() = runTest {
+        val room = ToolsRoom(
+            remote(ring),
+            row = null,
+            call = SpiralCall(SpiralCallOutcome.Answered(lengthSecs = 89u), SpiralCallKind.VOICE, SpiralCallDirection.INCOMING, false, null),
+        )
+        assertThat(latestOf(room).spiralCall).isEqualTo(
+            ApiSpiralCall(ApiSpiralCall.Outcome.Answered(lengthSecs = 89), ApiSpiralCall.Kind.Voice, ApiSpiralCall.Direction.Incoming, false, null)
+        )
+        assertThat(room.callsAsked).isEqualTo(1)
+    }
+
+    @Test
+    fun `my own ring, still sending, reads as Rust's answer for it too`() = runTest {
+        val local = LatestEventValue.Local(
+            timestamp = 100u,
+            sender = "@me:matrix.org",
+            profile = ProfileDetails.Unavailable,
+            content = ring,
+            state = LatestEventValueLocalState.IS_SENDING,
+        )
+        val ringing = SpiralCall(
+            SpiralCallOutcome.Running(startedTsMillis = null, isGroup = false, callerAlone = true, ownInCall = true, canJoin = false),
+            SpiralCallKind.VIDEO,
+            SpiralCallDirection.OUTGOING,
+            isMissed = false,
+            ringsUntilTsMillis = 30_100u,
+        )
+        val room = ToolsRoom(local, row = null, call = ringing)
+        val latest = RoomSummaryFactory(language = { "uk" }, roomInfoMapper = aRoomInfoMapper()).create(room).latestEvent as ApiLatestEventValue.Local
+        assertThat(latest.spiralCall).isEqualTo(
+            ApiSpiralCall(
+                ApiSpiralCall.Outcome.Running(startedMillis = null, isGroup = false, isCallerAlone = true, isOwnInCall = true, canJoin = false),
+                ApiSpiralCall.Kind.Video,
+                ApiSpiralCall.Direction.Outgoing,
+                isMissed = false,
+                ringsUntilMillis = 30_100,
+            )
+        )
+    }
+
+    @Test
+    fun `my own ring just sent, before the remote echo, reads as Rust's answer too`() = runTest {
+        val sent = LatestEventValue.Local(
+            timestamp = 100u,
+            sender = "@me:matrix.org",
+            profile = ProfileDetails.Unavailable,
+            content = ring,
+            state = LatestEventValueLocalState.HAS_BEEN_SENT,
+        )
+        val ringing = SpiralCall(
+            SpiralCallOutcome.Running(startedTsMillis = null, isGroup = false, callerAlone = true, ownInCall = true, canJoin = false),
+            SpiralCallKind.VOICE,
+            SpiralCallDirection.OUTGOING,
+            isMissed = false,
+            ringsUntilTsMillis = 30_100u,
+        )
+        val room = ToolsRoom(sent, row = null, call = ringing)
+        val latest = RoomSummaryFactory(language = { "uk" }, roomInfoMapper = aRoomInfoMapper()).create(room).latestEvent as ApiLatestEventValue.Remote
+        assertThat(latest.spiralCall).isEqualTo(
+            ApiSpiralCall(
+                ApiSpiralCall.Outcome.Running(startedMillis = null, isGroup = false, isCallerAlone = true, isOwnInCall = true, canJoin = false),
+                ApiSpiralCall.Kind.Voice,
+                ApiSpiralCall.Direction.Outgoing,
+                isMissed = false,
+                ringsUntilMillis = 30_100,
+            )
+        )
+    }
+
+    @Test
+    fun `a call Rust has no answer for keeps Element's line`() = runTest {
+        val room = ToolsRoom(remote(ring), row = null, call = null)
+        val latest = latestOf(room)
+        assertThat(latest.spiralCall).isNull()
+        assertThat(room.callsAsked).isEqualTo(1)
     }
 }

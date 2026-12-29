@@ -8,8 +8,10 @@
 
 package io.element.android.features.messages.impl.timeline.di
 
+import io.element.android.features.messages.impl.spiral.calltile.SpiralCallTileState
 import io.element.android.features.messages.impl.spiral.drafts.SpiralDraftCardState
 import io.element.android.features.messages.impl.spiral.posts.SpiralPostCardState
+import io.element.android.features.messages.impl.timeline.model.event.SpiralCallTileContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralDraftContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
@@ -38,6 +40,13 @@ fun aFakeTimelineItemPresenterFactories() = TimelineItemPresenterFactories(
         Pair(
             SpiralPostContent::class,
             TimelineItemPresenterFactory<SpiralPostContent, SpiralPostCardState> { Presenter { SpiralPostCardState.NotRead } },
+        ),
+        // AGENT-PLATFORM: a call Rust has no answer for draws the plain ended tile (1.0.5)
+        Pair(
+            SpiralCallTileContent::class,
+            TimelineItemPresenterFactory<SpiralCallTileContent, SpiralCallTileState> {
+                Presenter { SpiralCallTileState(call = null, isDm = true, isOwnRing = false) }
+            },
         ),
         // AGENT-PLATFORM: a draft's card that can go (I6 § 2.5)
         Pair(

@@ -40,11 +40,19 @@ import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.architecture.createNode
 import io.element.android.libraries.designsystem.utils.OpenUrlInTabView
 import io.element.android.libraries.di.SessionScope
+import io.element.android.libraries.matrix.api.verification.SessionVerificationService // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.verification.SessionVerifiedStatus // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first // AGENT-PLATFORM
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull // AGENT-PLATFORM
 import kotlinx.parcelize.Parcelize
+import kotlin.time.Duration.Companion.seconds // AGENT-PLATFORM
+
+/** AGENT-PLATFORM: how long the status that a right key makes may come after it. */
+private val VERIFIED_WAIT = 1.seconds
 
 @ContributesNode(SessionScope::class)
 @AssistedInject
@@ -55,6 +63,7 @@ class FtueSessionVerificationFlowNode(
     private val secureBackupEntryPoint: SecureBackupEntryPoint,
     private val directLogoutPresenter: Presenter<DirectLogoutState>,
     private val directLogoutView: DirectLogoutView,
+    private val sessionVerificationService: SessionVerificationService, // AGENT-PLATFORM
 ) : BaseFlowNode<FtueSessionVerificationFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Root,
@@ -87,6 +96,12 @@ class FtueSessionVerificationFlowNode(
     private val secureBackupEntryPointCallback = object : SecureBackupEntryPoint.Callback {
         override fun onDone() {
             lifecycleScope.launch {
+                // AGENT-PLATFORM: a right key may leave the device unverified, when a secret wasn't imported. The other device's page would then
+                // ask for one, with no way back to the choices: they come back instead
+                val isVerified = withTimeoutOrNull(VERIFIED_WAIT) {
+                    sessionVerificationService.sessionVerifiedStatus.first { it == SessionVerifiedStatus.Verified }
+                } != null
+                if (!isVerified) return@launch backstack.pop()
                 // Move to the completed state view in the verification flow
                 backstack.newRoot(NavTarget.UseAnotherDevice)
             }

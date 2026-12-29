@@ -73,6 +73,15 @@ class SpiralCatalogPostViewTest : RobolectricTest() {
     }
 
     @Test
+    @Config(qualifiers = "fa")
+    fun `the pill joins the shelf and its place with the language's separator`() = runAndroidComposeUiTest<ComponentActivity> {
+        setPage(aPostState(items = twoShelf, page = 2))
+
+        val position = activity!!.getString(SpiralStrings.screen_interactive_catalog_page_position, 3, 4)
+        onNode(hasText("\u060C $position", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
     fun `a swipe on the details turns the page`() = runAndroidComposeUiTest<ComponentActivity> {
         val events = mutableListOf<SpiralCatalogPostEvent>()
         setPage(aPostState(items = twoShelf, page = 2, eventSink = { events += it }))

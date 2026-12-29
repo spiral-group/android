@@ -141,7 +141,7 @@ class SpiralPostsConnection(
             try {
                 remote.hello(client, bridge.shellPolicy(SpiralPostOrigins.SHELL_ORIGIN))
             } catch (e: RemoteException) {
-                Timber.w("The posts service went away at once")
+                Timber.w(e, "The posts service went away at once")
             }
         }
 
@@ -198,7 +198,7 @@ class SpiralPostsConnection(
             try {
                 block()
             } catch (e: RemoteException) {
-                Timber.w("A call to :posts failed")
+                Timber.w(e, "A call to :posts failed")
             }
         }
 

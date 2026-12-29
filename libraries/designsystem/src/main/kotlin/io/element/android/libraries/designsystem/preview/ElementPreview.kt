@@ -19,10 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.drawable.toBitmap
 import coil3.annotation.ExperimentalCoilApi
 import coil3.asImage
 import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
+import coil3.request.transformations
+import coil3.size.Size
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.Theme
 import io.element.android.libraries.designsystem.theme.components.Surface
@@ -41,8 +44,14 @@ fun ElementPreview(
 ) {
     val context = LocalContext.current
     CompositionLocalProvider(
-        LocalAsyncImagePreviewHandler provides AsyncImagePreviewHandler {
-            ResourcesCompat.getDrawable(context.resources, drawableFallbackForImages, null)!!.asImage()
+        LocalAsyncImagePreviewHandler provides AsyncImagePreviewHandler { request ->
+            val drawable = checkNotNull(ResourcesCompat.getDrawable(context.resources, drawableFallbackForImages, null))
+            // AGENT-PLATFORM: a preview's photo comes past the loader and so past what the request does to it: a blurred one would stand sharp
+            if (request.transformations.isEmpty()) {
+                drawable.asImage()
+            } else {
+                request.transformations.fold(drawable.toBitmap()) { photo, next -> next.transform(photo, Size.ORIGINAL) }.asImage()
+            }
         }
     ) {
         ElementTheme(theme = theme) {

@@ -86,7 +86,7 @@ class CallForeground(
 
     private val mutableTaskRemoved = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** The app's task was swiped away while the service ran (`stopWithTask=false`): the registry hangs up (W7 § 10.4). */
+    /** The app's card was swiped away while the service ran (`stopWithTask=false`): the registry hangs up (W7 § 10.4). */
     val taskRemoved: SharedFlow<Unit> = mutableTaskRemoved.asSharedFlow()
 
     /** The running service, to redraw it; null when it isn't running. */

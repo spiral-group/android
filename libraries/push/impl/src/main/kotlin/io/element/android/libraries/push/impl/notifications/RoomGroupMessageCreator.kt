@@ -51,6 +51,10 @@ class DefaultRoomGroupMessageCreator(
         imageLoader: ImageLoader,
         existingNotification: Notification?,
     ): Notification {
+        // AGENT-PLATFORM: FCM's re-delivery after a force-stop can arrive out of order, so the room's messages are put in server time order
+        // (stable for equal timestamps): the newest decides the summary, the time and the reply, and the lines read in order (1.0.5, D5)
+        @Suppress("NAME_SHADOWING") // AGENT-PLATFORM: every use below reads the ordered list
+        val events = events.sortedBy { it.timestamp } // AGENT-PLATFORM
         val lastKnownRoomEvent = events.last()
         val roomName = lastKnownRoomEvent.roomName ?: lastKnownRoomEvent.senderDisambiguatedDisplayName ?: "Room name (${roomId.value.take(8)}…)"
         val roomIsGroup = !lastKnownRoomEvent.roomIsDm
@@ -79,6 +83,7 @@ class DefaultRoomGroupMessageCreator(
                 customSound = events.last().soundName,
                 isUpdated = events.last().let { it.isUpdated || it.outGoingMessage },
                 showSessionId = roomSharedWithOtherAccountChecker.isJoinedByOtherAccount(sessionId, roomId),
+                canSendMessage = events.last().canSendMessage,
             ),
             threadId = threadId,
             largeIcon = largeBitmap,

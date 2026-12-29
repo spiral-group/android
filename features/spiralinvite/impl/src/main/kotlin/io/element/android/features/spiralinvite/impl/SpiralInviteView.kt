@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,9 +31,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -40,10 +48,13 @@ import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.Theme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.compound.tokens.spiral.generated.SpiralRadius
 import io.element.android.libraries.designsystem.atomic.atoms.PlaceholderAtom
@@ -58,6 +69,7 @@ import io.element.android.libraries.designsystem.spiral.Spark
 import io.element.android.libraries.designsystem.spiral.SparkImage
 import io.element.android.libraries.designsystem.spiral.spiralReadableWidth
 import io.element.android.libraries.designsystem.theme.components.Button
+import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.IconButton
 import io.element.android.libraries.designsystem.theme.components.IconSource
@@ -70,6 +82,7 @@ import io.element.android.libraries.designsystem.utils.snackbar.rememberSnackbar
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.model.getAvatarData
+import io.element.android.libraries.spiral.strings.SpiralPlurals
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
@@ -86,6 +99,9 @@ internal const val INVITE_OWN_PICTURE_TAG = "spiral_invite-own_picture"
 internal const val INVITE_SEAT_DISC_TAG = "spiral_invite-seat_disc"
 internal const val INVITE_SEAT_LABEL_TAG = "spiral_invite-seat_label"
 internal const val INVITE_FOOTER_TAG = "spiral_invite-footer"
+internal const val INVITE_OUTDATED_TAG = "spiral_invite-outdated"
+internal const val INVITE_SPARK_TAG = "spiral_invite-spark"
+internal const val INVITE_EVERYONE_TAG = "spiral_invite-everyone"
 
 private val OWN_AVATAR = 48.dp
 private val SMALL_AVATAR = 32.dp
@@ -97,16 +113,25 @@ private val SEATS_MAX_WIDTH = 360.dp
 private val SEAT = AvatarSize.SelectedUser.dp
 private val SEAT_GAP = 6.dp
 
+private val CARD_PADDING = 18.dp
+
+/** From here on the accessibility sizes: three seats a row, and no Spark. */
+private const val LARGE_FONT_SCALE = 1.5f
+
 /**
  * Invite to Spiral (W5 § 14, iOS `InvitePeopleScreen`): a card with the chain of who invited the person and the person with how
  * many came; a card with the link's seats; the footer; then the link with Copy and Share at the foot. While the link is read every
  * part holds its place at its final size; a failed read says so, offers Retry, and shows no link.
+ *
+ * An unlimited link (1.0.1, look B of `unlimited-invites-2026-12-26`): the seats' card has the newest faces, and under them the way to
+ * everybody who came ([onEveryoneClick]), with how many they are.
  */
 @Composable
 fun SpiralInviteView(
     state: SpiralInviteState,
     onShare: (String) -> Unit,
     onOpenUser: (UserId) -> Unit,
+    onEveryoneClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     snackbarMessage: io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage? = null,
@@ -127,13 +152,7 @@ fun SpiralInviteView(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = { Dock(state, shareMessage, onShare) },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .spiralReadableWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
+        ContentOverSpark(hasSpark = state.link?.isUnlimited == true, modifier = Modifier.padding(padding)) {
             // Concept C «Окремо» (board `spiral-invite-tree.pen`, operator 2026-12-13): the line joins only who invited the person and
             // the person; the seats are a card of their own, without a line. One line into a grid of five (three at the accessibility
             // sizes) could never meet a seat's middle.
@@ -150,11 +169,13 @@ fun SpiralInviteView(
             }
             if (state.seats.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Box(
+                // The card's padding is its parts' own, so that a press on the row fills it from edge to edge
+                Column(
                     modifier = Modifier
                         .testTag(INVITE_SEATS_CARD_TAG)
-                        .inviteCard(),
-                    contentAlignment = Alignment.TopCenter,
+                        .inviteCard(padding = 0.dp)
+                        .clip(RoundedCornerShape(SpiralRadius.listCard)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     SeatsGrid(
                         seats = state.seats,
@@ -162,10 +183,17 @@ fun SpiralInviteView(
                         onShare = onShare,
                         onOpenUser = onOpenUser,
                         modifier = Modifier
+                            .padding(CARD_PADDING)
                             .widthIn(max = SEATS_MAX_WIDTH)
                             .fillMaxWidth()
                             .testTag(INVITE_SEATS_GRID_TAG),
                     )
+                    val onRetry = { state.eventSink(SpiralInviteEvent.Retry) }
+                    state.count?.let { EveryoneRow(count = it, onClick = onEveryoneClick, onRetry = onRetry) }
+                    state.outdated?.let {
+                        CardDivider()
+                        RetryLine(isReading = it == Outdated.Reading, onRetry = onRetry, modifier = Modifier.testTag(INVITE_OUTDATED_TAG).cardRow())
+                    }
                 }
             }
             // Under the seats, or under the chain when there are none (the link's read failed)
@@ -183,31 +211,134 @@ fun SpiralInviteView(
     }
 }
 
+/**
+ * The screen's content, scrolled when it is taller than the room it has. An unlimited link's Spark stands at the foot of what room the
+ * content leaves, over the link, and isn't there when that is too little: it takes no place, so nothing moves for it.
+ */
 @Composable
-private fun Modifier.inviteCard(): Modifier = this
+private fun ContentOverSpark(hasSpark: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Layout(
+        contents = listOf(
+            {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .spiralReadableWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    content = content,
+                )
+            },
+            {
+                if (hasSpark && LocalDensity.current.fontScale < LARGE_FONT_SCALE) {
+                    // With the dock's own padding, as far over the link as in the dock
+                    InvitingSpark(Modifier.spiralReadableWidth().padding(start = 16.dp, end = 16.dp, bottom = 2.dp))
+                }
+            },
+        ),
+        modifier = modifier,
+    ) { (contents, sparks), constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val scrolled = contents.single().measure(loose)
+        val spark = sparks.firstOrNull()?.measure(loose)
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            scrolled.placeRelative(0, 0)
+            if (spark != null && scrolled.height + spark.height <= constraints.maxHeight) spark.placeRelative(0, constraints.maxHeight - spark.height)
+        }
+    }
+}
+
+@Composable
+private fun InvitingSpark(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        SparkImage(spark = Spark.Invite, modifier = Modifier.size(84.dp).testTag(INVITE_SPARK_TAG))
+    }
+}
+
+@Composable
+private fun Modifier.inviteCard(padding: Dp = CARD_PADDING): Modifier = this
     .fillMaxWidth()
     .background(ElementTheme.colors.bgCanvasDefault, RoundedCornerShape(SpiralRadius.listCard))
     .border(1.dp, ElementTheme.colors.borderInteractiveSecondary.copy(alpha = 0.3f), RoundedCornerShape(SpiralRadius.listCard))
-    .padding(18.dp)
+    .padding(padding)
+
+/** The way to everybody who came by an unlimited link, once somebody did; a list that couldn't be read says so in its place. */
+@Composable
+private fun EveryoneRow(count: InvitedCount, onClick: () -> Unit, onRetry: () -> Unit) {
+    val hasRow = when (count) {
+        is InvitedCount.Reading -> count.hasPeople
+        is InvitedCount.Known -> count.total > 0
+        InvitedCount.Failed -> true
+    }
+    if (hasRow) {
+        CardDivider()
+        if (count is InvitedCount.Failed) {
+            RetryLine(isReading = false, onRetry = onRetry, modifier = Modifier.testTag(INVITE_EVERYONE_TAG).cardRow())
+        } else {
+            EveryoneRowContent(count, onClick)
+        }
+    }
+}
+
+@Composable
+private fun CardDivider() = HorizontalDivider(modifier = Modifier.padding(horizontal = CARD_PADDING))
+
+private fun Modifier.cardRow() = heightIn(min = 56.dp).padding(start = CARD_PADDING, end = CARD_PADDING, top = 8.dp, bottom = 8.dp)
+
+@Composable
+private fun EveryoneRowContent(count: InvitedCount, onClick: () -> Unit) {
+    val row = Modifier
+        .testTag(INVITE_EVERYONE_TAG)
+        .fillMaxWidth()
+    Row(
+        modifier = when (count) {
+            is InvitedCount.Known -> row.clickable(role = Role.Button, onClick = onClick)
+            is InvitedCount.Reading -> stringResource(CommonStrings.common_loading).let { loading -> row.clearAndSetSemantics { contentDescription = loading } }
+            InvitedCount.Failed -> row
+        }.cardRow(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(SpiralStrings.screen_invite_people_everyone),
+            style = ElementTheme.typography.fontBodyLgRegular,
+            color = ElementTheme.colors.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        if (count is InvitedCount.Known) {
+            Text(
+                // As the words under «You» write it
+                text = String.format(LocalConfiguration.current.locales[0], "%d", count.total),
+                style = ElementTheme.typography.fontBodyLgRegular,
+                color = ElementTheme.colors.textSecondary,
+            )
+        } else {
+            PlaceholderAtom(width = 32.dp, height = 16.dp)
+        }
+        Icon(imageVector = CompoundIcons.ChevronRight(), contentDescription = null, tint = ElementTheme.colors.iconTertiary)
+    }
+}
 
 @Composable
 private fun Footer(state: SpiralInviteState) {
     val link = state.link
     val text = when {
         link != null && link.isExhausted -> stringResource(SpiralStrings.screen_invite_people_exhausted, link.maxUses)
+        link != null && link.isUnlimited -> stringResource(SpiralStrings.screen_invite_people_unlimited_footer)
         link != null -> stringResource(SpiralStrings.screen_invite_people_chain_footer, link.maxUses)
         state.isLoading -> stringResource(SpiralStrings.screen_invite_people_chain_footer, InviteSeats.WHILE_LOADING)
         // The link's read failed: said here, above Retry
         else -> stringResource(CommonStrings.error_unknown)
     }
+    val isWaiting = state.isLoading && link == null
     Text(
         text = text,
         style = ElementTheme.typography.fontBodySmRegular,
-        color = ElementTheme.colors.textSecondary,
+        // The words hold the place only: ten people aren't true of an unlimited link
+        color = if (isWaiting) Color.Transparent else ElementTheme.colors.textSecondary,
         modifier = Modifier
             .testTag(INVITE_FOOTER_TAG)
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .then(if (state.isLoading && link == null) Modifier.loadingSlot() else Modifier),
+            .then(if (isWaiting) Modifier.loadingSlot() else Modifier),
     )
 }
 
@@ -311,6 +442,7 @@ private fun OwnNode(state: SpiralInviteState) {
             )
             val link = state.link
             when {
+                state.count != null -> InvitedTotal(state.count)
                 link != null -> Text(
                     text = stringResource(SpiralStrings.screen_invite_people_invited_count, link.used, link.maxUses),
                     style = ElementTheme.typography.fontBodySmRegular,
@@ -329,6 +461,30 @@ private fun OwnNode(state: SpiralInviteState) {
     }
 }
 
+/** How many came by an unlimited link, under «You». A list that couldn't be read says it in its own place, and nothing is claimed here. */
+@Composable
+private fun InvitedTotal(count: InvitedCount) {
+    when (count) {
+        is InvitedCount.Known -> Text(
+            text = if (count.total == 0) {
+                stringResource(SpiralStrings.screen_invite_people_nobody_yet)
+            } else {
+                pluralStringResource(SpiralPlurals.screen_invite_people_invited_total, count.total, count.total)
+            },
+            style = ElementTheme.typography.fontBodySmRegular,
+            color = ElementTheme.colors.textSecondary,
+            modifier = Modifier.testTag(TestTags.spiralInviteSeats),
+        )
+        is InvitedCount.Reading -> Text(
+            text = stringResource(SpiralStrings.screen_invite_people_nobody_yet),
+            style = ElementTheme.typography.fontBodySmRegular,
+            color = ElementTheme.colors.placeholderBackground,
+            modifier = Modifier.loadingSlot(),
+        )
+        InvitedCount.Failed -> Unit
+    }
+}
+
 /**
  * The seats in columns of equal width: five, three at the accessibility sizes, fewer only when a narrow screen can't hold that many
  * discs (four at 320 dp). A short last row keeps to the columns, so every seat stands under the one above it.
@@ -342,7 +498,7 @@ private fun SeatsGrid(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
-        val wanted = if (LocalDensity.current.fontScale >= 1.5f) 3 else 5
+        val wanted = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) 3 else 5
         val fits = ((maxWidth + SEAT_GAP) / (SEAT + SEAT_GAP)).toInt().coerceAtLeast(1)
         val columns = minOf(wanted, fits)
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -416,7 +572,8 @@ private fun SeatCell(
     Column(modifier = modifier.heightIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.testTag(INVITE_SEAT_DISC_TAG)) { disc() }
         Spacer(Modifier.height(6.dp))
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.testTag(INVITE_SEAT_LABEL_TAG)) {
+        val label = if (isBold) Modifier.intoSeatGaps() else Modifier
+        Box(contentAlignment = Alignment.Center, modifier = label.testTag(INVITE_SEAT_LABEL_TAG)) {
             Text(
                 text = name ?: " ",
                 style = if (isBold) ElementTheme.typography.fontBodyXsMedium else ElementTheme.typography.fontBodyXsRegular,
@@ -429,7 +586,14 @@ private fun SeatCell(
     }
 }
 
-/** Spark pointing at the link, the link with Copy, and Share; Retry alone after a failed read. */
+/** The way to invite must be read whole («Запросити»): it may be wider than its seat by the gaps on both sides, where no name comes. */
+private fun Modifier.intoSeatGaps() = layout { measurable, constraints ->
+    val label = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + 2 * SEAT_GAP.roundToPx()))
+    val width = label.width.coerceAtMost(constraints.maxWidth)
+    layout(width, label.height) { label.place((width - label.width) / 2, 0) }
+}
+
+/** Spark with an invitation, the link with Copy, and Share; Retry alone after a failed read. */
 @Composable
 private fun Dock(state: SpiralInviteState, shareMessage: String?, onShare: (String) -> Unit) {
     Column(
@@ -450,11 +614,9 @@ private fun Dock(state: SpiralInviteState, shareMessage: String?, onShare: (Stri
             )
             return@Column
         }
-        if (link != null && !link.isExhausted && LocalDensity.current.fontScale < 1.5f) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                SparkImage(spark = Spark.Point, modifier = Modifier.size(84.dp))
-            }
-        }
+        // Over an unlimited link it stands in the content's room (ContentOverSpark)
+        val hasFreeSeat = link != null && !link.isUnlimited && !link.isExhausted
+        if (hasFreeSeat && LocalDensity.current.fontScale < LARGE_FONT_SCALE) InvitingSpark()
         LinkCapsule(state)
         when {
             link != null && link.isExhausted -> Button(
@@ -521,7 +683,7 @@ private fun LinkCapsule(state: SpiralInviteState) {
     }
 }
 
-private fun localpart(userId: UserId) = userId.value.removePrefix("@").substringBefore(':')
+internal fun localpart(userId: UserId) = userId.value.removePrefix("@").substringBefore(':')
 
 internal class SpiralInviteStatePreviewParam : PreviewParameterProvider<SpiralInviteState> {
     override val values: Sequence<SpiralInviteState>
@@ -556,14 +718,78 @@ internal fun aSpiralInviteState(
     isLoading = isLoading,
     isFailed = isFailed,
     showsFailure = false,
+    count = null,
+    outdated = null,
     seats = InviteSeats.seats(link, joined, isLoading, isJoinedLoading = false).toImmutableList(),
     shareUrl = link?.takeUnless { it.isExhausted }?.url,
     shareAppClipUrl = link?.takeUnless { it.isExhausted }?.appClipUrl,
     eventSink = eventSink,
 )
 
+/** What an account with an unlimited link sees; the pictures' names say which state each is. */
+internal enum class UnlimitedInviteCase { Reading, NobodyYet, One, Four, Many, JoinedFailed, Outdated }
+
+internal class UnlimitedInviteCasePreviewParam : PreviewParameterProvider<UnlimitedInviteCase> {
+    override val values = UnlimitedInviteCase.entries.asSequence()
+}
+
+private val somePeople = (
+    "Sofia Moroz,Denys Kravchuk,Yulia Savchuk,Artem Boiko,Iryna Bondar,Maksym Hnatiuk,Oleh Lysenko,Nastia Tkach,Roman Shevchuk," +
+        "Vira Koval"
+    ).split(',').mapIndexed { index, name -> MatrixUser(UserId("@person$index:spiral.md"), name) }
+
+/** `total`: `null` while who came is read, or when that [isJoinedFailed]. */
+internal fun anUnlimitedInviteState(
+    total: Int?,
+    used: Int = total ?: 0,
+    isJoinedFailed: Boolean = false,
+    outdated: Outdated? = null,
+    eventSink: (SpiralInviteEvent) -> Unit = {},
+) = aSpiralInviteState(
+    // The seats the server puts there for the apps from before: nothing of the screen may say them
+    link = InviteLink("https://spiral.md/join/Qz8Hf72Kd91", used = used, maxUses = used, isUnlimited = true),
+    eventSink = eventSink,
+).copy(
+    outdated = outdated,
+    count = when {
+        total != null -> InvitedCount.Known(total)
+        isJoinedFailed -> InvitedCount.Failed
+        else -> InvitedCount.Reading(hasPeople = used > 0)
+    },
+    seats = InviteSeats.unlimited(used = if (isJoinedFailed) 0 else used, newest = total?.let { somePeople.take(it) }).toImmutableList(),
+)
+
+internal fun UnlimitedInviteCase.toState() = when (this) {
+    UnlimitedInviteCase.Reading -> anUnlimitedInviteState(total = null, used = 131)
+    UnlimitedInviteCase.NobodyYet -> anUnlimitedInviteState(total = 0)
+    UnlimitedInviteCase.One -> anUnlimitedInviteState(total = 1)
+    UnlimitedInviteCase.Four -> anUnlimitedInviteState(total = 4)
+    UnlimitedInviteCase.Many -> anUnlimitedInviteState(total = 128, used = 131)
+    UnlimitedInviteCase.JoinedFailed -> anUnlimitedInviteState(total = null, used = 131, isJoinedFailed = true)
+    UnlimitedInviteCase.Outdated -> anUnlimitedInviteState(total = 128, used = 131, outdated = Outdated.Failed)
+}
+
 @PreviewsDayNight
 @Composable
 internal fun SpiralInviteViewPreview(@PreviewParameter(SpiralInviteStatePreviewParam::class) state: SpiralInviteState) = ElementPreview {
-    SpiralInviteView(state = state, onShare = {}, onOpenUser = {}, onBackClick = {})
+    SpiralInviteView(state = state, onShare = {}, onOpenUser = {}, onEveryoneClick = {}, onBackClick = {})
+}
+
+@PreviewsDayNight
+@Composable
+internal fun SpiralInviteUnlimitedPreview(@PreviewParameter(UnlimitedInviteCasePreviewParam::class) case: UnlimitedInviteCase) = ElementPreview {
+    SpiralInviteView(state = case.toState(), onShare = {}, onOpenUser = {}, onEveryoneClick = {}, onBackClick = {})
+}
+
+/** The whole screen, as tall as most phones: the way to everybody is in sight without a scroll. */
+@Preview(heightDp = 915)
+@Composable
+internal fun SpiralInviteUnlimitedTallPreview() = ElementPreview {
+    SpiralInviteView(state = UnlimitedInviteCase.Many.toState(), onShare = {}, onOpenUser = {}, onEveryoneClick = {}, onBackClick = {})
+}
+
+@Preview(heightDp = 915)
+@Composable
+internal fun SpiralInviteUnlimitedTallDarkPreview() = ElementPreview(theme = Theme.Dark) {
+    SpiralInviteView(state = UnlimitedInviteCase.Many.toState(), onShare = {}, onOpenUser = {}, onEveryoneClick = {}, onBackClick = {})
 }

@@ -250,7 +250,20 @@ fun TimelineItemEventContentView(
                     is TimelineItemVideoContent,
                     is TimelineItemGalleryContent -> PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp) // AGENT-PLATFORM
                     is TimelineItemAttachmentsContent -> PaddingValues(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 0.dp)
-                    else -> PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    is TimelineItemTextBasedContent,
+                    is TimelineItemAudioContent,
+                    is TimelineItemFileContent,
+                    is TimelineItemStickerContent,
+                    is TimelineItemVoiceContent,
+                    is TimelineItemEncryptedContent,
+                    is TimelineItemLocationContent,
+                    is TimelineItemPollContent,
+                    is TimelineItemRtcNotificationContent,
+                    is TimelineItemStateContent,
+                    TimelineItemLegacyCallInviteContent,
+                    TimelineItemRedactedContent,
+                    is SpiralContent, // AGENT-PLATFORM: as Element's other rows without it
+                    TimelineItemUnknownContent -> PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 }
             }
             CaptionView(
@@ -298,7 +311,7 @@ private fun CaptionView(
             )
         }
     } else {
-        val caption = if (LocalInspectionMode.current) {
+        val displayedCaption = if (LocalInspectionMode.current) {
             SpannedString(caption)
         } else {
             formattedCaption ?: SpannedString(caption)
@@ -309,8 +322,8 @@ private fun CaptionView(
         ) {
             EditorStyledText(
                 modifier = modifier,
-                text = caption,
-                style = ElementRichTextEditorStyle.textStyle(),
+                text = displayedCaption,
+                style = ElementRichTextEditorStyle.textStyle(fontScale = LocalTimelineEventRendererConfig.current.fontScale),
                 onLinkClickedListener = onLinkClick,
                 onLinkLongClickedListener = onLinkLongClick,
                 releaseOnDetach = false,
@@ -336,7 +349,16 @@ private fun ValidateMediaHelper(
         is TimelineItemVoiceContent -> listOf(content.mediaSource)
         is TimelineItemGalleryContent -> content.items.flatMap { listOfNotNull(it.thumbnailSource, it.mediaSource) }
         is TimelineItemAttachmentsContent -> content.attachments.flatMap { listOfNotNull(it.thumbnailSource, it.mediaSource) }
-        else -> return
+        is TimelineItemTextBasedContent,
+        is TimelineItemEncryptedContent,
+        is TimelineItemLocationContent,
+        is TimelineItemPollContent,
+        is TimelineItemRtcNotificationContent,
+        is TimelineItemStateContent,
+        TimelineItemLegacyCallInviteContent,
+        TimelineItemRedactedContent,
+        is SpiralContent, // AGENT-PLATFORM: as Element's other rows without it
+        TimelineItemUnknownContent -> return
     }
     val updatedEventSink by rememberUpdatedState(eventSink)
     LaunchedEffect(eventId, mediaSources) {

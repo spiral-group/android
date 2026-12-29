@@ -182,6 +182,25 @@ class Readers(unittest.TestCase):
         self.assertEqual(wrong, [])
         self.assertIsNone(rc.crl_pinned(rc.crl_hosts(rc.NETWORK_SOURCE), allowed))
 
+    def test_the_repository_list_allows_nothing_that_g14_forbids(self):
+        allowed, _ = rc.read_allowed(rc.ALLOWED)
+        self.assertEqual(sorted(p for p in allowed['permission'] if p.split()[0] in rc.FORBIDDEN), [])
+
+    def test_a_merged_manifest_reads_as_the_packaged_one(self):
+        text = f'''<manifest xmlns:android="{rc.ANDROID}" package="md.spiral.app">
+            <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+            <permission android:name="md.spiral.app.GUARD" android:protectionLevel="signature" />
+            <application>
+                <!-- a comment is no component -->
+                <activity android:name="a.Open" android:exported="true" android:permission="p.P" />
+                <service android:name="a.Own" android:exported="false" />
+            </application>
+        </manifest>'''
+        e = rc.manifest_entries(rc.parse_manifest_xml(text))
+        self.assertEqual(e['permission'], {'android.permission.BLUETOOTH max-sdk 30'})
+        self.assertEqual(e['declares'], {'$APP.GUARD 0x00000002'})
+        self.assertEqual((e['exported'], e['components']), ({'activity a.Open p.P'}, 2))
+
     def test_apk_signers_anchored(self):
         text = ('Verified using v1 scheme (JAR signing): true\nVerified using v2 scheme (APK Signature Scheme v2): false\n'
                 'Number of signers: 1\nV1 Signer: certificate DN: CN=Someone\n'

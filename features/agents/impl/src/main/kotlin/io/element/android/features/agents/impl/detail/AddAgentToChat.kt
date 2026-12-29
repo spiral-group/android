@@ -40,7 +40,7 @@ class AddAgentToChat(
      * The room's invite first lets the agent keep its own state (the grant), so an invite that failed stops here: the platform's join
      * would bring the agent in without it. Only an agent that the room says is invited already goes on to the join. An invite that
      * this did send is withdrawn when the join fails, but only while the room still says the agent is invited: a join that timed out
-     * may have landed.
+     * may have landed. An agent the first read found invited was invited before this attempt, so its invite is never withdrawn here.
      */
     suspend operator fun invoke(agentId: AgentId, agentUserId: UserId, roomId: RoomId): AddToChatState {
         val room = matrixClient.getJoinedRoom(roomId) ?: return AddToChatState.Failed
@@ -48,10 +48,11 @@ class AddAgentToChat(
             val member = room.getUpdatedMember(agentUserId).getOrNull()
             if (member?.membership == RoomMembershipState.JOIN) return@use AddToChatState.AlreadyInChat
             val invite = room.inviteUserById(agentUserId)
-            val isInvitedByUs = invite.isSuccess
+            // An invite that stood before this attempt (a member's) isn't this attempt's to take back, even when the re-invite succeeds
+            val isInvitedByUs = invite.isSuccess && member?.membership != RoomMembershipState.INVITE
             // A grant that failed stops it even when the agent is invited already: it would join without the grant
             if (invite.exceptionOrNull() is SpiralAgentGrantException) return@use AddToChatState.Failed
-            if (!isInvitedByUs && room.getUpdatedMember(agentUserId).getOrNull()?.membership != RoomMembershipState.INVITE) {
+            if (invite.isFailure && room.getUpdatedMember(agentUserId).getOrNull()?.membership != RoomMembershipState.INVITE) {
                 return@use AddToChatState.Failed
             }
             when (repository.joinRoom(agentId, roomId)) {

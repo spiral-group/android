@@ -12,6 +12,12 @@ import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.RoomToolsAgent
 import io.element.android.libraries.agents.api.model.RoomToolsRead
 import io.element.android.libraries.agents.api.tools.AudienceScope
+import io.element.android.libraries.agents.api.tools.CallTranslationArm
+import io.element.android.libraries.agents.api.tools.CallTranslationBlock
+import io.element.android.libraries.agents.api.tools.CallTranslationGesture
+import io.element.android.libraries.agents.api.tools.CallTranslationStep
+import io.element.android.libraries.agents.api.tools.CallTranslationTool
+import io.element.android.libraries.agents.api.tools.CallTranslationWrite
 import io.element.android.libraries.agents.api.tools.CatalogLanguage
 import io.element.android.libraries.agents.api.tools.PublicTool
 import io.element.android.libraries.agents.api.tools.RoomTool
@@ -41,6 +47,12 @@ import io.element.android.libraries.matrix.api.spiral.SpiralRoom
 import io.element.android.libraries.matrix.impl.spiral.RustSpiralRoom
 import kotlinx.collections.immutable.toImmutableList
 import org.matrix.rustcomponents.sdk.SpiralAudienceScope
+import org.matrix.rustcomponents.sdk.SpiralCallTranslationArm
+import org.matrix.rustcomponents.sdk.SpiralCallTranslationBlock
+import org.matrix.rustcomponents.sdk.SpiralCallTranslationGesture
+import org.matrix.rustcomponents.sdk.SpiralCallTranslationStep
+import org.matrix.rustcomponents.sdk.SpiralCallTranslationTool
+import org.matrix.rustcomponents.sdk.SpiralCallTranslationWrite
 import org.matrix.rustcomponents.sdk.SpiralCatalogLanguage
 import org.matrix.rustcomponents.sdk.SpiralPublicTool
 import org.matrix.rustcomponents.sdk.SpiralRoomTool
@@ -62,6 +74,8 @@ import org.matrix.rustcomponents.sdk.SpiralToolsRowLine
 import org.matrix.rustcomponents.sdk.SpiralToolsSeedAgent
 import org.matrix.rustcomponents.sdk.SpiralToolsTimelineEvent
 import org.matrix.rustcomponents.sdk.SpiralTriggerKind
+import org.matrix.rustcomponents.sdk.spiralCallTranslationRead
+import org.matrix.rustcomponents.sdk.spiralCallTranslationReason
 import org.matrix.rustcomponents.sdk.spiralOthersToolRow
 import org.matrix.rustcomponents.sdk.spiralOwnToolRow
 import org.matrix.rustcomponents.sdk.spiralRoomToolsParse
@@ -126,7 +140,7 @@ class RustRoomToolsRules : RoomToolsRules {
         spiralToolArmBody(params.toSpiral(), trigger.toSpiral(), replacesToolId)
 
     override fun writeError(status: Int, problemType: String?, kind: RoomToolKind?): ToolWriteError =
-        spiralToolWriteError(status.coerceIn(0, UShort.MAX_VALUE.toInt()).toUShort(), problemType, kind?.toSpiral()).toError()
+        spiralToolWriteError(status.toStatus(), problemType, kind?.toSpiral()).toError()
 
     override fun kinds(): List<RoomToolKind> = spiralToolKinds().map { it.toKind() }
 
@@ -176,6 +190,19 @@ class RustRoomToolsRules : RoomToolsRules {
             SpiralToolTap.Detail -> ToolRowTap.Detail
         }
 
+    override fun callTranslation(room: RoomToolsRead, agentId: AgentId?, listenLanguage: String?): CallTranslationTool =
+        spiralCallTranslationRead(room.toSpiral(), agentId?.value, listenLanguage).toTool()
+
+    override fun callTranslationWrite(wanted: CallTranslationTool, gesture: CallTranslationGesture): CallTranslationWrite =
+        RustCallTranslationWrite(SpiralCallTranslationWrite(wanted.toSpiral(), gesture.toSpiral()))
+
+    override fun callTranslationReason(
+        step: CallTranslationStep.End,
+        shown: CallTranslationBlock?,
+        gesture: CallTranslationGesture,
+        chat: CallTranslationTool?,
+    ): CallTranslationBlock? = spiralCallTranslationReason(step.toSpiral(), shown?.toSpiral(), gesture.toSpiral(), chat?.toSpiral())?.toBlock()
+
     override fun timelineEvent(rawJson: String, ownUserId: String): ToolsTimelineEvent = RustToolsTimelineEvent(spiralToolsTimelineEvent(rawJson, ownUserId))
 
     override suspend fun redactedMembership(room: SpiralRoom, eventId: String, userId: String, originServerTsMs: Long): Result<ToolsTimelineEvent> =
@@ -212,6 +239,86 @@ internal class RustToolsTimelineEvent(val inner: SpiralToolsTimelineEvent) : Too
 
     override fun close() = inner.close()
 }
+
+/** One store of a chat's call translation, planned by the SDK. */
+private class RustCallTranslationWrite(private val inner: SpiralCallTranslationWrite) : CallTranslationWrite {
+    override fun start(): CallTranslationStep = inner.start().toStep()
+
+    override fun roomRead(room: RoomToolsRead?, listenLanguage: String?): CallTranslationStep = inner.roomRead(room?.toSpiral(), listenLanguage).toStep()
+
+    override fun armed(arm: CallTranslationArm): CallTranslationStep = inner.armed(
+        when (arm) {
+            CallTranslationArm.Armed -> SpiralCallTranslationArm.Armed
+            CallTranslationArm.NotNow -> SpiralCallTranslationArm.NotNow
+            CallTranslationArm.NotAsked -> SpiralCallTranslationArm.NotAsked
+            is CallTranslationArm.Failed -> SpiralCallTranslationArm.Failed(arm.error.toSpiral())
+        }
+    ).toStep()
+
+    override fun disabled(status: Int, body: String): CallTranslationStep = inner.disabled(status.toStatus(), body).toStep()
+
+    override fun close() = inner.close()
+}
+
+private fun Int.toStatus(): UShort = coerceIn(0, UShort.MAX_VALUE.toInt()).toUShort()
+
+private fun SpiralCallTranslationStep.toStep(): CallTranslationStep = when (this) {
+    SpiralCallTranslationStep.ReadRoom -> CallTranslationStep.ReadRoom
+    is SpiralCallTranslationStep.Arm -> CallTranslationStep.Arm(AgentId.of(agentId), language, replacesToolId, asksForAi)
+    is SpiralCallTranslationStep.Disable -> CallTranslationStep.Disable(AgentId.of(agentId), toolId)
+    is SpiralCallTranslationStep.Store -> CallTranslationStep.Store(listenLanguage, blocked?.toBlock(), remembersNotNow)
+    is SpiralCallTranslationStep.Refused -> CallTranslationStep.Refused(block.toBlock(), remembersNotNow)
+    is SpiralCallTranslationStep.Failed -> CallTranslationStep.Failed(remembersNotNow)
+}
+
+private fun SpiralCallTranslationBlock.toBlock() = when (this) {
+    SpiralCallTranslationBlock.AI_NOT_ALLOWED -> CallTranslationBlock.AiNotAllowed
+    SpiralCallTranslationBlock.NO_ASSISTANT -> CallTranslationBlock.NoAssistant
+    SpiralCallTranslationBlock.CAP_REACHED -> CallTranslationBlock.CapReached
+    SpiralCallTranslationBlock.NOT_HERE -> CallTranslationBlock.NotHere
+}
+
+private fun CallTranslationBlock.toSpiral() = when (this) {
+    CallTranslationBlock.AiNotAllowed -> SpiralCallTranslationBlock.AI_NOT_ALLOWED
+    CallTranslationBlock.NoAssistant -> SpiralCallTranslationBlock.NO_ASSISTANT
+    CallTranslationBlock.CapReached -> SpiralCallTranslationBlock.CAP_REACHED
+    CallTranslationBlock.NotHere -> SpiralCallTranslationBlock.NOT_HERE
+}
+
+private fun CallTranslationStep.End.toSpiral(): SpiralCallTranslationStep = when (this) {
+    is CallTranslationStep.Store -> SpiralCallTranslationStep.Store(listenLanguage, blocked?.toSpiral(), remembersNotNow)
+    is CallTranslationStep.Refused -> SpiralCallTranslationStep.Refused(block.toSpiral(), remembersNotNow)
+    is CallTranslationStep.Failed -> SpiralCallTranslationStep.Failed(remembersNotNow)
+}
+
+private fun CallTranslationGesture.toSpiral(): SpiralCallTranslationGesture = when (this) {
+    is CallTranslationGesture.TurnedOn -> SpiralCallTranslationGesture.TurnedOn(neverAnswered)
+    CallTranslationGesture.AssistantRow -> SpiralCallTranslationGesture.AssistantRow
+    is CallTranslationGesture.Language -> SpiralCallTranslationGesture.Language(neverAnswered)
+    is CallTranslationGesture.InCall -> SpiralCallTranslationGesture.InCall(isLanguage)
+    is CallTranslationGesture.AfterNotNow -> SpiralCallTranslationGesture.AfterNotNow(wasRow)
+}
+
+private fun SpiralCallTranslationTool.toTool() = CallTranslationTool(
+    isEnabled = isEnabled,
+    language = language,
+    translatesIfNobodyDoes = translatesIfNobodyDoes,
+    toolId = toolId,
+    agentId = agentId?.let(AgentId::of),
+    isEditable = isEditable,
+    blocked = blocked?.toBlock(),
+)
+
+private fun CallTranslationTool.toSpiral() = SpiralCallTranslationTool(
+    isEnabled = isEnabled,
+    language = language,
+    translatesIfNobodyDoes = translatesIfNobodyDoes,
+    toolId = toolId,
+    agentId = agentId?.value,
+    isEditable = isEditable,
+    // A store doesn't read it, the reason after one does
+    blocked = blocked?.toSpiral(),
+)
 
 private fun List<ToolsTimelineEvent>.toSpiral(): List<SpiralToolsTimelineEvent> = map { (it as RustToolsTimelineEvent).inner }
 
@@ -411,6 +518,18 @@ private fun SpiralToolWriteError.toError() = when (this) {
     SpiralToolWriteError.FORBIDDEN -> ToolWriteError.Forbidden
     SpiralToolWriteError.SERVER -> ToolWriteError.Server
     SpiralToolWriteError.UNKNOWN -> ToolWriteError.Unknown
+}
+
+private fun ToolWriteError.toSpiral() = when (this) {
+    ToolWriteError.CapReached -> SpiralToolWriteError.CAP_REACHED
+    ToolWriteError.Duplicate -> SpiralToolWriteError.DUPLICATE
+    ToolWriteError.ReplacedGone -> SpiralToolWriteError.REPLACED_GONE
+    ToolWriteError.AiConsentRequired -> SpiralToolWriteError.AI_CONSENT_REQUIRED
+    ToolWriteError.DoesNotFireHere -> SpiralToolWriteError.DOES_NOT_FIRE_HERE
+    ToolWriteError.AgentDoesNotJoinCalls -> SpiralToolWriteError.AGENT_DOES_NOT_JOIN_CALLS
+    ToolWriteError.Forbidden -> SpiralToolWriteError.FORBIDDEN
+    ToolWriteError.Server -> SpiralToolWriteError.SERVER
+    ToolWriteError.Unknown -> SpiralToolWriteError.UNKNOWN
 }
 
 private fun SpiralToolRow.toRow() = ToolRow(

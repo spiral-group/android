@@ -45,6 +45,7 @@ import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.androidutils.system.createChooserWithoutSpiral
 import io.element.android.libraries.core.data.tryOrNull
 import io.element.android.libraries.core.extensions.runCatchingExceptions
+import io.element.android.libraries.dateformatter.api.spiral.MonthCase
 import io.element.android.libraries.designsystem.atomic.atoms.PlaceholderAtom
 import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.components.preferences.PreferenceCategory
@@ -70,7 +71,6 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -157,19 +157,20 @@ private fun progressIf(isShown: Boolean): ListItemContent? = if (isShown) {
     null
 }
 
-/** «9 Oct, 14:23 · 25 min», or «… · Ongoing» for a call that hasn't ended (iOS's `callDescription`). */
+/** «9 Oct, 14:23 · 25 min», or «… · Ongoing» for a call that hasn't ended, joined by the language's separator (iOS's `callDescription`). */
 @Composable
 private fun callDescription(row: CallRow): String {
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.ROOT
     val pattern = DateFormat.getBestDateTimePattern(locale, if (DateFormat.is24HourFormat(LocalContext.current)) "dMMMHHmm" else "dMMMhmma")
-    val date = DateTimeFormatter.ofPattern(pattern, locale).format(row.startedAt.atZone(ZoneId.systemDefault()))
-    val endedAt = row.endedAt ?: return "$date · ${stringResource(SpiralStrings.screen_your_data_call_ongoing)}"
+    val date = MonthCase.ofPattern(pattern, locale).format(row.startedAt.atZone(ZoneId.systemDefault()))
+    val separator = stringResource(SpiralStrings.common_call_length_separator)
+    val endedAt = row.endedAt ?: return date + separator + stringResource(SpiralStrings.screen_your_data_call_ongoing)
     val talkStartedAt = row.talkStartedAt ?: return date
-    return "$date · ${formatDuration(Duration.between(talkStartedAt, endedAt), locale)}"
+    return date + separator + formatDuration(Duration.between(talkStartedAt, endedAt), locale)
 }
 
 /** Two units at most, abbreviated, as iOS: «1 hr, 5 min», «25 min», «40 sec». */
-private fun formatDuration(duration: Duration, locale: Locale): String {
+internal fun formatDuration(duration: Duration, locale: Locale): String {
     val seconds = duration.seconds.coerceAtLeast(0)
     val measures = buildList {
         if (seconds >= 3600) add(Measure(seconds / 3600, MeasureUnit.HOUR))

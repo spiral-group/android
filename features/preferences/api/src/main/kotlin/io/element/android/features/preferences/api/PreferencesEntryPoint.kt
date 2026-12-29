@@ -61,6 +61,9 @@ interface PreferencesEntryPoint : FeatureEntryPoint {
 
         @Parcelize
         data object YourData : InitialTarget
+
+        @Parcelize
+        data object PhoneNumber : InitialTarget
         // AGENT-PLATFORM: end
     }
 

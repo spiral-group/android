@@ -80,7 +80,14 @@ fun TimelineItemEventContent.canBeForwarded(): Boolean =
         // See https://github.com/element-hq/element-x-android/issues/2161
         is TimelineItemStickerContent -> false
         is SpiralCallSummaryContent -> true // AGENT-PLATFORM: as plain text, its body (W3 § 10.4)
-        else -> false
+        is TimelineItemEncryptedContent,
+        is TimelineItemPollContent,
+        is TimelineItemStateContent,
+        is TimelineItemRedactedContent,
+        is TimelineItemLegacyCallInviteContent,
+        is TimelineItemRtcNotificationContent,
+        TimelineItemUnknownContent -> false
+        is SpiralContent -> false // AGENT-PLATFORM: only a call summary's body goes
     }
 
 /**
@@ -114,7 +121,14 @@ fun TimelineItemEventContent.canReact(): Boolean =
  */
 fun TimelineItemEventContent.isEdited(): Boolean = when (this) {
     is TimelineItemEventMutableContent -> isEdited
-    else -> false
+    is TimelineItemEncryptedContent,
+    is TimelineItemLocationContent,
+    is TimelineItemStateContent,
+    is TimelineItemRtcNotificationContent,
+    TimelineItemLegacyCallInviteContent,
+    TimelineItemRedactedContent,
+    TimelineItemUnknownContent -> false
+    is SpiralContent -> false // AGENT-PLATFORM: Spiral's rows are never edited
 }
 
 /**
@@ -131,28 +145,64 @@ fun TimelineItemEventContent.captionOrNull(): String? = when (this) {
     is TimelineItemEventContentWithAttachment -> caption
     is TimelineItemGalleryContent -> caption
     is TimelineItemAttachmentsContent -> caption
-    else -> null
+        is TimelineItemTextBasedContent,
+        is TimelineItemEncryptedContent,
+        is TimelineItemLocationContent,
+        is TimelineItemPollContent,
+        is TimelineItemStateContent,
+        is TimelineItemRtcNotificationContent,
+        TimelineItemLegacyCallInviteContent,
+        TimelineItemRedactedContent,
+        is SpiralContent, // AGENT-PLATFORM: as Element's other rows without it
+        TimelineItemUnknownContent -> null
 }
 
 fun TimelineItemEventContent.formattedCaptionOrNull(): CharSequence? = when (this) {
     is TimelineItemEventContentWithAttachment -> formattedCaption
     is TimelineItemGalleryContent -> formattedCaption
     is TimelineItemAttachmentsContent -> formattedCaption
-    else -> null
+        is TimelineItemTextBasedContent,
+        is TimelineItemEncryptedContent,
+        is TimelineItemLocationContent,
+        is TimelineItemPollContent,
+        is TimelineItemStateContent,
+        is TimelineItemRtcNotificationContent,
+        TimelineItemLegacyCallInviteContent,
+        TimelineItemRedactedContent,
+        is SpiralContent, // AGENT-PLATFORM: as Element's other rows without it
+        TimelineItemUnknownContent -> null
 }
 
 fun TimelineItemEventContent.captionTreeOrNull(): DocumentNode? = when (this) {
     is TimelineItemEventContentWithAttachment -> captionTree
     is TimelineItemGalleryContent -> captionTree
     is TimelineItemAttachmentsContent -> captionTree
-    else -> null
+        is TimelineItemTextBasedContent,
+        is TimelineItemEncryptedContent,
+        is TimelineItemLocationContent,
+        is TimelineItemPollContent,
+        is TimelineItemStateContent,
+        is TimelineItemRtcNotificationContent,
+        TimelineItemLegacyCallInviteContent,
+        TimelineItemRedactedContent,
+        is SpiralContent, // AGENT-PLATFORM: as Element's other rows without it
+        TimelineItemUnknownContent -> null
 }
 
 fun TimelineItemEventContent.htmlCaptionOrNull(): String? = when (this) {
     is TimelineItemEventContentWithAttachment -> htmlCaption
     is TimelineItemGalleryContent -> htmlCaption
     is TimelineItemAttachmentsContent -> htmlCaption
-    else -> null
+        is TimelineItemTextBasedContent,
+        is TimelineItemEncryptedContent,
+        is TimelineItemLocationContent,
+        is TimelineItemPollContent,
+        is TimelineItemStateContent,
+        is TimelineItemRtcNotificationContent,
+        TimelineItemLegacyCallInviteContent,
+        TimelineItemRedactedContent,
+        is SpiralContent, // AGENT-PLATFORM: as Element's other rows without it
+        TimelineItemUnknownContent -> null
 }
 
 fun TimelineItemEventContentWithAttachment.duration(): Duration? {
@@ -160,7 +210,9 @@ fun TimelineItemEventContentWithAttachment.duration(): Duration? {
         is TimelineItemAudioContent -> duration
         is TimelineItemVideoContent -> duration
         is TimelineItemVoiceContent -> duration
-        else -> null
+        is TimelineItemImageContent,
+        is TimelineItemFileContent,
+        is TimelineItemStickerContent -> null
     }
 }
 
@@ -169,6 +221,8 @@ fun TimelineItemEventContentWithAttachment.blurHash(): String? {
         is TimelineItemImageContent -> blurhash
         is TimelineItemVideoContent -> blurHash
         is TimelineItemStickerContent -> blurhash
-        else -> null
+        is TimelineItemAudioContent,
+        is TimelineItemFileContent,
+        is TimelineItemVoiceContent -> null
     }
 }

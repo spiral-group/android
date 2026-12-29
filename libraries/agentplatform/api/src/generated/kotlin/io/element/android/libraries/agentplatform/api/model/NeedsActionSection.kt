@@ -16,5 +16,4 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class NeedsActionSection(
     val approvals: List<ApprovalResponse>,
-    val verifications: List<VerificationApprovalResponse>,
 )

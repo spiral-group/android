@@ -45,6 +45,29 @@ class SpiralPostRegistryTest {
     }
 
     @Test
+    fun `a post refused for coming in the clear stops, frees its slot unkept, and never starts again`() = runTest {
+        val world = SpiralPostWorld(this)
+        val row = world.show("a")
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        world.registry.refuse(world.id("a"))
+        runCurrent()
+        assertThat(world.slots.calls).contains("unmount 0")
+        assertThat(world.state("a").phase).isEqualTo(Phase.Waiting)
+        // Scrolled again, back in sight, the app back from the background, Retry: none starts it again
+        world.registry.moved(world.id("a"), row, seen = 1.0, top = 120)
+        world.registry.setForeground(false)
+        world.registry.setForeground(true)
+        world.registry.retry(world.id("a"))
+        advanceTimeBy(SETTLED * 4)
+        runCurrent()
+        assertThat(world.slots.mounts.count { it.second == "a" }).isEqualTo(1)
+        assertThat(world.state("a").phase).isEqualTo(Phase.Waiting)
+        world.close()
+    }
+
+    @Test
     fun `a post that stays is mounted after its row was given the surface`() = runTest {
         val world = SpiralPostWorld(this)
         world.show("a")
@@ -693,6 +716,32 @@ class SpiralPostRegistryTest {
             assertThat(world.artifacts.asked).isEqualTo(3)
             world.close()
         }
+    }
+
+    @Test
+    fun `a published post whose file the server no longer has says its file is gone, final until the foreground (D10)`() = runTest {
+        val world = SpiralPostWorld(this)
+        world.artifacts.final["sha-a"] = SpiralArtifactOutcome.NotFound
+        world.show("a")
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.state("a").failure).isEqualTo(SpiralPostFailure.FileGone)
+        assertThat(world.state("a").phase).isEqualTo(Phase.Waiting)
+        // No back-off brings it back: not fetched again in sight
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertThat(world.artifacts.asked).isEqualTo(1)
+        assertThat(world.slots.mounts).isEmpty()
+        // Back in the foreground it is asked once more (the store forgets its answer), and still gone says so again
+        world.registry.setForeground(false)
+        world.registry.setForeground(true)
+        assertThat(world.artifacts.forgotten).containsExactly("sha-a")
+        world.artifacts.final["sha-a"] = SpiralArtifactOutcome.NotFound
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.artifacts.asked).isEqualTo(2)
+        assertThat(world.state("a").failure).isEqualTo(SpiralPostFailure.FileGone)
+        world.close()
     }
 
     @Test

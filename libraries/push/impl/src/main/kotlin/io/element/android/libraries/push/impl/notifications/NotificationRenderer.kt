@@ -24,6 +24,7 @@ import io.element.android.libraries.push.impl.notifications.model.NotifiableEven
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableRingingCallEvent
 import io.element.android.libraries.push.impl.notifications.model.SimpleNotifiableEvent
+import io.element.android.libraries.push.impl.notifications.spiral.spiralNotificationAccountLabel // AGENT-PLATFORM
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction
 import io.element.android.services.analytics.api.AnalyticsService
@@ -49,11 +50,13 @@ class NotificationRenderer(
     ) {
         val color = enterpriseService.brandColorsFlow(currentUser.userId).first()?.toArgb()
             ?: NotificationConfig.NOTIFICATION_ACCENT_COLOR
-        val numberOfAccounts = sessionStore.numberOfSessions()
+        val sessions = sessionStore.getAllSessions() // AGENT-PLATFORM: every account's saved name, for the prefix (1.0.5, Q11)
+        val numberOfAccounts = sessions.size
         val notificationAccountParams = NotificationAccountParams(
             user = currentUser,
             color = color,
             showSessionId = numberOfAccounts > 1,
+            accountLabel = sessions.spiralNotificationAccountLabel(currentUser.userId), // AGENT-PLATFORM (1.0.5, Q11)
         )
         val groupedEvents = eventsToProcess.groupByType()
         val roomNotifications = notificationDataFactory.toNotifications(groupedEvents.roomEvents, imageLoader, notificationAccountParams)

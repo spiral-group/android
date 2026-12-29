@@ -17,9 +17,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class) // AGENT-PLATFORM: Spiral's tests of the lifecycle lock
 class RustSyncServiceTest {
-    @Test
+    @Test // AGENT-PLATFORM: Spiral's tests of the lifecycle lock
     fun `destroy waits for an in-flight stop even when its caller is cancelled`() = runTest {
         for (cancelCaller in listOf(false, true)) {
             val releaseStop = CompletableDeferred<Unit>()

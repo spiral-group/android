@@ -19,7 +19,6 @@ import io.element.android.libraries.agentplatform.api.rest.SessionControlsApi
 import io.element.android.libraries.agentplatform.api.rest.SyncApi
 import io.element.android.libraries.agentplatform.api.rest.ToolsApi
 import io.element.android.libraries.agentplatform.api.rest.UsersApi
-import io.element.android.libraries.agentplatform.api.rest.VerificationsApi
 import io.element.android.libraries.agentplatform.api.rest.VoiceSessionsApi
 import io.element.android.libraries.agentplatform.api.rest.WaitlistApi
 import retrofit2.Retrofit
@@ -40,7 +39,6 @@ internal class RetrofitAgentPlatformClient(
     override val sync: SyncApi by lazy { retrofit.create() }
     override val tools: ToolsApi by lazy { retrofit.create() }
     override val users: UsersApi by lazy { retrofit.create() }
-    override val verifications: VerificationsApi by lazy { retrofit.create() }
     override val voiceSessions: VoiceSessionsApi by lazy { retrofit.create() }
     override val waitlist: WaitlistApi by lazy { retrofit.create() }
 }

@@ -26,6 +26,8 @@ import io.element.android.libraries.designsystem.modifiers.bringIntoViewOnImeVis
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Button
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException // AGENT-PLATFORM
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -39,8 +41,19 @@ fun SecureBackupEnterRecoveryKeyView(
         async = state.submitAction,
         onSuccess = { onSuccess() },
         progressDialog = { },
-        errorTitle = { stringResource(id = R.string.screen_recovery_key_confirm_error_title) },
-        errorMessage = { stringResource(id = R.string.screen_recovery_key_confirm_error_content) },
+        // AGENT-PLATFORM: only a key that was refused is called wrong
+        errorTitle = { error ->
+            stringResource(id = if (error.isKeyRefused) R.string.screen_recovery_key_confirm_error_title else CommonStrings.common_something_went_wrong)
+        },
+        errorMessage = { error ->
+            stringResource(
+                id = if (error.isKeyRefused) {
+                    R.string.screen_recovery_key_confirm_error_content
+                } else {
+                    SpiralStrings.screen_recovery_key_unknown_description_spiral
+                }
+            )
+        },
         onErrorDismiss = { state.eventSink(SecureBackupEnterRecoveryKeyEvent.ClearDialog) },
     )
 
@@ -57,6 +70,9 @@ fun SecureBackupEnterRecoveryKeyView(
     }
 }
 
+// AGENT-PLATFORM
+private val Throwable.isKeyRefused: Boolean get() = this is RecoveryKeyException.KeyRefused
+
 @Composable
 private fun Content(
     state: SecureBackupEnterRecoveryKeyState,
@@ -67,9 +83,8 @@ private fun Content(
             .padding(top = 52.dp, bottom = 32.dp),
         state = state.recoveryKeyViewState,
         onClick = null,
-        onChange = {
-            state.eventSink.invoke(SecureBackupEnterRecoveryKeyEvent.OnRecoveryKeyChange(it))
-        },
+        recoveryKey = state.recoveryKey,
+        recoveryKeyInputTransformation = state.recoveryKeyInputTransformation,
         onSubmit = {
             state.eventSink.invoke(SecureBackupEnterRecoveryKeyEvent.Submit)
         },
@@ -86,7 +101,7 @@ private fun ColumnScope.Buttons(
     Button(
         text = stringResource(id = CommonStrings.action_continue),
         enabled = state.isSubmitEnabled,
-        showProgress = state.submitAction.isLoading(),
+        showProgress = state.recoveryKeyViewState.inProgress, // AGENT-PLATFORM: one started before counts too
         modifier = Modifier.fillMaxWidth(),
         onClick = {
             state.eventSink.invoke(SecureBackupEnterRecoveryKeyEvent.Submit)

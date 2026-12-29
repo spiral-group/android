@@ -34,7 +34,7 @@ import org.junit.Test
 class SpiralContactMemoryEraserTest {
     private val bob = UserId("@bob:spiral.md")
     private val erased = AgentPlatformResult.Success(
-        DeleteMemoryResponse(bob.value, 1, ContactErasureCountsBody(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0), "purged"),
+        DeleteMemoryResponse(bob.value, 1, ContactErasureCountsBody(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0), "purged"),
     )
 
     private class Rig(

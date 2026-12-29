@@ -15,7 +15,6 @@ import io.element.android.libraries.agents.api.model.ActivityFilter
 import io.element.android.libraries.agents.api.model.ApprovalId
 import io.element.android.libraries.agents.test.AN_AGENT_ID
 import io.element.android.libraries.agents.test.AN_APPROVAL_ID
-import io.element.android.libraries.agents.test.A_VERIFICATION_ID
 import io.element.android.libraries.matrix.api.core.RoomId
 import org.junit.Test
 
@@ -33,8 +32,7 @@ class AgentsRoutesTest {
     }
 
     @Test
-    fun `a verification and an agent's activity open alone, the activity unfiltered`() {
-        assertThat(AgentsInitialTarget.Verification(A_VERIFICATION_ID).toBackStack()).containsExactly(NavTarget.Verification(A_VERIFICATION_ID))
+    fun `an agent's activity opens alone, unfiltered`() {
         assertThat(AgentsInitialTarget.Activity(AN_AGENT_ID).toBackStack()).containsExactly(NavTarget.Activity(AN_AGENT_ID, ActivityFilter.All))
     }
 

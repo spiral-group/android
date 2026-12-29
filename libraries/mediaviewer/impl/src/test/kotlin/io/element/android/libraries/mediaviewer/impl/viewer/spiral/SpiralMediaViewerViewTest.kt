@@ -53,6 +53,7 @@ import io.element.android.libraries.mediaviewer.api.local.LocalMedia
 import io.element.android.libraries.mediaviewer.impl.viewer.MediaViewerEvent
 import io.element.android.libraries.mediaviewer.impl.viewer.MediaViewerPageData
 import io.element.android.libraries.mediaviewer.impl.viewer.aMediaViewerPageData
+import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
@@ -88,12 +89,26 @@ class SpiralMediaViewerViewTest : RobolectricTest() {
         val image = activity!!.getString(CommonStrings.common_image)
         onNodeWithTag(MediaViewerTestTags.CLOSE).assertExists()
         onNodeWithContentDescription(image).performClick()
-        mainClock.advanceTimeBy(1_000)
-        onNodeWithTag(MediaViewerTestTags.CLOSE).assertDoesNotExist()
+        // Waited for: on a busy machine the tap can take longer than any fixed time to be known as a single one
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(MediaViewerTestTags.CLOSE).fetchSemanticsNodes().isEmpty() }
         onNodeWithTag(MediaViewerTestTags.SHARE).assertDoesNotExist()
         onNodeWithContentDescription(image).performClick()
-        mainClock.advanceTimeBy(1_000)
-        onNodeWithTag(MediaViewerTestTags.CLOSE).assertExists()
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(MediaViewerTestTags.CLOSE).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    // The time ends in a digit and the position starts with one: a «·» between them reads as a zero in Persian
+    @Test
+    @Config(qualifiers = "fa")
+    fun `the day and the position join with the language's separator`() = runAndroidComposeUiTest {
+        val dated = aMediaViewerPageData(
+            downloadedMedia = AsyncData.Success(LocalMedia(uri, anImageMediaInfo())),
+            mediaInfo = anImageMediaInfo(dateSent = "14:03"),
+            eventId = EventId("\$e1"),
+            pagerKey = 1,
+        )
+        setView(aSpiralMediaViewerState(listOf(dated, picture(0))))
+        val position = activity!!.getString(SpiralStrings.screen_media_viewer_position, 2, 2)
+        onNodeWithText("14:03\u060C $position", substring = true, useUnmergedTree = true).assertExists()
     }
 
     private fun avatarState(name: String, downloaded: AsyncData<LocalMedia> = AsyncData.Success(LocalMedia(uri, anImageMediaInfo()))) =

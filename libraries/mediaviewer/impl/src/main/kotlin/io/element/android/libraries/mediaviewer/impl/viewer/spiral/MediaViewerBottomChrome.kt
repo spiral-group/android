@@ -189,7 +189,7 @@ private fun MediaViewerCaption(
                     EditorStyledText(
                         modifier = textModifier,
                         text = text,
-                        style = ElementRichTextEditorStyle.textStyle(),
+                        style = ElementRichTextEditorStyle.textStyle(fontScale = 1f),
                         releaseOnDetach = false,
                     )
                 }

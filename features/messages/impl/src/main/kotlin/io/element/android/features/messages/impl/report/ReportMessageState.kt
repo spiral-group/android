@@ -8,10 +8,13 @@
 
 package io.element.android.features.messages.impl.report
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Immutable
 import io.element.android.libraries.architecture.AsyncAction
 
+@Immutable
 data class ReportMessageState(
-    val reason: String,
+    val reason: TextFieldState,
     val blockUser: Boolean,
     // AGENT-PLATFORM: W10 § 7.4, the person's own agents aren't blocked; `null` while whose the sender is is read
     val offersBlockUser: Boolean?,

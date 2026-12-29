@@ -24,9 +24,9 @@ import kotlin.system.measureTimeMillis
  * @param areItemsTheSame the function to use to compare items
  */
 class DiffCacheUpdater<ListItem, CachedItem>(
-    private val diffCache: MutableDiffCache<CachedItem>,
+    diffCache: MutableDiffCache<CachedItem>,
     private val detectMoves: Boolean = false,
-    private val cacheInvalidator: DiffCacheInvalidator<CachedItem> = DefaultDiffCacheInvalidator(),
+    cacheInvalidator: DiffCacheInvalidator<CachedItem> = DefaultDiffCacheInvalidator(),
     // AGENT-PLATFORM: so that a change the cached value doesn't show, e.g. receipts no row draws, keeps it (A15 § 10.2); before
     // areItemsTheSame, which callers pass as a trailing lambda
     private val areContentsTheSame: (oldItem: ListItem?, newItem: ListItem?) -> Boolean = { oldItem, newItem -> oldItem == newItem },

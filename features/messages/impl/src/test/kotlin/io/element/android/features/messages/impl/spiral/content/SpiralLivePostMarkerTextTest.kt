@@ -57,7 +57,7 @@ class SpiralLivePostMarkerTextTest : RobolectricTest() {
 
     @Test
     fun `my own marker's digits are no phone link, its web address still is`() {
-        val text = factory.create(text(body), null, me, "Alice", 0) { markerJson } as Result.Text
+        val text = factory.create(text(body), null, me, "Alice", 0, rawJson = { markerJson }) as Result.Text
         assertThat(text.content.body).isEqualTo(body)
         val links = text.content.formattedBody.toSpannable().getSpans<URLSpan>().map { it.url }
         assertThat(links).containsExactly("https://spiral.md/x")
@@ -65,10 +65,10 @@ class SpiralLivePostMarkerTextTest : RobolectricTest() {
 
     @Test
     fun `the same words from anyone else, or a text of mine that is no marker, are upstream's`() {
-        assertThat(factory.create(text(body), null, agent, "Assistant", 0) { markerJson }).isEqualTo(Result.Upstream)
-        assertThat(factory.create(text(body), null, me, "Alice", 0) { """{"content":{}}""" }).isEqualTo(Result.Upstream)
+        assertThat(factory.create(text(body), null, agent, "Assistant", 0, rawJson = { markerJson })).isEqualTo(Result.Upstream)
+        assertThat(factory.create(text(body), null, me, "Alice", 0, rawJson = { """{"content":{}}""" })).isEqualTo(Result.Upstream)
         assertThat(factory.create(text(body), null, me, "Alice", 0, null)).isEqualTo(Result.Upstream)
-        assertThat(factory.create(text("Call me at +34950123456"), null, me, "Alice", 0) { markerJson }).isEqualTo(Result.Upstream)
+        assertThat(factory.create(text("Call me at +34950123456"), null, me, "Alice", 0, rawJson = { markerJson })).isEqualTo(Result.Upstream)
     }
 
     @Test
@@ -80,7 +80,7 @@ class SpiralLivePostMarkerTextTest : RobolectricTest() {
                 FakeSpiralPostArtifacts(livePostMarkerBodyPrefixResult = { error("panicked") }),
                 SpiralTemplateTitles.None
             )
-        assertThat(failing.create(text(body), null, me, "Alice", 0) { markerJson }).isEqualTo(Result.Upstream)
+        assertThat(failing.create(text(body), null, me, "Alice", 0, rawJson = { markerJson })).isEqualTo(Result.Upstream)
     }
 
     private fun text(body: String) = MessageContent(body = body, inReplyTo = null, isEdited = false, threadInfo = null, type = TextMessageType(body, null))

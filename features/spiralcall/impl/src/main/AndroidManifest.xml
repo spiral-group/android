@@ -14,25 +14,43 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The ring's lock and the one that darkens the screen at the ear. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Telecom's calls (Android 1.0.1 T1, core-telecom-and-contacts.md § 2): the service that hosts them runs as phoneCall, whose
+         prerequisite is MANAGE_OWN_CALLS, which every self-managed call needs (Core-Telecom's manifest asks for it too). -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- Core-Telecom's manifest asks for it only for a Bluetooth device's name on Android 12-13, and does without it (it catches the
+         SecurityException and says «Bluetooth Device»). Not asked: no Nearby devices permission for the app. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_CONNECT"
+        tools:node="remove" />
 
     <application>
         <service
             android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
             tools:node="remove" />
 
-        <!-- The calls' foreground service (K1-K3 § 6.5): microphone and camera only, never the phone-call or media-projection types. -->
+        <!-- The calls' foreground service (K1-K3 § 6.5): microphone and camera, and phoneCall while Telecom has the call (T1); never
+             the media-projection type. -->
         <service
             android:name=".service.SpiralCallService"
             android:exported="false"
-            android:foregroundServiceType="microphone|camera"
+            android:foregroundServiceType="microphone|camera|phoneCall"
             android:stopWithTask="false" />
 
         <receiver
             android:name=".service.SpiralCallActionReceiver"
             android:exported="false" />
+
+        <!-- Core-Telecom's exported receiver echoes the global mute to its isMuted flow on Android 13 and older; Spiral reads its own
+             mute, so the component isn't exported at all (T1). -->
+        <receiver
+            android:name="androidx.core.telecom.internal.MuteStateReceiver"
+            tools:node="remove" />
 
         <!-- The call's screen (K1-K3 § 6.7), in the call's task with the ring's screen; not exported, opened by our own intents.
              Picture-in-picture while video is live; the window's resizes are configuration changes, never a recreation. -->
@@ -45,6 +63,48 @@
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
             android:taskAffinity="${applicationId}.call" />
+
+        <!-- The question before a call that would end the one the person is in: over whatever screen, of whatever app, the call was asked
+             for on, so in a task of its own and without a window behind the question. One at a time. -->
+        <activity
+            android:name=".ui.EndCurrentCallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.callquestion"
+            android:theme="@style/Theme.Spiral.CallQuestion" />
+
+        <!-- A redial from the system's call log (Android 1.0.1 T3, core-telecom-and-contacts.md § 3): exported because the dialer starts
+             it, for ACTION_CALL_BACK alone (the activity refuses any other action too). Without a window of its own and in a task of its
+             own, so finishing returns to the dialer, while the call's screen opens in the call's task.
+             Only the system starts it: Telecom does, as uid 1000, which passes every permission check, while no installable app and not
+             the shell holds BIND_INCALL_SERVICE (signature|privileged). An app that learnt a row's UUID can't place a call through it
+             (the T3 review; checked on API 37.2). -->
+        <activity
+            android:name=".telecom.CallBackActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_INCALL_SERVICE"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <!-- DEFAULT: Telecom starts the redial as an implicit intent; without it no activity is found (API 37.2) -->
+            <intent-filter>
+                <action android:name="android.telecom.action.CALL_BACK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The person turned Spiral's rows in the call log off: the redials kept for them go (T3). Exported: the system sends it, and only
+             the system may (the same permission as the redial's), so that no app can empty every redial, whether or not the platform
+             protects the broadcast (it does on API 37.2). -->
+        <receiver
+            android:name=".telecom.CallLogPreferenceReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_INCALL_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.action.VOIP_CALL_LOG_PREFERENCE" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

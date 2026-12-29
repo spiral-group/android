@@ -11,6 +11,7 @@ package io.element.android.libraries.pushproviders.unifiedpush
 import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.pushproviders.api.Distributor
@@ -29,14 +30,17 @@ interface RegisterUnifiedPushUseCase {
 class DefaultRegisterUnifiedPushUseCase(
     @ApplicationContext private val context: Context,
     private val endpointRegistrationHandler: EndpointRegistrationHandler,
+    private val buildMeta: BuildMeta, // AGENT-PLATFORM: the label for the distributor
 ) : RegisterUnifiedPushUseCase {
     override suspend fun execute(distributor: Distributor, clientSecret: String, sessionId: SessionId): Result<Unit> {
         UnifiedPush.saveDistributor(context, distributor.value)
         // This will trigger the callback
         // VectorUnifiedPushMessagingReceiver.onNewEndpoint
-        UnifiedPush.register(context = context, instance = clientSecret, messageForDistributor = sessionId.value)
+        // AGENT-PLATFORM: another company's app shows these words as the account's label: the app's name, not who the person is (AD57)
+        UnifiedPush.register(context = context, instance = clientSecret, messageForDistributor = buildMeta.applicationName)
         // Wait for VectorUnifiedPushMessagingReceiver.onNewEndpoint to proceed
-        @Suppress("RunCatchingNotAllowed")
+        // The TimeoutCancellationException thrown by withTimeout is expected to be caught here and returned as a failure.
+        @Suppress("RunCatchingNotAllowed", "SuspendFunSwallowedCancellation")
         return runCatching {
             withTimeout(30.seconds) {
                 val result = endpointRegistrationHandler.state

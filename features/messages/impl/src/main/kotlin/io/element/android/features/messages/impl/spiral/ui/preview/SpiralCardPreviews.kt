@@ -13,11 +13,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.element.android.features.messages.impl.spiral.calltile.SpiralCallTileState
 import io.element.android.features.messages.impl.spiral.drafts.SpiralDraftCardState
 import io.element.android.features.messages.impl.spiral.notice.SpiralNoticeState
 import io.element.android.features.messages.impl.spiral.posts.SpiralPostCardState
 import io.element.android.features.messages.impl.spiral.ui.SpiralCallSummaryView
-import io.element.android.features.messages.impl.spiral.ui.SpiralCallTileRow
+import io.element.android.features.messages.impl.spiral.ui.SpiralCallTileView
 import io.element.android.features.messages.impl.spiral.ui.SpiralChatBackground
 import io.element.android.features.messages.impl.spiral.ui.SpiralDraftCodeSheet
 import io.element.android.features.messages.impl.spiral.ui.SpiralDraftLine
@@ -45,14 +46,23 @@ import io.element.android.features.messages.impl.timeline.model.event.SpiralNoti
 import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralToolRowContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralWelcomeContent
+import io.element.android.features.spiralpost.api.LocalSpiralPostTimeline
+import io.element.android.features.spiralpost.api.SpiralPostCode
+import io.element.android.features.spiralpost.api.SpiralPostCover
+import io.element.android.features.spiralpost.api.SpiralPostFailure
+import io.element.android.features.spiralpost.api.SpiralPostRef
 import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.ToolLabel
 import io.element.android.libraries.agents.api.tools.ToolsRow
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
-import io.element.android.libraries.spiral.timeline.CallFacts
+import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.matrix.api.notification.CallIntent
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
+import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.spiral.timeline.CallSummary
 import io.element.android.libraries.spiral.timeline.SpiralNotice
 import io.element.android.libraries.spiralrules.posts.SpiralPostFallback
@@ -66,6 +76,7 @@ private val notices = listOf(
     SpiralNotice.ReferralJoined("@olena:spiral.md", "Olena Kovalenko-Shevchenko with a very long name that will not fit"),
     SpiralNotice.PhraseChanged("Pixel 9"),
     SpiralNotice.ReplyFailed,
+    SpiralNotice.ActionDoneReplyFailed,
     SpiralNotice.ReplyWithheld,
     SpiralNotice.AiBudgetReached(Instant.parse("2026-12-01T09:00:00Z")),
     SpiralNotice.AiCategoryPaused(SpiralNotice.AiCategory.RoomTools, pauseUntil = null),
@@ -78,8 +89,8 @@ private val notices = listOf(
     SpiralNotice.AiConsentNeeded("Nova"),
 )
 
-/** The ways in added to the account: a column of their own, as the timeline's column grew taller than the checks' window. */
-private val linkedAccountNotices = listOf(SpiralNotice.AppleLinked, SpiralNotice.GoogleLinked)
+/** What happened to the account, its ways in and its number: a column of their own, as the timeline's column grew taller than the checks' window. */
+private val accountNotices = listOf(SpiralNotice.AppleLinked, SpiralNotice.GoogleLinked, SpiralNotice.PhoneNumberMoved)
 
 @PreviewsDayNight
 @Composable
@@ -105,16 +116,17 @@ internal fun SpiralNoticeRowPreview() = ElementPreview {
     }
 }
 
-/** What the consent card and the relayed note read: not allowed, allowed, a room's name, a room not known. */
+/** What the consent card and the relayed note read: not allowed, allowed, a room's name and the person's, neither known. */
 private val readNotices = listOf(
     SpiralNotice.AiConsentNeeded("Nova") to aNoticeState(readerAi = SpiralNoticeState.ReaderAi.NotAllowed),
     SpiralNotice.AiConsentNeeded("Nova") to aNoticeState(readerAi = SpiralNoticeState.ReaderAi.Allowed),
-    SpiralNotice.RelayedToOwner("Can we move the call to Friday?", "@olena:spiral.md", "!team:spiral.md") to aNoticeState(roomName = "Team"),
+    SpiralNotice.RelayedToOwner("Can we move the call to Friday?", "@olena:spiral.md", "!team:spiral.md") to
+        aNoticeState(roomName = "Team", personName = "Olena Koval"),
     SpiralNotice.RelayedToOwner("Can we move the call to Friday?", "@olena:spiral.md", "!dm:spiral.md") to aNoticeState(),
 )
 
-private fun aNoticeState(readerAi: SpiralNoticeState.ReaderAi = SpiralNoticeState.ReaderAi.NotAllowed, roomName: String? = null) =
-    SpiralNoticeState(readerAi = readerAi, relayedRoomName = roomName, isPlaceholderAllowed = false, eventSink = {})
+private fun aNoticeState(readerAi: SpiralNoticeState.ReaderAi = SpiralNoticeState.ReaderAi.NotAllowed, roomName: String? = null, personName: String? = null) =
+    SpiralNoticeState(readerAi = readerAi, relayedRoomName = roomName, relayedPersonName = personName, isPlaceholderAllowed = false, eventSink = {})
 
 @PreviewsDayNight
 @Composable
@@ -137,7 +149,7 @@ internal fun SpiralNoticeCardPreview() = ElementPreview {
 @Composable
 internal fun SpiralLinkedAccountNoticeRowPreview() = ElementPreview {
     Column {
-        linkedAccountNotices.forEach { notice ->
+        accountNotices.forEach { notice ->
             SpiralNoticeRow(
                 event = aTimelineItemEvent(senderId = UserId("@assistant-anna:spiral.md"), senderDisplayName = "Nova"),
                 content = SpiralNoticeContent(notice, plainBody = null),
@@ -229,51 +241,119 @@ internal fun SpiralToolRowViewPreview() = ElementPreview {
     }
 }
 
-private fun aCall(
-    sender: String,
-    activeMembers: List<String> = emptyList(),
-    declinedBy: List<String> = emptyList(),
-    answeredTs: Long? = null,
-    firstJoinedTs: Long? = null,
-    endedTs: Long? = 20_000,
-    isVoice: Boolean = true,
-    isJoined: Boolean = false,
-) = CallFacts(
-    sender = sender,
-    notificationType = "ring",
-    isVoice = isVoice,
-    declinedBy = declinedBy,
-    activeMembers = activeMembers,
-    isJoined = isJoined,
-    answeredBy = listOfNotNull(answeredTs?.let { "@olena:spiral.md" }),
-    answeredTs = answeredTs,
-    firstJoinedTs = firstJoinedTs,
-    ownJoined = false,
-    endedTs = endedTs,
+private val olena = UserId("@olena:spiral.md")
+
+private fun aTile(
+    outcome: SpiralCall.Outcome,
+    direction: SpiralCall.Direction = SpiralCall.Direction.Incoming,
+    kind: SpiralCall.Kind = SpiralCall.Kind.Voice,
+    isDm: Boolean = true,
+    members: List<UserId> = emptyList(),
+    isMissed: Boolean = outcome == SpiralCall.Outcome.Missed,
+    ringsUntilMillis: Long? = null,
+) = Triple(
+    SpiralCallTileContent(
+        notify = CallNotifyContent(
+            callIntent = if (kind == SpiralCall.Kind.Voice) CallIntent.AUDIO else CallIntent.VIDEO,
+            declinedBy = emptyList(),
+            activeMembers = members,
+            isJoined = ME in members,
+            callStartTsMillis = null,
+        ),
+        sender = if (direction == SpiralCall.Direction.Outgoing) ME else olena,
+        ringTsMillis = 0,
+        sendFailed = false,
+    ),
+    SpiralCallTileState(
+        call = SpiralCall(outcome, kind, direction, isMissed, ringsUntilMillis),
+        isDm = isDm,
+        isOwnRing = direction == SpiralCall.Direction.Outgoing,
+    ),
+    ME in members,
 )
 
-private val calls = listOf(
-    aCall(ME.value) to true,
-    aCall("@olena:spiral.md") to true,
-    aCall(ME.value, declinedBy = listOf("@olena:spiral.md")) to true,
-    aCall("@olena:spiral.md", answeredTs = 1_000, endedTs = 141_000, isVoice = false) to true,
-    aCall("@olena:spiral.md", firstJoinedTs = 1_000, endedTs = 3_601_000) to false,
-    aCall("@olena:spiral.md", activeMembers = listOf("@olena:spiral.md")) to true,
-    aCall("@olena:spiral.md", activeMembers = listOf("@olena:spiral.md", "@taras:spiral.md", ME.value), firstJoinedTs = 1_000) to false,
-    aCall(ME.value, activeMembers = listOf(ME.value, "@olena:spiral.md"), answeredTs = 1_000, endedTs = null, isVoice = false, isJoined = true) to true,
+private fun running(isGroup: Boolean = false, isCallerAlone: Boolean = false, startedMillis: Long? = null, canJoin: Boolean = true) =
+    SpiralCall.Outcome.Running(startedMillis, isGroup, isCallerAlone, isOwnInCall = false, canJoin = canJoin)
+
+/** Every answer of Rust's a tile draws (1.0.5), and one it has none for. */
+private val tiles = listOf(
+    aTile(running(isCallerAlone = true, canJoin = false), SpiralCall.Direction.Outgoing, members = listOf(ME)),
+    aTile(running(isCallerAlone = true), members = listOf(olena)),
+    aTile(running(isGroup = true, startedMillis = 1_000), isDm = false, members = listOf(olena, UserId("@taras:spiral.md"), ME, olena)),
+    aTile(running(startedMillis = 1_000), SpiralCall.Direction.Outgoing, SpiralCall.Kind.Video, members = listOf(ME, olena)),
+    aTile(SpiralCall.Outcome.Missed),
+    aTile(SpiralCall.Outcome.Cancelled, SpiralCall.Direction.Outgoing),
+    aTile(SpiralCall.Outcome.Declined(isByMe = false), SpiralCall.Direction.Outgoing),
+    aTile(SpiralCall.Outcome.Declined(isByMe = true)),
+    aTile(SpiralCall.Outcome.Answered(lengthSecs = 89), kind = SpiralCall.Kind.Video),
+    aTile(SpiralCall.Outcome.Answered(lengthSecs = 1458), SpiralCall.Direction.Outgoing),
+    aTile(SpiralCall.Outcome.Group(lengthSecs = 3600, isOwnJoined = false), isDm = false),
+    aTile(SpiralCall.Outcome.GroupDeclined(isByMe = true), isDm = false),
+    aTile(SpiralCall.Outcome.Ended, isDm = false),
 )
 
 @PreviewsDayNight
 @Composable
-internal fun SpiralCallTileRowPreview() = ElementPreview {
+internal fun SpiralCallTileViewPreview() = ElementPreview {
     Column {
-        calls.forEach { (facts, isDm) ->
-            SpiralCallTileRow(
-                event = aTimelineItemEvent(senderId = UserId(facts.sender), senderDisplayName = "Olena"),
-                content = SpiralCallTileContent(facts),
-                isDm = isDm,
-                ownUserId = ME,
-                isInCallHere = facts.isJoined,
+        tiles.forEach { (content, state, isInCallHere) ->
+            SpiralCallTileView(
+                event = aTimelineItemEvent(senderId = content.sender, senderDisplayName = "Olena"),
+                content = content,
+                state = state,
+                isInCallHere = isInCallHere,
+                onCall = {},
+            )
+        }
+        // A call Rust has no answer for
+        val (content, _, _) = tiles.last()
+        SpiralCallTileView(
+            event = aTimelineItemEvent(senderId = content.sender, senderDisplayName = "Olena"),
+            content = content,
+            state = SpiralCallTileState(call = null, isDm = true, isOwnRing = false),
+            isInCallHere = false,
+            onCall = {},
+        )
+    }
+}
+
+/** The ended calls whose line carries a length, joined by the language's separator (the preview above is cut before them). */
+@PreviewsDayNight
+@Composable
+internal fun SpiralCallTileLengthsPreview() = ElementPreview {
+    Column {
+        listOf(
+            aTile(SpiralCall.Outcome.Answered(lengthSecs = 89), kind = SpiralCall.Kind.Video),
+            aTile(SpiralCall.Outcome.Answered(lengthSecs = 1458), SpiralCall.Direction.Outgoing),
+            aTile(SpiralCall.Outcome.Group(lengthSecs = 3600, isOwnJoined = false), isDm = false),
+        ).forEach { (content, state, isInCallHere) ->
+            SpiralCallTileView(
+                event = aTimelineItemEvent(senderId = content.sender, senderDisplayName = "Olena"),
+                content = content,
+                state = state,
+                isInCallHere = isInCallHere,
+                onCall = {},
+            )
+        }
+    }
+}
+
+/** Someone's ring before the room has the call, the same call once I missed it, a group's that others talked in and one nobody joined. */
+@PreviewsDayNight
+@Composable
+internal fun SpiralCallTileMissedPreview() = ElementPreview {
+    Column {
+        listOf(
+            aTile(SpiralCall.Outcome.Ringing, ringsUntilMillis = 30_000),
+            aTile(SpiralCall.Outcome.Missed),
+            aTile(SpiralCall.Outcome.Group(lengthSecs = 725, isOwnJoined = false), isDm = false, isMissed = true),
+            aTile(SpiralCall.Outcome.Ended, isDm = false, isMissed = true),
+        ).forEach { (content, state, isInCallHere) ->
+            SpiralCallTileView(
+                event = aTimelineItemEvent(senderId = content.sender, senderDisplayName = "Olena"),
+                content = content,
+                state = state,
+                isInCallHere = isInCallHere,
                 onCall = {},
             )
         }
@@ -287,7 +367,15 @@ internal fun SpiralPostViewPreview() = ElementPreview {
         val inThreeHours = System.currentTimeMillis() + 3 * 60 * 60 * 1000L + 30_000
         listOf(
             4.0 / 3 to SpiralPostCardState.NotRead,
-            1.0 / 2 to SpiralPostCardState("Pizza 3 · Sushi 2", inThreeHours, writerName = null, verdict = SpiralPostCardState.Verdict.Ready, fallback = null),
+            1.0 / 2 to
+                SpiralPostCardState(
+                    "Pizza 3 · Sushi 2",
+                    inThreeHours,
+                    writerName = null,
+                    verdict = SpiralPostCardState.Verdict.Ready,
+                    fallback = null,
+                    waitsForRoom = false
+                ),
         ).forEach { (aspect, state) -> SpiralPostView(aPostContent(aspect), state = state, onContentLayoutChange = {}) }
     }
 }
@@ -300,8 +388,24 @@ internal fun SpiralWidePostViewPreview() = ElementPreview {
         val inThreeHours = System.currentTimeMillis() + 3 * 60 * 60 * 1000L + 30_000
         listOf(
             4.0 / 1 to SpiralPostCardState.NotRead,
-            4.0 / 1 to SpiralPostCardState("Bob voted Sushi", null, writerName = "Bob", verdict = SpiralPostCardState.Verdict.Partial, fallback = null),
-            3.0 / 1 to SpiralPostCardState("Pizza 3 · Sushi 2", inThreeHours, writerName = null, verdict = SpiralPostCardState.Verdict.Ready, fallback = null),
+            4.0 / 1 to
+                SpiralPostCardState(
+                    "Bob voted Sushi",
+                    null,
+                    writerName = "Bob",
+                    verdict = SpiralPostCardState.Verdict.Partial,
+                    fallback = null,
+                    waitsForRoom = false
+                ),
+            3.0 / 1 to
+                SpiralPostCardState(
+                    "Pizza 3 · Sushi 2",
+                    inThreeHours,
+                    writerName = null,
+                    verdict = SpiralPostCardState.Verdict.Ready,
+                    fallback = null,
+                    waitsForRoom = false
+                ),
         ).forEach { (aspect, state) -> SpiralPostView(aPostContent(aspect), state = state, onContentLayoutChange = {}) }
     }
 }
@@ -321,7 +425,23 @@ internal fun SpiralPostFallbackCardPreview() = ElementPreview {
                 writerName = "Bob",
                 verdict = SpiralPostCardState.Verdict.Ready,
                 fallback = SpiralPostFallback.NeedsNewerApp,
+                waitsForRoom = false,
             ),
+        ).forEach { (aspect, state) -> SpiralPostView(aPostContent(aspect), state = state, onContentLayoutChange = {}) }
+    }
+}
+
+/**
+ * A post that came in the clear (rings-and-clear-posts-1.0.5 § B3): its card saying it wasn't opened once the room is encrypted, and the
+ * card as it looks while loading until the room's encryption is known.
+ */
+@PreviewsDayNight
+@Composable
+internal fun SpiralPostNotOpenedCardPreview() = ElementPreview {
+    Column {
+        listOf(
+            4.0 / 3 to SpiralPostCardState.NotRead.copy(fallback = SpiralPostFallback.SentInClear),
+            4.0 / 3 to SpiralPostCardState.NotRead.copy(waitsForRoom = true),
         ).forEach { (aspect, state) -> SpiralPostView(aPostContent(aspect), state = state, onContentLayoutChange = {}) }
     }
 }
@@ -372,7 +492,7 @@ internal fun SpiralGeneratingRowPreview() = ElementPreview {
 
 /**
  * A draft's states: sendable, a live post to update, being sent, a thread whose live post couldn't be checked, the first read running, a
- * read again over a live post and over couldn't check, and each reason it can't go (I6 § 2.5).
+ * read again over a live post and over couldn't check, and each reason it can't go (I6 § 2.5), last a draft that came in the clear.
  */
 internal class SpiralDraftCardStatePreviewParam : PreviewParameterProvider<SpiralDraftCardState> {
     override val values = sequenceOf(
@@ -386,6 +506,7 @@ internal class SpiralDraftCardStatePreviewParam : PreviewParameterProvider<Spira
         aDraftState(SpiralDraftCardState.Verdict.Sendable, SpiralDraftCardState.LivePost.Checking),
         aDraftState(SpiralDraftCardState.Verdict.Sendable, SpiralDraftCardState.LivePost.Updatable, isRechecking = true),
         aDraftState(SpiralDraftCardState.Verdict.Sendable, SpiralDraftCardState.LivePost.Unchecked, isRechecking = true),
+        aDraftState(SpiralDraftCardState.Verdict.SentInClear, SpiralDraftCardState.LivePost.None),
     )
 }
 
@@ -393,6 +514,30 @@ internal class SpiralDraftCardStatePreviewParam : PreviewParameterProvider<Spira
 @PreviewsDayNight
 @Composable
 internal fun SpiralDraftViewPreview(@PreviewParameter(SpiralDraftCardStatePreviewParam::class) state: SpiralDraftCardState) = ElementPreview {
+    val content = SpiralDraftContent(title = "Team lunch poll", version = 3, plainBody = "", displayAspect = 4.0 / 3)
+    Column {
+        SpiralDraftView(content, state, onContentLayoutChange = {})
+        SpiralDraftLine(content, state)
+    }
+}
+
+/**
+ * A draft whose code is a file (1.0.5 large posts, iOS `InteractiveDraftRoomTimelineView`), one state a picture: its file being read (the
+ * spinner at the card's size, nothing goes), read and ready, its file gone from the server, and its file not read now with Retry.
+ */
+internal class SpiralDraftCardStateOfFilePreviewParam : PreviewParameterProvider<SpiralDraftCardState> {
+    override val values = sequenceOf(
+        aDraftState(SpiralDraftCardState.Verdict.Checking),
+        aDraftState(SpiralDraftCardState.Verdict.Sendable),
+        aDraftState(SpiralDraftCardState.Verdict.FileGone),
+        aDraftState(SpiralDraftCardState.Verdict.Unavailable),
+    )
+}
+
+/** A file draft and the line under its bubble, one state a picture. */
+@PreviewsDayNight
+@Composable
+internal fun SpiralDraftFileViewPreview(@PreviewParameter(SpiralDraftCardStateOfFilePreviewParam::class) state: SpiralDraftCardState) = ElementPreview {
     val content = SpiralDraftContent(title = "Team lunch poll", version = 3, plainBody = "", displayAspect = 4.0 / 3)
     Column {
         SpiralDraftView(content, state, onContentLayoutChange = {})
@@ -419,7 +564,68 @@ private fun aDraftState(
 internal fun SpiralDraftCodeSheetPreview() = ElementPreview {
     SpiralDraftCodeSheet(
         title = "Team lunch poll",
-        code = "export default function App() {\n  return <Poll options={[\"Pizza\", \"Sushi\"]} />\n}",
+        code = """
+            export default function App() {
+              return <Poll options={["Pizza", "Sushi"]} />
+            }
+        """.trimIndent(),
         onDismiss = {},
     )
 }
+
+/**
+ * A draft whose preview's starts ran out (1.0.5, iOS «a draft whose preview couldn't start»), one state a picture: its face as it starts;
+ * «Couldn't start this post» with Retry; the same while Retry's start runs (the line goes, the spinner shows); a draft for a newer app,
+ * which never offers Retry; and the failure in a wide (16:9), the widest (4:1) and a tall (1:2) draft: the face never grows.
+ */
+internal class SpiralDraftStartCasePreviewParam : PreviewParameterProvider<SpiralDraftStartCase> {
+    override val values = sequenceOf(
+        SpiralDraftStartCase(SpiralPostCover(), 4.0 / 3),
+        SpiralDraftStartCase(ranOut, 4.0 / 3),
+        SpiralDraftStartCase(ranOut.copy(isLoading = true), 4.0 / 3),
+        SpiralDraftStartCase(ranOut.copy(needsNewerApp = true), 4.0 / 3),
+        SpiralDraftStartCase(ranOut, 16.0 / 9),
+        SpiralDraftStartCase(ranOut, 4.0 / 1),
+        SpiralDraftStartCase(ranOut, 1.0 / 2),
+    )
+}
+
+/** A draft's preview in [cover]'s state, in a draft of [aspect]. */
+internal data class SpiralDraftStartCase(val cover: SpiralPostCover, val aspect: Double)
+
+@PreviewsDayNight
+@Composable
+internal fun SpiralDraftStartFailedPreview(@PreviewParameter(SpiralDraftStartCasePreviewParam::class) case: SpiralDraftStartCase) = ElementPreview {
+    DraftIn(case.cover, aspect = case.aspect)
+}
+
+private val ranOut = SpiralPostCover(failure = SpiralPostFailure.FailedToStart)
+
+@Composable
+private fun DraftIn(cover: SpiralPostCover, aspect: Double) {
+    val content = SpiralDraftContent(title = "Team lunch poll", version = 3, plainBody = "", displayAspect = aspect)
+    val state = SpiralDraftCardState(
+        verdict = SpiralDraftCardState.Verdict.Sendable,
+        livePost = SpiralDraftCardState.LivePost.None,
+        isPublishing = false,
+        isRechecking = false,
+        preview = aPreviewRef,
+        eventSink = {},
+    )
+    CompositionLocalProvider(LocalSpiralPostTimeline provides PreviewTimeline(cover)) {
+        Column {
+            SpiralDraftView(content, state, onContentLayoutChange = {})
+            SpiralDraftLine(content, state)
+        }
+    }
+}
+
+// The fake timeline draws only the cover: what code the ref names doesn't matter here
+private val aPreviewRef = SpiralPostRef(
+    eventId = EventId("\$draft"),
+    sha256 = "0".repeat(64),
+    code = SpiralPostCode.Remote(MediaSource("mxc://server.org/draft")),
+    runtime = "1.3",
+    senderId = UserId("@assistant-alice:server.org"),
+    title = "Team lunch poll",
+)

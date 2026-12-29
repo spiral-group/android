@@ -22,6 +22,8 @@ data class TimelineItemPollContent(
     val maxSelections: ULong,
     val isEnded: Boolean,
     override val isEdited: Boolean,
+    // AGENT-PLATFORM (1.0.5): an end sent directly has no local echo; the End button waits for it
+    val isEnding: Boolean = false,
 ) : TimelineItemEventContent,
     TimelineItemEventMutableContent {
     override val type: String = "TimelineItemPollContent"

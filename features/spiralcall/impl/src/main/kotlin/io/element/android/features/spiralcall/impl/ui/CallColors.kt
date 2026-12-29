@@ -18,6 +18,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsDark
+import io.element.android.compound.tokens.spiral.generated.spiralCompoundColorsLight
 import kotlinx.coroutines.delay
 
 /**
@@ -35,12 +37,16 @@ data class CallColors(
     val controlIconOn: Color,
     val ink: Color,
     val secondaryInk: Color,
-    val ring: Color,
+    /** The mark of what failed. The words beside it are in [ink]: on the dark control this red is too faint for them. */
+    val critical: Color,
 ) {
     val background: Brush = Brush.verticalGradient(listOf(top, bottom))
     val hangUp: Color = Color(0xFFD14545) // raw: iOS's end-call red
     val answer: Color = Color(0xFF287D56) // raw: iOS's answer green
     val onSolid: Color = Color.White // raw: white on the red and the green, which no token has
+
+    /** What parts small faces that overlap. */
+    val faceEdge: Color = Color(0xB3101318) // raw: near-black over any ground of a call
 
     companion object {
         val light = CallColors(
@@ -52,7 +58,7 @@ data class CallColors(
             controlIconOn = Color(0xFFFFFFFF), // raw: iOS's call controls
             ink = Color(0xFF1B1D22), // raw: iOS's call ink
             secondaryInk = Color(0xFF2E3442), // raw: iOS's call ink
-            ring = Color(0xFF8AA6E0), // raw: iOS's avatar ring
+            critical = spiralCompoundColorsLight.iconCriticalPrimary,
         )
         val dark = CallColors(
             top = Color(0xFF1E2638), // raw: iOS's call wash, dark
@@ -63,7 +69,7 @@ data class CallColors(
             controlIconOn = Color(0xFF1B1D22), // raw: iOS's call controls, dark
             ink = Color(0xFFF2F3F7), // raw: iOS's call ink, dark
             secondaryInk = Color(0xFFC9CEDB), // raw: iOS's call ink, dark
-            ring = Color(0xFF5E7BC0), // raw: iOS's avatar ring, dark
+            critical = spiralCompoundColorsDark.iconCriticalPrimary,
         )
     }
 }
@@ -78,6 +84,11 @@ fun callColors(): CallColors {
     if (chosen != null) return chosen
     return if (ElementTheme.isLightTheme) CallColors.light else CallColors.dark
 }
+
+/** What a voice and a new language's dot are drawn in: the accent, the dark theme's on a video call, which is dark in the light theme too. */
+@Composable
+fun callVoiceColor(): Color =
+    if (LocalCallColors.current === CallColors.dark) spiralCompoundColorsDark.iconAccentPrimary else ElementTheme.colors.iconAccentPrimary
 
 /** A call's length as a clock: 4:12, 1:04:12. */
 fun formatCallDuration(ms: Long): String {

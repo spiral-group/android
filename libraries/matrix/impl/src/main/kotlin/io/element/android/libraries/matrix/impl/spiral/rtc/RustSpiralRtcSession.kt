@@ -8,7 +8,9 @@ package io.element.android.libraries.matrix.impl.spiral.rtc
 
 import io.element.android.libraries.core.extensions.mapFailure
 import io.element.android.libraries.core.extensions.runCatchingExceptions
+import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcCredentials
@@ -36,6 +38,7 @@ import org.matrix.rustcomponents.sdk.MatrixRtcJoinException
 import org.matrix.rustcomponents.sdk.MatrixRtcSession
 import org.matrix.rustcomponents.sdk.MatrixRtcSessionListener
 import org.matrix.rustcomponents.sdk.MatrixRtcSessionUpdate
+import org.matrix.rustcomponents.sdk.SpiralVerifiedUserProblem
 import timber.log.Timber
 
 /**
@@ -132,9 +135,19 @@ class RustSpiralRtcSession(
 private fun Throwable.mapJoinException(): Throwable = when (this) {
     is MatrixRtcJoinException.MembersUnavailable -> SpiralRtcJoinException.MembersUnavailable()
     is MatrixRtcJoinException.TimedOut -> SpiralRtcJoinException.TimedOut()
+    is MatrixRtcJoinException.RingRefused -> problem.named() ?: SpiralRtcJoinException.RingKeysNotShared()
+    is MatrixRtcJoinException.RingKeyShareFailed -> SpiralRtcJoinException.RingKeysNotShared()
     is MatrixRtcJoinException.Client -> source.mapClientException()
     else -> mapClientException()
 }
+
+/**
+ * The one person the SDK names (it fills exactly one of the two, for one user, chosen in Rust for both apps); null when it names nobody,
+ * which has nothing to decide.
+ */
+private fun SpiralVerifiedUserProblem.named(): SpiralRtcJoinException.RingRefused? =
+    changedIdentityUsers.firstOrNull()?.let { SpiralRtcJoinException.RingRefused(UserId(it), insecureDevices = null) }
+        ?: unsignedDevices.entries.firstOrNull()?.let { (userId, devices) -> SpiralRtcJoinException.RingRefused(UserId(userId), devices.map(::DeviceId)) }
 
 /**
  * Not an inner class: Rust holds it as long as it is subscribed, and must not hold a session nobody closed.

@@ -15,6 +15,7 @@ import io.element.android.features.spiralpost.host.ipc.SpiralPostField
 import io.element.android.features.spiralpost.host.ipc.SpiralPostTouch
 import io.element.android.features.spiralpost.impl.registry.SpiralPostLiveState.Phase
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -477,6 +478,157 @@ class SpiralPostTouchTest {
         world.close()
         // Stopped: there is no app to tell
         assertThat(world.touch("a", row, MotionEvent.ACTION_CANCEL)).isFalse()
+    }
+
+    /** A tap on [row] that reached its post's field, which the row can't keep above the keyboard (a room in landscape). */
+    private fun TestScope.tapFieldThatDoesNotFit(world: SpiralPostWorld, row: FakeSpiralPostRow) {
+        row.fitsAboveKeyboard = false
+        assertThat(world.touch("a", row)).isTrue()
+        assertThat(world.touch("a", row, MotionEvent.ACTION_UP)).isTrue()
+        world.slots.inputEvents.tryEmit(SpiralPostsRelay.Input.Field(0, SpiralPostField(0, 100, 200, 150)))
+        runCurrent()
+    }
+
+    /** The timeline opens [world]'s post full screen, as it does for the registry's ask, and the viewer lays out. */
+    private fun TestScope.openViewer(world: SpiralPostWorld): FakeSpiralPostRow {
+        assertThat(world.registry.expand(world.id("a"))).isTrue()
+        val viewer = FakeSpiralPostRow("viewer", world.slots.calls, width = 2_400, height = 1_080)
+        world.registry.viewerMoved(world.id("a"), viewer)
+        runCurrent()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        return viewer
+    }
+
+    @Test
+    fun `a field its row can't keep above the keyboard opens the post full screen, which takes the input, and a tap there opens the keyboard`() = runTest {
+        val world = SpiralPostWorld(this)
+        val asks = mutableListOf<String>()
+        backgroundScope.launch { world.registry.expandAsks.collect { asks += it.value } }
+        val row = ready(world)
+        tapFieldThatDoesNotFit(world, row)
+        // Nothing moves in the list and no keyboard opens over the row: it would close again as the row leaves the list
+        assertThat(row.placedFor).isEmpty()
+        assertThat(world.slots.calls).doesNotContain("keyboard 0")
+        assertThat(world.registry.holdsKeyboard.value).isFalse()
+        assertThat(asks).containsExactly("\$a")
+        // Shown ready full screen: the viewer takes the input (the page holds its field again), and no keyboard opens by itself
+        val viewer = openViewer(world)
+        assertThat(viewer.inputsTaken).isEqualTo(1)
+        assertThat(world.slots.calls).doesNotContain("keyboard 0")
+        // The reader's tap on the field there: placed in the viewer like any field of it, and the keyboard opens
+        advanceTimeBy(300)
+        assertThat(world.touch("a", viewer)).isTrue()
+        assertThat(world.touch("a", viewer, MotionEvent.ACTION_UP)).isTrue()
+        world.slots.inputEvents.tryEmit(SpiralPostsRelay.Input.Field(0, SpiralPostField(0, 300, 400, 350)))
+        runCurrent()
+        assertThat(viewer.placedFor).containsExactly(SpiralPostField(0, 300, 400, 350))
+        viewer.place()
+        assertThat(world.slots.calls.last()).isEqualTo("keyboard 0")
+        assertThat(world.registry.holdsKeyboard.value).isTrue()
+        // Back drops the keyboard first; the viewer closes after, and the row is the post's again
+        world.registry.dropKeyboard()
+        assertThat(world.slots.calls.last()).isEqualTo("blur 0")
+        world.registry.collapse()
+        runCurrent()
+        assertThat(world.touch("a", row)).isTrue()
+        world.close()
+    }
+
+    @Test
+    fun `a post opened for its field takes the input only once its page has drawn in the viewer`() = runTest {
+        val world = SpiralPostWorld(this)
+        val row = ready(world)
+        tapFieldThatDoesNotFit(world, row)
+        // Its page lays out at the viewer's size and draws: until it has, the input stays where it is
+        val hold = CompletableDeferred<Unit>()
+        world.slots.revealHold = hold
+        assertThat(world.registry.expand(world.id("a"))).isTrue()
+        val viewer = FakeSpiralPostRow("viewer", world.slots.calls, width = 2_400, height = 1_080)
+        world.registry.viewerMoved(world.id("a"), viewer)
+        runCurrent()
+        assertThat(viewer.inputsTaken).isEqualTo(0)
+        hold.complete(Unit)
+        runCurrent()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        assertThat(viewer.inputsTaken).isEqualTo(1)
+        world.close()
+    }
+
+    @Test
+    fun `a post opened for its field takes the input there once, and only for a tap still standing, not long after it`() = runTest {
+        val world = SpiralPostWorld(this)
+        val row = ready(world)
+        tapFieldThatDoesNotFit(world, row)
+        openViewer(world)
+        // Opened again later, by its button: an old tap takes nothing
+        world.registry.collapse()
+        runCurrent()
+        openViewer(world)
+        assertThat(world.slots.calls.count { it == "take input viewer" }).isEqualTo(1)
+        world.registry.collapse()
+        runCurrent()
+        // A hold since the tap (its cancel opened the message's actions): the viewer opens without taking the input
+        world.slots.calls.clear()
+        advanceTimeBy(100)
+        tapFieldThatDoesNotFit(world, row)
+        assertThat(world.touch("a", row, MotionEvent.ACTION_CANCEL)).isTrue()
+        openViewer(world)
+        assertThat(world.slots.calls).doesNotContain("take input viewer")
+        world.registry.collapse()
+        runCurrent()
+        // A viewer that opens only long after the tap takes nothing either
+        world.slots.calls.clear()
+        advanceTimeBy(100)
+        tapFieldThatDoesNotFit(world, row)
+        advanceTimeBy(SpiralPostRegistry.FIELD_MOVE_WITHIN_MILLIS + 1)
+        openViewer(world)
+        assertThat(world.slots.calls).doesNotContain("take input viewer")
+        world.close()
+    }
+
+    @Test
+    fun `an ask to move a field that the viewer refused, or whose app went, is spent`() = runTest {
+        val world = SpiralPostWorld(this)
+        val row = ready(world)
+        ready(world, "b")
+        tapFieldThatDoesNotFit(world, row)
+        // Another post is full screen when the ask comes: refused, and the ask is spent
+        assertThat(world.registry.expand(world.id("b"))).isTrue()
+        runCurrent()
+        assertThat(world.registry.expand(world.id("a"))).isFalse()
+        world.registry.collapse()
+        runCurrent()
+        // Opened by its button a moment later, within the move's time: the reader's own viewer takes no input for the old tap
+        val viewer = openViewer(world)
+        assertThat(viewer.inputsTaken).isEqualTo(0)
+        world.registry.collapse()
+        runCurrent()
+        // An app that leaves its slot between the ask and the viewer (here restyled, back at once) takes its ask with it
+        advanceTimeBy(100)
+        tapFieldThatDoesNotFit(world, row)
+        world.slots.die(0, SpiralGoneReason.Restyled)
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        assertThat(openViewer(world).inputsTaken).isEqualTo(0)
+        world.close()
+    }
+
+    @Test
+    fun `a field in the viewer is placed there, whatever the viewer measures`() = runTest {
+        val world = SpiralPostWorld(this)
+        val asks = mutableListOf<String>()
+        backgroundScope.launch { world.registry.expandAsks.collect { asks += it.value } }
+        ready(world)
+        val viewer = openViewer(world)
+        viewer.fitsAboveKeyboard = false
+        assertThat(world.touch("a", viewer)).isTrue()
+        assertThat(world.touch("a", viewer, MotionEvent.ACTION_UP)).isTrue()
+        world.slots.inputEvents.tryEmit(SpiralPostsRelay.Input.Field(0, SpiralPostField(0, 100, 200, 150)))
+        runCurrent()
+        assertThat(viewer.placedFor).hasSize(1)
+        assertThat(asks).isEmpty()
+        world.close()
     }
 
     private companion object {

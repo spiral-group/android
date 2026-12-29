@@ -10,6 +10,7 @@ package io.element.android.libraries.matrix.impl.roomlist
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListService
 import io.element.android.libraries.matrix.impl.room.RoomSyncSubscriber
 import io.element.android.services.analytics.test.FakeAnalyticsService
@@ -52,6 +53,7 @@ private fun TestScope.createRustRoomListService(
         innerRoomListService = roomListService,
         analyticsService = FakeAnalyticsService(),
         language = { "en" }, // AGENT-PLATFORM
+        roomInfoMapper = aRoomInfoMapper(), // AGENT-PLATFORM
     ),
     roomSyncSubscriber = RoomSyncSubscriber(
         roomListService = roomListService,

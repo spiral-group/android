@@ -18,6 +18,7 @@ class FakeHomeTabContribution(
     override val tab: HomeTab,
     override val fab: HomeTabFab? = null,
     initialBadgeCount: Int = 0,
+    override val isAvailable: Boolean = true,
     private val content: @Composable (HomeTabScope, Modifier) -> Unit = { _, _ -> },
 ) : HomeTabContribution {
     override val badgeCount = MutableStateFlow(initialBadgeCount)

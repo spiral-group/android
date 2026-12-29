@@ -11,7 +11,7 @@ package io.element.android.libraries.spiralrules.push
  * never text; its `event_id` and `room_id` are never Matrix ids.
  */
 sealed interface SpiralPushPayload {
-    /** One of the platform's own pushes about a subject: an approval, a verification, the feed's activity. */
+    /** One of the platform's own pushes about a subject: an approval, the feed's activity. */
     data class Subject(
         val kind: String,
         val id: String,

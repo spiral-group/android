@@ -19,8 +19,16 @@ sealed interface InviteLookup {
     /** @property inviter null for a campaign's link. */
     data class Valid(val inviter: Inviter?) : InviteLookup
 
-    /** Expired, used up, unknown or revoked. */
-    data object Dead : InviteLookup
+    /** It can't be used by anybody any more, or never could. */
+    enum class Dead : InviteLookup {
+        Expired,
+
+        /** Everybody it allowed has joined. */
+        UsedUp,
+
+        /** The server knows no such invitation, or one that was taken back. */
+        Unknown,
+    }
 
     /** No answer, or one this build can't read, which is never a "no". */
     data object Failed : InviteLookup
@@ -33,7 +41,9 @@ sealed interface InviteLookup {
             val answer = parseObject(body) ?: return Failed
             return when (answer.string("state")) {
                 "valid" -> validLookup(answer["inviter"])
-                "expired", "exhausted", "invalid" -> Dead
+                "expired" -> Dead.Expired
+                "exhausted" -> Dead.UsedUp
+                "invalid" -> Dead.Unknown
                 else -> Failed
             }
         }
@@ -70,6 +80,6 @@ sealed interface SignedInInviteOutcome {
 
 fun InviteLookup.signedInOutcome(): SignedInInviteOutcome = when (this) {
     is InviteLookup.Valid -> inviter?.let { SignedInInviteOutcome.OpenProfile(it.userId) } ?: SignedInInviteOutcome.AlreadyMember
-    InviteLookup.Dead -> SignedInInviteOutcome.AlreadyMember
+    is InviteLookup.Dead -> SignedInInviteOutcome.AlreadyMember
     InviteLookup.Failed -> SignedInInviteOutcome.Failed
 }

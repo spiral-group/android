@@ -15,12 +15,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,7 @@ import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The layout of Invite to Spiral (1.0.4, board `spiral-invite-tree.pen` concept C «Окремо»): the line joins who invited you and you,
@@ -131,7 +135,7 @@ class SpiralInviteLayoutTest : RobolectricTest() {
     @Test
     fun `the footer sits under the seats card, and under the chain when there are no seats`() = runAndroidComposeUiTest<ComponentActivity> {
         var state by mutableStateOf(aSpiralInviteState())
-        setContent { SpiralInviteView(state, onShare = {}, onOpenUser = {}, onBackClick = {}) }
+        setContent { SpiralInviteView(state, onShare = {}, onOpenUser = {}, onEveryoneClick = {}, onBackClick = {}) }
         assertThat(bounds(INVITE_FOOTER_TAG).top).isAtLeast(bounds(INVITE_SEATS_CARD_TAG).bottom)
         state = aSpiralInviteState(link = null, isLoading = false, isFailed = true)
         waitForIdle()
@@ -142,18 +146,55 @@ class SpiralInviteLayoutTest : RobolectricTest() {
         assertThat(footer.top - chain.bottom).isAtMost(24.dp)
     }
 
-    private fun runWithFontScales(state: SpiralInviteState, check: AndroidComposeUiTest<ComponentActivity>.() -> Unit) =
+    @Test
+    @Config(qualifiers = "uk-w360dp-h2400dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the way to invite is whole in Ukrainian, in the middle of its circle and clear of the names beside it`() =
+        runWithFontScales(crowdedState) { fontScale ->
+            if (fontScale == 1f) assertThat(layoutOf("Запросити").isLineEllipsized(0)).isFalse()
+            assertInviteClearOfNeighbours()
+        }
+
+    @Test
+    @Config(qualifiers = "uk-w320dp-h2400dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the way to invite is clear of the names beside it on a 320 dp screen`() = runWithFontScales(crowdedState) { assertInviteClearOfNeighbours() }
+
+    /** The way to invite between a long name and a free seat, then beside one. */
+    private val crowdedState = aSpiralInviteState(
+        link = InviteLink("https://spiral.md/join/Qz8Hf72Kd91", used = 1, maxUses = 10),
+        joined = listOf(MatrixUser(UserId("@bartholomew:spiral.md"), "Bartholomew-Maximilian Castellanos")),
+    )
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertInviteClearOfNeighbours() {
+        val card = bounds(INVITE_SEATS_CARD_TAG)
+        val labels = onAllNodesWithTag(INVITE_SEAT_LABEL_TAG, useUnmergedTree = true)
+        val name = labels[0].getUnclippedBoundsInRoot()
+        val invite = labels[1].getUnclippedBoundsInRoot()
+        assertThat(invite.left).isAtLeast(name.right)
+        assertThat(invite.right).isAtMost(card.right)
+        val disc = onAllNodesWithTag(INVITE_SEAT_DISC_TAG, useUnmergedTree = true)[1].getUnclippedBoundsInRoot()
+        assertThat(Math.abs((invite.left + invite.right - disc.left - disc.right).value / 2)).isAtMost(1f)
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.layoutOf(text: String): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        return layouts.single()
+    }
+
+    private fun runWithFontScales(state: SpiralInviteState, check: AndroidComposeUiTest<ComponentActivity>.(Float) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
             var fontScale by mutableFloatStateOf(fontScales.first())
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                    SpiralInviteView(state, onShare = {}, onOpenUser = {}, onBackClick = {})
+                    SpiralInviteView(state, onShare = {}, onOpenUser = {}, onEveryoneClick = {}, onBackClick = {})
                 }
             }
             fontScales.forEach {
                 fontScale = it
                 waitForIdle()
-                check()
+                check(it)
             }
         }
 

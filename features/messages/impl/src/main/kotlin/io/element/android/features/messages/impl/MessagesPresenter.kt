@@ -53,9 +53,18 @@ import io.element.android.features.messages.impl.timeline.model.TimelineItemThre
 import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralDraftContent // AGENT-PLATFORM
 import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent // AGENT-PLATFORM
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContentWithAttachment
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemGalleryContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemUnknownContent
 import io.element.android.features.messages.impl.timeline.model.event.captionOrNull
 import io.element.android.features.messages.impl.timeline.model.event.htmlCaptionOrNull
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
@@ -87,11 +96,11 @@ import io.element.android.libraries.matrix.api.core.toThreadId
 import io.element.android.libraries.matrix.api.encryption.EncryptionService
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
+import io.element.android.libraries.matrix.api.permalink.ShareableLinkBuilder
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.history.RoomHistoryVisibility
-import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.SendTarget
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
@@ -138,6 +147,7 @@ class MessagesPresenter(
     private val buildMeta: BuildMeta,
     @Assisted private val timelineController: TimelineController,
     private val permalinkParser: PermalinkParser,
+    private val shareableLinkBuilder: ShareableLinkBuilder,
     private val analyticsService: AnalyticsService,
     private val encryptionService: EncryptionService,
     private val featureFlagService: FeatureFlagService,
@@ -185,9 +195,7 @@ class MessagesPresenter(
         // AGENT-PLATFORM: no thread list read here: it opens from room details' Threads row (decision 344)
         val isCurrentlySharingLiveLocationInRoom by remember { liveLocationShareManager.isCurrentlySharing(room.roomId) }.collectAsState()
 
-        val userEventPermissions by room.permissionsAsState(UserEventPermissions.DEFAULT) { perms ->
-            perms.userEventPermissions()
-        }
+        val userEventPermissions by room.userEventPermissionsAsState()
 
         val roomAvatar by remember {
             derivedStateOf { roomInfo.avatarData() }
@@ -463,6 +471,7 @@ class MessagesPresenter(
             }
             .onFailure {
                 Timber.e(it, "Failed to add the message back to the send queue")
+                snackbarDispatcher.post(SnackbarMessage(CommonStrings.error_unknown)) // AGENT-PLATFORM (1.0.5): it says so
             }
     }
 
@@ -527,7 +536,8 @@ class MessagesPresenter(
             val memberList = when (val memberState = room.membersStateFlow.value) {
                 is RoomMembersState.Ready -> memberState.roomMembers
                 is RoomMembersState.Error -> memberState.prevRoomMembers.orEmpty()
-                else -> emptyList()
+                RoomMembersState.Unknown,
+                is RoomMembersState.Pending -> emptyList()
             }
 
             val member = memberList.first { it.userId != room.sessionId }
@@ -556,7 +566,10 @@ class MessagesPresenter(
 
     private suspend fun handleActionAbortSend(event: TimelineItem.Event) {
         val sendTarget = event.pendingSend()?.first ?: SendTarget.Event
-        timelineController.abortSend(event.eventOrTransactionId, sendTarget).onFailure { Timber.e(it) }
+        timelineController.abortSend(event.eventOrTransactionId, sendTarget).onFailure {
+            Timber.e(it)
+            snackbarDispatcher.post(SnackbarMessage(CommonStrings.error_unknown)) // AGENT-PLATFORM (1.0.5): it says so
+        }
     }
 
     private suspend fun redact(eventOrTransactionId: EventOrTransactionId, reason: String?) {
@@ -576,7 +589,18 @@ class MessagesPresenter(
                 if (targetEvent.eventId == null) return
                 navigator.navigateToEditPoll(targetEvent.eventId)
             }
-            else -> {
+            is TimelineItemTextBasedContent,
+            is TimelineItemEventContentWithAttachment,
+            is TimelineItemAttachmentsContent,
+            is TimelineItemGalleryContent,
+            is TimelineItemEncryptedContent,
+            is TimelineItemLocationContent,
+            is TimelineItemRtcNotificationContent,
+            is TimelineItemStateContent,
+            TimelineItemLegacyCallInviteContent,
+            TimelineItemRedactedContent,
+            is SpiralContent, // AGENT-PLATFORM: as Element's other rows without it
+            TimelineItemUnknownContent -> {
                 val composerMode = MessageComposerMode.Edit(
                     targetEvent.eventOrTransactionId,
                     (targetEvent.content as? TimelineItemTextBasedContent)?.let {
@@ -594,7 +618,7 @@ class MessagesPresenter(
         }
     }
 
-    private suspend fun handleActionAddCaption(
+    private fun handleActionAddCaption(
         targetEvent: TimelineItem.Event,
         composerState: MessageComposerState,
     ) {
@@ -607,7 +631,7 @@ class MessagesPresenter(
         )
     }
 
-    private suspend fun handleActionEditCaption(
+    private fun handleActionEditCaption(
         targetEvent: TimelineItem.Event,
         composerState: MessageComposerState,
         enableTextFormatting: Boolean,
@@ -681,7 +705,7 @@ class MessagesPresenter(
 
     private suspend fun handleCopyLink(event: TimelineItem.Event) {
         event.eventId ?: return
-        room.getPermalinkFor(event.eventId).fold(
+        shareableLinkBuilder.forEvent(room, event.eventId).fold(
             onSuccess = { permalink ->
                 clipboardHelper.copyPlainText(permalink) {
                     snackbarDispatcher.post(SnackbarMessage(CommonStrings.common_link_copied_to_clipboard))
@@ -699,7 +723,16 @@ class MessagesPresenter(
             is TimelineItemTextBasedContent -> event.content.body
             is TimelineItemStateContent -> event.content.body
             is SpiralContent -> event.content.plainBody ?: return // AGENT-PLATFORM: a call summary's body (W3 § 10.4)
-            else -> return
+            is TimelineItemEventContentWithAttachment,
+            is TimelineItemAttachmentsContent,
+            is TimelineItemGalleryContent,
+            is TimelineItemEncryptedContent,
+            is TimelineItemLocationContent,
+            is TimelineItemPollContent,
+            is TimelineItemRtcNotificationContent,
+            TimelineItemLegacyCallInviteContent,
+            TimelineItemRedactedContent,
+            TimelineItemUnknownContent -> return
         }
         clipboardHelper.copyPlainText(content) {
             snackbarDispatcher.post(SnackbarMessage(R.string.screen_room_timeline_message_copied))

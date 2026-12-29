@@ -49,6 +49,8 @@ class DefaultPinnedMessagesBannerFormatter(
     private val sessionId: SessionId, // AGENT-PLATFORM: whose server's agents word their notices
     private val templateTitles: SpiralTemplateTitles, // AGENT-PLATFORM: a catalogue post in the reader's language (I7 § 2.5)
 ) : PinnedMessagesBannerFormatter {
+    // EventContent has many subtypes, all the other ones are rendered as unsupported events
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
     override fun format(event: EventTimelineItem): CharSequence {
         return when (val content = event.content) {
             is MessageContent -> processMessageContents(event, content)

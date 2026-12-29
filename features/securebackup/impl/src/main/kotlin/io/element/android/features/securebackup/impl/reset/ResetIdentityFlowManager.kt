@@ -29,6 +29,7 @@ class ResetIdentityFlowManager(
     private val resetHandleFlow: MutableStateFlow<AsyncData<IdentityResetHandle?>> = MutableStateFlow(AsyncData.Uninitialized)
     val currentHandleFlow: StateFlow<AsyncData<IdentityResetHandle?>> = resetHandleFlow
     private var whenResetIsDoneWaitingJob: Job? = null
+    private var startJob: Job? = null // AGENT-PLATFORM
 
     fun whenResetIsDone(block: () -> Unit) {
         whenResetIsDoneWaitingJob = sessionCoroutineScope.launch {
@@ -43,7 +44,8 @@ class ResetIdentityFlowManager(
         } else {
             resetHandleFlow.value = AsyncData.Loading()
 
-            sessionCoroutineScope.launch {
+            // AGENT-PLATFORM: kept, for [cancelWaiting]
+            startJob = sessionCoroutineScope.launch {
                 encryptionService.startIdentityReset()
                     .onSuccess { handle ->
                         resetHandleFlow.value = AsyncData.Success(handle)
@@ -55,6 +57,14 @@ class ResetIdentityFlowManager(
 
             resetHandleFlow
         }
+    }
+
+    /** AGENT-PLATFORM: a reset that waits for a running recovery, minutes on a slow link, must not run once the person left it. */
+    fun cancelWaiting() {
+        if (!encryptionService.isRecovering.value || !resetHandleFlow.value.isLoading()) return
+        startJob?.cancel()
+        // A failure, for whoever waits for the handle to stop as well
+        resetHandleFlow.value = AsyncData.Failure(IllegalStateException("Left while it waited for a recovery"))
     }
 
     suspend fun cancel() {

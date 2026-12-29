@@ -72,7 +72,7 @@ internal fun AgentsSyncLine(
                     tint = ElementTheme.colors.iconSecondary,
                     modifier = Modifier.size(16.sp.toDp()),
                 )
-                else -> CircularProgressIndicator(modifier = Modifier.size(14.sp.toDp()), strokeWidth = 2.dp)
+                SyncLine.Updating, null -> CircularProgressIndicator(modifier = Modifier.size(14.sp.toDp()), strokeWidth = 2.dp)
             }
             Text(
                 text = stringResource(

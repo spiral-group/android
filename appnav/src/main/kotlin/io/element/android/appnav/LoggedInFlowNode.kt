@@ -32,6 +32,7 @@ import com.bumble.appyx.navmodel.backstack.BackStack.State.CREATED
 import com.bumble.appyx.navmodel.backstack.BackStack.State.STASHED
 import com.bumble.appyx.navmodel.backstack.BackStackElement
 import com.bumble.appyx.navmodel.backstack.BackStackElements
+import com.bumble.appyx.navmodel.backstack.activeElement
 import com.bumble.appyx.navmodel.backstack.operation.BackStackOperation
 import com.bumble.appyx.navmodel.backstack.operation.Push
 import com.bumble.appyx.navmodel.backstack.operation.Remove // AGENT-PLATFORM
@@ -89,8 +90,8 @@ import io.element.android.features.spiralinvite.api.SpiralInviteEntryPoint // AG
 import io.element.android.features.startchat.api.StartChatEntryPoint
 import io.element.android.features.userprofile.api.UserProfileEntryPoint
 import io.element.android.features.verifysession.api.IncomingVerificationEntryPoint
+import io.element.android.libraries.agents.api.model.AgentId // AGENT-PLATFORM
 import io.element.android.libraries.agents.api.model.ApprovalId // AGENT-PLATFORM
-import io.element.android.libraries.agents.api.model.VerificationId // AGENT-PLATFORM
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.callback
@@ -116,6 +117,7 @@ import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.push.api.notifications.conversations.NotificationConversationService
+import io.element.android.libraries.spiralcontacts.api.PhoneLinks // AGENT-PLATFORM
 import io.element.android.libraries.spiralpush.api.SpiralTarget // AGENT-PLATFORM
 import io.element.android.libraries.ui.common.nodes.spiralLogoNode // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -177,7 +179,7 @@ class LoggedInFlowNode(
     private val createRoomEntryPoint: CreateRoomEntryPoint,
     private val activeLiveLocationShareManager: ActiveLiveLocationShareManager,
     private val locationService: LocationService,
-    private val loggedInEventProcessorFactory: LoggedInEventProcessor.Factory,
+    loggedInEventProcessorFactory: LoggedInEventProcessor.Factory,
     private val homeTabSelector: HomeTabSelector, // AGENT-PLATFORM
     private val spiralFirstRun: SpiralFirstRun, // AGENT-PLATFORM
     private val aiConsentEntryPoint: AiConsentEntryPoint, // AGENT-PLATFORM
@@ -188,6 +190,7 @@ class LoggedInFlowNode(
     private val spiralInviteEntryPoint: SpiralInviteEntryPoint, // AGENT-PLATFORM
     private val feedEntryPoint: FeedEntryPoint, // AGENT-PLATFORM
     private val callBarHost: CallBarHost, // AGENT-PLATFORM: the call bar (K1-K3 § 6.7)
+    private val phoneLinks: PhoneLinks, // AGENT-PLATFORM: a phone number confirmed in the browser (ADR-0100)
 ) : BaseFlowNode<LoggedInFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Placeholder,
@@ -616,7 +619,7 @@ class LoggedInFlowNode(
                     params = SecureBackupEntryPoint.Params(initialElement = navTarget.initialElement),
                     callback = object : SecureBackupEntryPoint.Callback {
                         override fun onDone() {
-                            backstack.pop()
+                            close(navTarget) // AGENT-PLATFORM: an identity reset can end under a chat opened over it
                         }
 
                         // The session is already verified here, so signing out is never offered.
@@ -753,13 +756,47 @@ class LoggedInFlowNode(
         openRoute(HomeRoute.Settings(target))
     }
 
+    /** Sends the code of a confirmed phone number, whatever is on screen. */
+    fun finishPhoneLink(code: String) = phoneLinks.finish(code)
+
+    /** As [finishPhoneLink], of a page nobody here asked for: how it ended, for whoever says it. */
+    suspend fun finishUnaskedPhoneLink(code: String) = phoneLinks.finishUnasked(code)
+
+    /** The number's page, over what is on screen; it says how a confirmed number went. */
+    suspend fun openPhoneNumber() {
+        waitForHome()
+        // The page the person left for the browser stays as it is: the stack takes no second one on top of it
+        openRoute(HomeRoute.Settings(SettingsTarget.PhoneNumber))
+    }
+
     /** Shows Chats' search, with the text it has when it is open. */
     suspend fun openSearch() = openRoot(HomeTab.Chats, isSearchOpen = true)
 
     private suspend fun openRoot(tab: HomeTab, isSearchOpen: Boolean) {
         waitForHome()
-        backstack.singleTop(NavTarget.Home)
+        clearToHome()
         homeTabSelector.showRoot(tab, isSearchOpen)
+    }
+
+    // AGENT-PLATFORM: closes [target] where it is: under another screen, that screen stays
+    private fun close(target: NavTarget) {
+        if (backstack.activeElement == target) {
+            backstack.pop()
+        } else {
+            backstack.elements.value.filter { it.key.navTarget == target }.forEach { backstack.accept(Remove(it.key)) }
+        }
+    }
+
+    // AGENT-PLATFORM: a recovery key being set up stays over the tab: see [holdsKeySetup]
+    private fun clearToHome() {
+        val shown = backstack.elements.value.filter { it.targetState != BackStack.State.DESTROYED }
+        if (shown.none { it.key.navTarget.holdsKeySetup }) {
+            backstack.singleTop(NavTarget.Home)
+        } else {
+            shown
+                .filter { it.key.navTarget != NavTarget.Home && !it.key.navTarget.holdsKeySetup }
+                .forEach { backstack.accept(Remove(it.key)) }
+        }
     }
 
     // AGENT-PLATFORM: the welcome is pushed once its moment comes, and taken away when it is closed (it closes itself on its offer)
@@ -772,12 +809,11 @@ class LoggedInFlowNode(
         }
     }
 
-    // AGENT-PLATFORM: a person of the chain opens their profile over it
+    // AGENT-PLATFORM: a person of the chain opens their profile over it, and Back from there leads to the tab the page was opened from:
+    // not [attachUser], a link's way, which shows Chats under the profile
     private fun createSpiralInviteNode(buildContext: BuildContext): Node {
         val callback = object : SpiralInviteEntryPoint.Callback {
-            override fun openUser(userId: UserId) {
-                lifecycleScope.launch { attachUser(userId) }
-            }
+            override fun openUser(userId: UserId) = backstack.push(NavTarget.UserProfile(userId))
         }
         return spiralInviteEntryPoint.createNode(this, buildContext, callback)
     }
@@ -877,21 +913,29 @@ class LoggedInFlowNode(
         openRoute(HomeRoute.Feed(target))
     }
 
-    // AGENT-PLATFORM: a direct notification's tap (W1 § 7, A13 § 8): an approval and a verification over the Agents tab, the card with the
+    // AGENT-PLATFORM: a direct notification's tap (W1 § 7, A13 § 8): an approval over the Agents tab, the card with the
     // hub under it; a post, the notices and the activity over Latest; no target, the app as it was. Opening is all a tap does.
+    // An agent's pages, which the call's screen opens, go over the page the person left for the call: Back lands there
     suspend fun openSpiralTarget(target: SpiralTarget?) {
         when (target) {
             is SpiralTarget.Approval -> openAgents(AgentsInitialTarget.Approval(ApprovalId.of(target.id), viaHub = true))
-            is SpiralTarget.Verification -> openAgents(AgentsInitialTarget.Verification(VerificationId.of(target.id)))
             is SpiralTarget.Post -> openFeedPost(target.id)
             SpiralTarget.Notices -> openFeedPage(FeedTarget.Notices)
             SpiralTarget.Activity -> openFeedPage(FeedTarget.Activity)
+            is SpiralTarget.Agent -> openAgentOver(AgentsInitialTarget.Agent(AgentId.of(target.id)))
+            is SpiralTarget.AgentLimit -> openAgentOver(AgentsInitialTarget.Usage(AgentId.of(target.id)))
             null -> Unit
         }
     }
 
     private suspend fun openAgents(target: AgentsInitialTarget) {
         openTab(HomeTab.Agents)
+        openRoute(HomeRoute.Agents(target))
+    }
+
+    // AGENT-PLATFORM: over what is on screen; the page on top already isn't pushed again
+    private suspend fun openAgentOver(target: AgentsInitialTarget) {
+        waitForHome()
         openRoute(HomeRoute.Agents(target))
     }
 
@@ -933,6 +977,10 @@ class LoggedInFlowNode(
             is HomeRoute.Agents -> backstack.push(NavTarget.Agents(route.target)) // AGENT-PLATFORM
             is HomeRoute.Feed -> pushFeedPage(route.target) // AGENT-PLATFORM
             is HomeRoute.Link -> openLink(route.permalink) // AGENT-PLATFORM
+            // AGENT-PLATFORM: over the tab it was asked from, where a link would go to Chats (the Calls tab)
+            is HomeRoute.Chat -> lifecycleScope.launch {
+                attachRoom(route.roomId.toRoomIdOrAlias(), initialElement = RoomNavigationTarget.Root(eventId = route.eventId))
+            }
             is HomeRoute.Thread -> openGenerationThread(route) // AGENT-PLATFORM: over the chat it came from (I6 § 2.2)
             is HomeRoute.PublishedPost -> landOnPublishedPost(route, matrixClient) // AGENT-PLATFORM: that chat on the post (I6 § 2.6.8)
             is HomeRoute.AgentInvite -> openAgentInvite(route) // AGENT-PLATFORM: over the chat the post's start came from
@@ -972,6 +1020,13 @@ class LoggedInFlowNode(
     }
 }
 
+/**
+ * AGENT-PLATFORM: the recovery is on before its key shows, so what opens from outside (a share's Done, a notification, a link) never
+ * closes these screens: the key not saved yet would be gone. They stay under what opens, and Back returns to them.
+ */
+private val LoggedInFlowNode.NavTarget.holdsKeySetup: Boolean
+    get() = this is LoggedInFlowNode.NavTarget.SecureBackup || this == LoggedInFlowNode.NavTarget.SetUpRecovery
+
 @Parcelize
 private class AttachRoomOperation(
     val roomTarget: LoggedInFlowNode.NavTarget.Room,
@@ -992,7 +1047,8 @@ private class AttachRoomOperation(
         return if (clearBackstack) {
             // Makes sure the room list target is alone in the backstack and stashed
             elements.mapNotNull { element ->
-                if (element.key.navTarget == LoggedInFlowNode.NavTarget.Home) {
+                // AGENT-PLATFORM: a key being set up may not be saved yet
+                if (element.key.navTarget == LoggedInFlowNode.NavTarget.Home || element.key.navTarget.holdsKeySetup) {
                     element.transitionTo(STASHED, this)
                 } else {
                     null

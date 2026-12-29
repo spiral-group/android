@@ -18,13 +18,16 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.spiral.events.SpiralEventWithRelations
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppPostSnapshot
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralReadAction
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralReadEvent
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
+import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoom
 import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoomEvents
 import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralAppPostReader
 import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralAppPosts
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.libraries.matrix.test.spiral.posts.aSpiralAppPostSnapshot
 import io.element.android.libraries.matrix.test.spiral.posts.aSpiralAppPostSummary
 import io.element.android.libraries.spiralrules.posts.SpiralPostFallback
@@ -47,7 +50,7 @@ class SpiralPostPresenterTest {
     private var language: String? = null
 
     /** [isRuntimeSupported] is the SDK's answer for the event's runtime, as the timeline's factory maps it. */
-    private fun content(eventId: EventId? = EventId("\$post"), isRuntimeSupported: Boolean = true) = SpiralPostContent(
+    private fun content(eventId: EventId? = EventId("\$post"), isRuntimeSupported: Boolean = true, cameInClear: Boolean = false) = SpiralPostContent(
         title = "Lunch",
         appId = "tpl-poll",
         displayAspect = 4.0 / 3,
@@ -56,9 +59,27 @@ class SpiralPostPresenterTest {
         plainBody = "Lunch",
         eventId = eventId,
         senderId = alice,
+        cameInClear = cameInClear,
+    )
+
+    // Rust's answer, faked as the rule reads (rings-and-clear-posts-1.0.5 § B3): what came in the clear opens only while the room isn't encrypted
+    private var sdkFails = false
+    private val rules = FakeSpiralPostArtifacts(
+        openingResult = { cameInClear, isEncrypted ->
+            if (sdkFails) error("panicked")
+            when {
+                !cameInClear -> SpiralPostOpening.Opens
+                isEncrypted == null -> SpiralPostOpening.RoomNotKnown
+                isEncrypted -> SpiralPostOpening.SentInClear
+                else -> SpiralPostOpening.Opens
+            }
+        },
     )
 
     private val playability = FakeSpiralPostPlayability()
+
+    // The room of the presenter made last, so a test can change what it knows of its encryption
+    private lateinit var roomShown: FakeBaseRoom
 
     private val folds = mutableListOf<FakeSpiralAppPostReader>()
     private var feed: DefaultSpiralPostFeed? = null
@@ -68,9 +89,11 @@ class SpiralPostPresenterTest {
         read: () -> Result<SpiralEventWithRelations> = { Result.success(SpiralEventWithRelations("post", emptyList())) },
         content: SpiralPostContent = content(),
         schedule: ((Double, SpiralReadEvent) -> Result<SpiralReadAction>)? = null,
+        isEncrypted: Boolean? = false,
     ): SpiralPostPresenter {
         val room = FakeBaseRoom(
             roomCoroutineScope = backgroundScope,
+            initialRoomInfo = aRoomInfo().copy(isEncrypted = isEncrypted),
             spiral = FakeSpiralRoom(
                 events = FakeSpiralRoomEvents(loadOrFetchEventWithRelationsResult = { _, _ -> read() }, observeResult = { emptyFlow() }),
             ),
@@ -89,7 +112,8 @@ class SpiralPostPresenterTest {
             },
         )
         val feed = DefaultSpiralPostFeed(room, posts, testCoroutineDispatchers(useUnconfinedTestDispatcher = true), testTimeSource).also { feed = it }
-        return SpiralPostPresenter(content, feed, room, playability, ApplicationProvider.getApplicationContext<Context>())
+        roomShown = room
+        return SpiralPostPresenter(content, feed, room, playability, rules, ApplicationProvider.getApplicationContext<Context>())
     }
 
     @Test
@@ -99,9 +123,68 @@ class SpiralPostPresenterTest {
         createSpiralPostPresenter(snapshot).test {
             assertThat(awaitItem()).isEqualTo(SpiralPostCardState.NotRead)
             assertThat(awaitUntil { it.verdict != SpiralPostCardState.Verdict.NotRead }).isEqualTo(
-                SpiralPostCardState(line = "Піца 3", countdownToMs = 42, writerName = null, verdict = SpiralPostCardState.Verdict.Ready, fallback = null)
+                SpiralPostCardState(
+                    line = "Піца 3",
+                    countdownToMs = 42,
+                    writerName = null,
+                    verdict = SpiralPostCardState.Verdict.Ready,
+                    fallback = null,
+                    waitsForRoom = false
+                )
             )
             assertThat(language).isEqualTo("uk")
+        }
+    }
+
+    @Test
+    fun `a post that came in the clear, in an encrypted room, is its card saying it wasn't opened, and nothing is read`() = runTest {
+        createSpiralPostPresenter(
+            aSpiralAppPostSnapshot(),
+            read = { error("No read for a post not opened") },
+            content = content(cameInClear = true),
+            isEncrypted = true
+        )
+            .test {
+                assertThat(awaitItem()).isEqualTo(SpiralPostCardState.NotRead.copy(fallback = SpiralPostFallback.SentInClear))
+                assertThat(folds).isEmpty()
+            }
+    }
+
+    @Test
+    fun `a post that came in the clear, in a room not yet known, looks as loading until the room is known`() = runTest {
+        val snapshot = aSpiralAppPostSnapshot(knownCount = 2, summary = aSpiralAppPostSummary(line = "Pizza 3"))
+        createSpiralPostPresenter(snapshot, content = content(cameInClear = true), isEncrypted = null).test {
+            assertThat(awaitItem()).isEqualTo(SpiralPostCardState.NotRead.copy(waitsForRoom = true))
+            assertThat(folds).isEmpty()
+            roomShown.givenRoomInfo(roomShown.roomInfoFlow.value.copy(isEncrypted = false))
+            assertThat(awaitUntil { it.verdict != SpiralPostCardState.Verdict.NotRead }.line).isEqualTo("Pizza 3")
+        }
+    }
+
+    @Test
+    fun `a post that came in the clear stops reading the moment its room is encrypted`() = runTest {
+        val snapshot = aSpiralAppPostSnapshot(knownCount = 2, summary = aSpiralAppPostSummary(line = "Pizza 3"))
+        createSpiralPostPresenter(snapshot, content = content(cameInClear = true), isEncrypted = false).test {
+            assertThat(awaitUntil { it.verdict != SpiralPostCardState.Verdict.NotRead }.line).isEqualTo("Pizza 3")
+            roomShown.givenRoomInfo(roomShown.roomInfoFlow.value.copy(isEncrypted = true))
+            assertThat(awaitUntil { it.fallback != null }).isEqualTo(SpiralPostCardState.NotRead.copy(fallback = SpiralPostFallback.SentInClear))
+        }
+    }
+
+    @Test
+    fun `a failure of the SDK's answer is no «opens», the card looks as loading and nothing is read`() = runTest {
+        sdkFails = true
+        createSpiralPostPresenter(aSpiralAppPostSnapshot(), read = { error("No read for a post the SDK didn't answer") }).test {
+            assertThat(awaitItem()).isEqualTo(SpiralPostCardState.NotRead.copy(waitsForRoom = true))
+            assertThat(folds).isEmpty()
+        }
+    }
+
+    @Test
+    fun `an encrypted post opens in a room whose encryption isn't known yet`() = runTest {
+        val snapshot = aSpiralAppPostSnapshot(knownCount = 2, summary = aSpiralAppPostSummary(line = "Pizza 3"))
+        createSpiralPostPresenter(snapshot, isEncrypted = null).test {
+            assertThat(awaitUntil { it.verdict != SpiralPostCardState.Verdict.NotRead }.line).isEqualTo("Pizza 3")
         }
     }
 
@@ -183,7 +266,14 @@ class SpiralPostPresenterTest {
         createSpiralPostPresenter(snapshot).test {
             assertThat(awaitItem().fallback).isEqualTo(SpiralPostFallback.PhoneCannotPlay)
             assertThat(awaitUntil { it.verdict == SpiralPostCardState.Verdict.Ready }).isEqualTo(
-                SpiralPostCardState("Pizza 3", null, null, SpiralPostCardState.Verdict.Ready, fallback = SpiralPostFallback.PhoneCannotPlay)
+                SpiralPostCardState(
+                    "Pizza 3",
+                    null,
+                    null,
+                    SpiralPostCardState.Verdict.Ready,
+                    fallback = SpiralPostFallback.PhoneCannotPlay,
+                    waitsForRoom = false
+                )
             )
         }
     }

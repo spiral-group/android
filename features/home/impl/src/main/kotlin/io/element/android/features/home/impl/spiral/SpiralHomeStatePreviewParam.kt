@@ -15,6 +15,7 @@ import io.element.android.features.home.impl.roomlist.aRoomsContentState
 import io.element.android.features.home.impl.roomlist.generateRoomListRoomSummaryList
 import io.element.android.features.home.impl.spiral.chats.ChatsState
 import io.element.android.features.home.impl.spiral.chats.aChatsState
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleState
 import io.element.android.features.hometabs.api.HomeTab
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.matrix.api.user.MatrixUser
@@ -42,6 +43,7 @@ internal fun aSpiralHomeState(
     roomListState: RoomListState = aRoomListState(),
     chatsState: ChatsState = aChatsState(roomListState = roomListState),
     snackbarMessage: SnackbarMessage? = null,
+    people: ChatsPeopleState = ChatsPeopleState.None,
     eventSink: (SpiralHomeEvent) -> Unit = {},
 ) = SpiralHomeState(
     selectedTab = selectedTab,
@@ -49,5 +51,6 @@ internal fun aSpiralHomeState(
     currentUser = currentUser,
     chatsState = chatsState,
     snackbarMessage = snackbarMessage,
+    people = people,
     eventSink = eventSink,
 )

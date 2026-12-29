@@ -33,6 +33,8 @@ import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.spiral.strings.SpiralLanguage
 import io.element.android.libraries.spiralrules.posts.SpiralPostFallback
 import io.element.android.libraries.spiralrules.posts.SpiralPostPlay
@@ -53,6 +55,8 @@ import kotlinx.coroutines.withContext
  * @property writerName the line's writer, when not the post's author.
  * @property verdict the reader's, for tests and the card's description.
  * @property fallback why this post shows only its card; none while it may run.
+ * @property waitsForRoom the post came in the clear and the room's encryption isn't known yet: the card as it looks while loading, neither
+ *   run nor refused (rings-and-clear-posts-1.0.5 § B3).
  */
 @Immutable
 data class SpiralPostCardState(
@@ -61,6 +65,7 @@ data class SpiralPostCardState(
     val writerName: String?,
     val verdict: Verdict,
     val fallback: SpiralPostFallback?,
+    val waitsForRoom: Boolean,
 ) {
     enum class Verdict {
         NotRead,
@@ -70,7 +75,8 @@ data class SpiralPostCardState(
     }
 
     companion object {
-        val NotRead = SpiralPostCardState(line = null, countdownToMs = null, writerName = null, verdict = Verdict.NotRead, fallback = null)
+        val NotRead =
+            SpiralPostCardState(line = null, countdownToMs = null, writerName = null, verdict = Verdict.NotRead, fallback = null, waitsForRoom = false)
     }
 }
 
@@ -80,6 +86,7 @@ class SpiralPostPresenter(
     private val feed: SpiralPostFeed,
     private val room: BaseRoom,
     private val playability: SpiralPostPlayability,
+    private val postRules: SpiralPostArtifacts,
     @ApplicationContext private val context: Context,
 ) : Presenter<SpiralPostCardState> {
     @AssistedFactory
@@ -90,6 +97,15 @@ class SpiralPostPresenter(
     @Composable
     override fun present(): SpiralPostCardState {
         val phone by playability.phone.collectAsState()
+        // Rust's answer from the event's own fact and the room's encryption as it is now: it changes by itself when the room becomes
+        // known, or encrypted (rings-and-clear-posts-1.0.5 § B1). A failure of the SDK is no «opens»: the post waits
+        val roomInfo by room.roomInfoFlow.collectAsState()
+        val opening = remember(content.cameInClear, roomInfo.isEncrypted) {
+            runCatchingExceptions { postRules.opening(content.cameInClear, roomInfo.isEncrypted) }.getOrDefault(SpiralPostOpening.RoomNotKnown)
+        }
+        // Sent in the clear: the card and its reason, no line of its actions, which aren't read
+        if (opening == SpiralPostOpening.SentInClear) return SpiralPostCardState.NotRead.copy(fallback = SpiralPostFallback.SentInClear)
+        if (opening == SpiralPostOpening.RoomNotKnown) return SpiralPostCardState.NotRead.copy(waitsForRoom = true)
         val fallback = SpiralPostPlay.card(phone, content.isRuntimeSupported)
         // A local echo has no actions yet
         val eventId = content.eventId ?: return SpiralPostCardState.NotRead.copy(fallback = fallback)
@@ -125,6 +141,7 @@ class SpiralPostPresenter(
                 else -> SpiralPostCardState.Verdict.Partial
             },
             fallback = fallback,
+            waitsForRoom = false,
         )
     }
 }

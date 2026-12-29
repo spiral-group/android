@@ -111,12 +111,16 @@ class JoinedRoomLoadedFlowNode(
         lifecycle.subscribe(
             onCreate = {
                 Timber.v("OnCreate => ${inputs.room.roomId}")
-                appNavigationStateService.onNavigateToRoom(id, inputs.room.roomId)
                 activeRoomsHolder.addRoom(inputs.holderId, inputs.room) // AGENT-PLATFORM: held by the flow, see Inputs
                 sendMessageWatcher?.start()
                 fetchRoomMembers()
                 trackVisitedRoom()
             },
+            // AGENT-PLATFORM: on screen while it is shown, as a thread is, not from its making to its end: back from another chat over this one
+            // it is the one being read again, and under another page, or made anew unseen, its messages are told. A thread of its own is
+            // started after it, and says for itself that it is on screen.
+            onStart = { appNavigationStateService.onNavigateToRoom(id, inputs.room.roomId) },
+            onStop = { appNavigationStateService.onLeavingRoom(id) },
             onResume = {
                 analyticsService.finishLongRunningTransaction(LoadJoinedRoomFlow)
                 sessionCoroutineScope.launch {
@@ -132,7 +136,6 @@ class JoinedRoomLoadedFlowNode(
                     activeRoomsHolder.removeRoom(inputs.holderId) // AGENT-PLATFORM: only the flow's own entry (a room open twice has two)
                     roomLeaveWork.destroyAfterWork(inputs.room) // AGENT-PLATFORM: after the chat's receipts (W3 § 3.3)
                 }
-                appNavigationStateService.onLeavingRoom(id)
             }
         )
     }

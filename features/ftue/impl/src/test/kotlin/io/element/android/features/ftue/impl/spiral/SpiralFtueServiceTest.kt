@@ -101,6 +101,22 @@ class SpiralFtueServiceTest {
         assertThat(f.steps.last()).isEqualTo(StepState.Done)
     }
 
+    // The staging walk, 2026-12-24: the page closed while the recovery key's last step ran, and the backup was never connected
+    @Test
+    fun `whatever is read meanwhile, the page the person confirms on is never closed under them`() = runTest {
+        val verification = FakeSessionVerificationService(SessionVerifiedStatus.NotVerified)
+        val f = createService(verification = verification, identity = { Result.success(IdentityState.Pinned) })
+        settle()
+        f.service.onConfirmationOpen(true)
+        val shown = f.steps.size
+        for (status in listOf(SessionVerifiedStatus.Unknown, SessionVerifiedStatus.NotVerified, SessionVerifiedStatus.Verified)) {
+            verification.emitVerifiedStatus(status)
+            settle()
+        }
+        assertThat(f.steps.drop(shown)).isEmpty()
+        assertThat(f.steps.last()).isEqualTo(identityPage)
+    }
+
     @Test
     fun `a session that becomes unverified asks again`() = runTest {
         val verification = FakeSessionVerificationService(SessionVerifiedStatus.Verified)

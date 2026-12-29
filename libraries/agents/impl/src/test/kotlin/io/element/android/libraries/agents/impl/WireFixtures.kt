@@ -17,13 +17,10 @@ import io.element.android.libraries.agentplatform.api.model.AgentSpaceDetailResp
 import io.element.android.libraries.agentplatform.api.model.AgentSpaceSummaryResponse
 import io.element.android.libraries.agentplatform.api.model.ApprovalResponse
 import io.element.android.libraries.agentplatform.api.model.ApprovalStateResponse
-import io.element.android.libraries.agentplatform.api.model.EmojiResponse
-import io.element.android.libraries.agentplatform.api.model.FlowIdResponse
 import io.element.android.libraries.agentplatform.api.model.ListAgentSpacesResponse
 import io.element.android.libraries.agentplatform.api.model.NeedsActionSection
 import io.element.android.libraries.agentplatform.api.model.NotificationsResponse
 import io.element.android.libraries.agentplatform.api.model.ProblemDetails
-import io.element.android.libraries.agentplatform.api.model.VerificationApprovalResponse
 import io.element.android.libraries.agentplatform.api.model.VisitorMessageResponse
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -143,26 +140,6 @@ internal fun anApprovalResponse(
     delivery = delivery,
 )
 
-internal fun aVerificationResponse(
-    id: String = "V1",
-    state: String = "pending_owner",
-    emojiCount: Int? = 7,
-    cancelCode: String? = null,
-    createdAt: Instant = aTime,
-) = VerificationApprovalResponse(
-    agentId = AN_AGENT_ID,
-    createdAt = createdAt,
-    deadlineAt = createdAt,
-    flowId = FlowIdResponse(kind = "to_device"),
-    id = id,
-    ownerUserId = "@ann:spiral.md",
-    requesterUserId = "@bob:spiral.md",
-    state = state,
-    cancelCode = cancelCode,
-    emojis = emojiCount?.let { count -> List(count) { EmojiResponse("Dog", "x$it") } },
-    requesterDeviceId = "DEVICE",
-)
-
 internal fun aVisitorMessageResponse(id: String = "m1", kind: String = "message") = VisitorMessageResponse(
     agentId = AN_AGENT_ID,
     body = "Hello",
@@ -188,14 +165,13 @@ internal fun anActivityEntry(id: String, outcome: String = "executed") = AgentAc
 
 internal fun someNotifications(
     approvals: List<ApprovalResponse> = emptyList(),
-    verifications: List<VerificationApprovalResponse> = emptyList(),
     visitors: List<VisitorMessageResponse> = emptyList(),
     activity: List<AgentActivityEntry> = emptyList(),
     nextCursor: String? = null,
     unseenCount: Long = 0,
 ) = NotificationsResponse(
     activity = activity,
-    needsAction = NeedsActionSection(approvals, verifications),
+    needsAction = NeedsActionSection(approvals),
     unseenCount = unseenCount,
     visitorMessages = visitors,
     nextActivityCursor = nextCursor,

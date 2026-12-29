@@ -27,6 +27,8 @@ import io.element.android.features.messages.impl.attachments.video.MediaOptimiza
 import io.element.android.features.messages.impl.attachments.video.VideoCompressionPresetSelector
 import io.element.android.features.messages.impl.fixtures.aMediaAttachment
 import io.element.android.features.messages.test.attachments.video.FakeMediaOptimizationSelectorPresenterFactory
+import io.element.android.libraries.androidutils.file.OutgoingFiles
+import io.element.android.libraries.androidutils.file.TempDirectory
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.libraries.matrix.api.core.EventId
@@ -36,7 +38,7 @@ import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_CAPTION
 import io.element.android.libraries.matrix.test.media.FakeMediaUploadHandler
-import io.element.android.libraries.matrix.test.permalink.FakePermalinkBuilder
+import io.element.android.libraries.matrix.test.permalink.FakeMentionLinkBuilder
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfig
@@ -82,11 +84,17 @@ class SpiralAlbumSendTest : RobolectricTest() {
     /** The picked media's sources the preview deleted (a camera's temporary copies). */
     private val deletedSources = mutableListOf<String>()
 
-    /** Where prepared files are written, for the tests that check them; null for the others. */
+    /**
+     * The outgoing files' root, under which each preview has its own directory, for the tests that check them; null for the others,
+     * whose prepared files are only names.
+     */
     private var uploads: File? = null
 
-    /** Where edited pictures are written; with it, a picture can be edited. */
-    private var edited: File? = null
+    /** Whether a picture can be edited; the edited picture is written into the preview's directory, as the app's editor does. */
+    private var canEdit = false
+
+    /** The names of the files left under [uploads], each once. */
+    private fun uploadedNames(): List<String> = uploads!!.walkTopDown().filter { it.isFile }.map { it.name }.distinct().sorted().toList()
 
     /** When set, each single send waits for it. */
     private var sendGate: CompletableDeferred<Unit>? = null
@@ -249,13 +257,13 @@ class SpiralAlbumSendTest : RobolectricTest() {
             initial.eventSink(AttachmentsPreviewEvent.SendAttachment)
             val failed = consumeItemsUntilPredicate { it.sendActionState is SendActionState.Failure }.last()
             advanceUntilIdle()
-            assertThat(uploads!!.list()!!.toList()).containsExactly("d2.pdf")
+            assertThat(uploadedNames()).contains("d2.pdf")
             failingFiles.clear()
             failed.eventSink(AttachmentsPreviewEvent.SendAttachment)
             consumeItemsUntilPredicate { it.sendActionState == SendActionState.Done }
             advanceUntilIdle()
             assertThat(sent.map { it.files.single() }).containsExactly("p1.jpg", "d1.pdf", "d2.pdf").inOrder()
-            assertThat(uploads!!.list()!!.toList()).isEmpty()
+            assertThat(uploadedNames()).isEmpty()
         }
     }
 
@@ -263,7 +271,7 @@ class SpiralAlbumSendTest : RobolectricTest() {
     @Test
     fun `closing the preview mid-send lets the send finish with its files, then deletes them`() = runTest {
         uploads = createTempDirectory("uploads").toFile()
-        edited = createTempDirectory("edited-media").toFile()
+        canEdit = true
         val gate = CompletableDeferred<Unit>()
         sendGate = gate
         createAttachmentsPreviewPresenter(listOf("p1.jpg", "d1.pdf", "d2.pdf")).test {
@@ -274,13 +282,11 @@ class SpiralAlbumSendTest : RobolectricTest() {
             ready.eventSink(AttachmentsPreviewEvent.CancelAndDismiss)
             advanceUntilIdle()
             // Still on its way: nothing of it is gone
-            assertThat(uploads!!.list()!!.toList()).containsExactly("p1-edited.jpg", "d1.pdf", "d2.pdf")
-            assertThat(edited!!.list()!!.toList()).containsExactly("p1-edited.jpg")
+            assertThat(uploadedNames()).containsExactly("d1.pdf", "d2.pdf", "p1-edited.jpg")
             gate.complete(Unit)
             advanceUntilIdle()
             assertThat(sent.map { it.files.single() }).containsExactly("p1-edited.jpg", "d1.pdf", "d2.pdf").inOrder()
-            assertThat(uploads!!.list()!!.toList()).isEmpty()
-            assertThat(edited!!.list()!!.toList()).isEmpty()
+            assertThat(uploadedNames()).isEmpty()
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -290,7 +296,7 @@ class SpiralAlbumSendTest : RobolectricTest() {
     @Test
     fun `a preview destroyed mid-send lets the send end, then deletes its files even when an item failed`() = runTest {
         uploads = createTempDirectory("uploads").toFile()
-        edited = createTempDirectory("edited-media").toFile()
+        canEdit = true
         failingFiles += "p1-edited.jpg"
         val gate = CompletableDeferred<Unit>()
         sendGate = gate
@@ -303,12 +309,11 @@ class SpiralAlbumSendTest : RobolectricTest() {
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()
-        assertThat(edited!!.list()!!.toList()).containsExactly("p1-edited.jpg")
+        assertThat(uploadedNames()).contains("p1-edited.jpg")
         gate.complete(Unit)
         advanceUntilIdle()
         assertThat(sent.map { it.files.single() }).containsExactly("d1.pdf")
-        assertThat(uploads!!.list()!!.toList()).isEmpty()
-        assertThat(edited!!.list()!!.toList()).isEmpty()
+        assertThat(uploadedNames()).isEmpty()
     }
 
     // Scoped check: what a failed send kept for its retry, prepared and edited, goes with the preview, without relying on the
@@ -316,7 +321,7 @@ class SpiralAlbumSendTest : RobolectricTest() {
     @Test
     fun `closing the preview after a partial failure deletes what was prepared and edited`() = runTest {
         uploads = createTempDirectory("uploads").toFile()
-        edited = createTempDirectory("edited-media").toFile()
+        canEdit = true
         failingFiles += "p2-edited.jpg"
         // The edited picture is the first, shown, and stays at its place: only the cleanup is tested here
         createAttachmentsPreviewPresenter(listOf("p2.jpg", "d1.pdf", "p1.jpg")).test {
@@ -325,11 +330,10 @@ class SpiralAlbumSendTest : RobolectricTest() {
             ready.eventSink(AttachmentsPreviewEvent.SendAttachment)
             val failed = consumeItemsUntilPredicate { it.sendActionState is SendActionState.Failure }.last()
             advanceUntilIdle()
-            assertThat(uploads!!.list()!!.toList()).containsExactly("p2-edited.jpg")
+            assertThat(uploadedNames()).contains("p2-edited.jpg")
             failed.eventSink(AttachmentsPreviewEvent.CancelAndDismiss)
             advanceUntilIdle()
-            assertThat(uploads!!.list()!!.toList()).isEmpty()
-            assertThat(edited!!.list()!!.toList()).isEmpty()
+            assertThat(uploadedNames()).isEmpty()
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -347,11 +351,11 @@ class SpiralAlbumSendTest : RobolectricTest() {
             // Meanwhile another preview prepares its own media in the same folder
             createAttachmentsPreviewPresenter(listOf("b1.jpg")).test {
                 consumeItemsUntilPredicate { it.sendActionState is SendActionState.Sending.ReadyToUpload }
-                assertThat(uploads!!.list()!!.toList()).containsExactly("a1.jpg", "b1.jpg")
+                assertThat(uploadedNames()).containsExactly("a1.jpg", "b1.jpg")
                 gate.complete(Unit)
                 advanceUntilIdle()
                 assertThat(sent.map { it.files.single() }).containsExactly("a1.jpg")
-                assertThat(uploads!!.list()!!.toList()).containsExactly("b1.jpg")
+                assertThat(uploadedNames()).containsExactly("b1.jpg")
                 cancelAndIgnoreRemainingEvents()
             }
             cancelAndIgnoreRemainingEvents()
@@ -540,6 +544,7 @@ class SpiralAlbumSendTest : RobolectricTest() {
 
     private fun TestScope.createAttachmentsPreviewPresenter(files: List<String>, onDone: () -> Unit = {}): AttachmentsPreviewPresenter {
         val room = FakeJoinedRoom(liveTimeline = timeline)
+        val outgoingFiles = OutgoingFiles(uploads ?: createTempDirectory("outgoing").toFile())
         return AttachmentsPreviewPresenter(
             attachments = files.map {
                 aMediaAttachment(aLocalMedia(uri = Uri.parse("file:///tmp/$it"), mediaInfo = if (it.endsWith(".jpg")) anImageMediaInfo() else aPdfMediaInfo()))
@@ -547,9 +552,10 @@ class SpiralAlbumSendTest : RobolectricTest() {
             onDoneListener = OnDoneListener { onDone() },
             mediaSenderFactory = MediaSenderFactory { timelineMode ->
                 val sender = DefaultMediaSender(
-                    preProcessor = ByNamePreProcessor(uploads),
+                    preProcessor = ByNamePreProcessor(writesFiles = uploads != null),
                     room = room,
                     timelineMode = timelineMode,
+                    outgoingFiles = outgoingFiles,
                     mediaOptimizationConfigProvider = {
                         MediaOptimizationConfig(compressImages = true, videoCompressionPreset = VideoCompressionPreset.STANDARD)
                     },
@@ -559,9 +565,10 @@ class SpiralAlbumSendTest : RobolectricTest() {
                     sendTurns?.receive()
                 }
             },
-            permalinkBuilder = FakePermalinkBuilder(),
+            mentionLinkBuilder = FakeMentionLinkBuilder(),
+            outgoingFiles = outgoingFiles,
             temporaryUriDeleter = FakeTemporaryUriDeleter { uri -> deletedSources += uri.toString() },
-            attachmentImageEditor = edited?.let(::FileWritingEditor) ?: NoImageEditor,
+            attachmentImageEditor = if (canEdit) FileWritingEditor else NoImageEditor,
             sessionCoroutineScope = this,
             dispatchers = testCoroutineDispatchers(),
             mediaOptimizationSelectorPresenterFactory = FakeMediaOptimizationSelectorPresenterFactory(
@@ -586,18 +593,18 @@ class SpiralAlbumSendTest : RobolectricTest() {
     }
 
     /**
-     * A `.jpg` is prepared as a picture, anything else as a file. With [uploads], each is a real file there, a folder all previews
-     * share, as the app's pre-processor's `uploads` is.
+     * A `.jpg` is prepared as a picture, anything else as a file. With [writesFiles], each is a real file in the directory the preview
+     * gives, as the app's pre-processor writes there.
      */
-    private class ByNamePreProcessor(private val uploads: File?) : MediaPreProcessor {
+    private class ByNamePreProcessor(private val writesFiles: Boolean) : MediaPreProcessor {
         override suspend fun process(
             uri: Uri,
             mimeType: String,
-            deleteOriginal: Boolean,
+            into: TempDirectory,
             mediaOptimizationConfig: MediaOptimizationConfig,
         ): Result<MediaUploadInfo> {
             val name = uri.lastPathSegment!!
-            val file = uploads?.let { File(it, name).apply { writeText(name) } } ?: File(name)
+            val file = if (writesFiles) into.newFileNamed(name).apply { writeText(name) } else File(name)
             return Result.success(
                 if (file.name.endsWith(".jpg")) {
                     MediaUploadInfo.Image(file, ImageInfo(100, 100, MimeTypes.Jpeg, 1000, null, null, null), thumbnailFile = null)
@@ -606,16 +613,14 @@ class SpiralAlbumSendTest : RobolectricTest() {
                 }
             )
         }
-
-        override fun removeOrphans(nowMillis: Long, maxAgeMillis: Long) = 0
     }
 
-    /** Writes the edited picture as `<name>-edited.jpg` in [dir], as the app's editor writes to `edited-media`. */
-    private class FileWritingEditor(private val dir: File) : AttachmentImageEditor {
+    /** Writes the edited picture as `<name>-edited.jpg` into the directory the preview gives, as the app's editor does. */
+    private object FileWritingEditor : AttachmentImageEditor {
         override suspend fun canEdit(localMedia: LocalMedia) = true
-        override suspend fun exportEdits(localMedia: LocalMedia, edits: AttachmentImageEdits): Result<EditedLocalMedia> {
+        override suspend fun exportEdits(localMedia: LocalMedia, edits: AttachmentImageEdits, into: TempDirectory): Result<EditedLocalMedia> {
             val name = localMedia.uri.lastPathSegment!!.removeSuffix(".jpg") + "-edited.jpg"
-            val file = File(dir, name).apply { writeText(name) }
+            val file = into.newFileNamed(name).apply { writeText(name) }
             return Result.success(EditedLocalMedia(localMedia.copy(uri = Uri.parse("file:///tmp/$name")), file))
         }
     }
@@ -635,7 +640,7 @@ class SpiralAlbumSendTest : RobolectricTest() {
 
     private object NoImageEditor : AttachmentImageEditor {
         override suspend fun canEdit(localMedia: LocalMedia) = false
-        override suspend fun exportEdits(localMedia: LocalMedia, edits: AttachmentImageEdits): Result<EditedLocalMedia> =
+        override suspend fun exportEdits(localMedia: LocalMedia, edits: AttachmentImageEdits, into: TempDirectory): Result<EditedLocalMedia> =
             Result.failure(IllegalStateException("no editing here"))
     }
 }

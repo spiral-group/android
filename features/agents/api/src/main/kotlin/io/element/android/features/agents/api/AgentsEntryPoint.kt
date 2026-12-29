@@ -12,7 +12,6 @@ import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.ApprovalId
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.architecture.FeatureEntryPoint
 import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -33,7 +32,7 @@ interface AgentsEntryPoint : FeatureEntryPoint {
     }
 }
 
-/** Where the Agents screens open. The lanes that bring the hub's cards, verifications and the other ways in add theirs. */
+/** Where the Agents screens open. */
 sealed interface AgentsInitialTarget : NodeInputs, Parcelable {
     /** The bell: what waits for the person. */
     @Parcelize
@@ -53,10 +52,6 @@ sealed interface AgentsInitialTarget : NodeInputs, Parcelable {
     /** One agent's activity, all of it: the owner's agent's row in a chat's details (W5 § 7). */
     @Parcelize
     data class Activity(val agentId: AgentId) : AgentsInitialTarget
-
-    /** Someone asks to verify an agent's device: the page alone, Back leaves the Agents screens (W5 § 7). */
-    @Parcelize
-    data class Verification(val id: VerificationId) : AgentsInitialTarget
 
     /** One agent's chats on a screen of their own: a profile's way in. */
     @Parcelize

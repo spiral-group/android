@@ -22,11 +22,14 @@ sealed class AgentPlatformError(message: String) : Exception(message) {
      * @property status the HTTP status.
      * @property problem the RFC 7807 body; `null` when the answer carried none, as a proxy's own error page.
      * @property retryAfter the `Retry-After` header when it is whole seconds, otherwise `null`.
+     * @property body the body as the server sent it, cut at 64 KB, for a rule in Rust that reads it; empty without one. Not for the log:
+     * it can quote what a person wrote.
      */
     class Http(
         val status: Int,
         val problem: ProblemDetails? = null,
         val retryAfter: Duration? = null,
+        val body: String = "",
     ) : AgentPlatformError("HTTP $status ${problem?.type.orEmpty()}".trim()) {
         /** The class of the problem, to branch on before the status; `null` without a problem body. */
         val problemType: AgentPlatformProblemType? get() = problem?.problemType

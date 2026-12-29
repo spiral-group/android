@@ -6,10 +6,14 @@
 
 package io.element.android.features.spiralcall.impl.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.element.android.features.spiralcall.core.TrackSource
 import io.element.android.features.spiralcall.core.VideoSource
@@ -30,7 +34,14 @@ internal fun SessionVideo(
 ) {
     val fetch by rememberUpdatedState(videoOf)
     val video by produceState<CallVideo?>(null, id, source) { value = id?.let { fetch(it, source) } }
-    video?.let {
-        CallVideoView(it, mirror = look.mirror, fill = source.source != TrackSource.SCREEN_SHARE_VIDEO, modifier = modifier, isOverlay = look.inFrame)
+    val fill = source.source != TrackSource.SCREEN_SHARE_VIDEO
+    if (look.meanwhile == null) {
+        video?.let { CallVideoView(it, mirror = look.mirror, fill = fill, modifier = modifier, isOverlay = look.inFrame) }
+    } else {
+        var isHere by remember(video) { mutableStateOf(false) }
+        Box(modifier, propagateMinConstraints = true) {
+            video?.let { CallVideoView(it, mirror = look.mirror, fill = fill, isOverlay = look.inFrame, onFirstFrame = { isHere = true }) }
+            if (!isHere) look.meanwhile.invoke()
+        }
     }
 }

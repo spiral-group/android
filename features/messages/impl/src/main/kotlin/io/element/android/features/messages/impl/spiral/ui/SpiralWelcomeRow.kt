@@ -56,12 +56,12 @@ import io.element.android.libraries.spiral.strings.SpiralStrings
 
 /**
  * The assistant's welcome (W3 § 10.5): not a card, a bubble on the incoming side with the owner's first name. Under it, until the person
- * writes, three starters that send their request as the person's own message, or, without their AI consent, the way to allow AI. Only a
- * welcome that awaits its owner has a presenter: the others read nothing.
+ * writes, three starters that send their request as the person's own message, or, for as long as they haven't allowed AI, the way to allow it.
+ * Only a personal assistant's welcome has a presenter: the others read nothing.
  */
 @Composable
 internal fun SpiralWelcomeRow(event: TimelineItem.Event, content: SpiralWelcomeContent, modifier: Modifier = Modifier) {
-    val state = if (content.isPersonalAssistant && content.awaitsOwner) {
+    val state = if (content.isPersonalAssistant) {
         val presenter: Presenter<SpiralWelcomeState> = LocalTimelineItemPresenterFactories.current.rememberPresenter(content)
         presenter.present()
     } else {

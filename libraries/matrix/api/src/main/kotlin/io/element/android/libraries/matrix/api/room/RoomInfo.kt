@@ -79,7 +79,8 @@ data class RoomInfo(
     val privilegedCreatorRole: Boolean,
     val isLowPriority: Boolean,
     val activeCallIntentConsensus: CallIntentConsensus,
-    val fullyReadEventId: EventId?,
+    /** AGENT-PLATFORM: nobody else is in the chat and it has no name of its own: [name] says so in the reader's language (Rust's answer). */
+    val isEmptyChat: Boolean = false,
 ) {
     val aliases: List<RoomAlias>
         get() = listOfNotNull(canonicalAlias) + alternativeAliases

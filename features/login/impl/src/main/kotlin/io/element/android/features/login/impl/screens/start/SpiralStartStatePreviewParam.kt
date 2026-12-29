@@ -10,6 +10,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import io.element.android.features.login.impl.login.LoginModeState
 import io.element.android.features.login.impl.login.aLoginModeState
 import io.element.android.libraries.architecture.AsyncData
+import io.element.android.libraries.spirallinks.InviteLookup
 
 open class SpiralStartStatePreviewParam : PreviewParameterProvider<SpiralStartState> {
     override val values: Sequence<SpiralStartState>
@@ -26,6 +27,8 @@ open class SpiralStartStatePreviewParam : PreviewParameterProvider<SpiralStartSt
             aSpiralStartState(invite = aStartInvitePerson(), offeredInvite = aStartInvitePerson(name = "Bob")),
             aSpiralStartState(phase = StartPhase.Returned, flow = StartFlow.Register, offeredInvite = StartInvite.Campaign),
             aSpiralStartState(flow = StartFlow.Register, isAgeUnknown = true),
+            aSpiralStartState(deadInvite = InviteLookup.Dead.UsedUp),
+            aSpiralStartState(deadInvite = InviteLookup.Dead.Unknown),
         )
 }
 
@@ -40,6 +43,7 @@ internal fun aSpiralStartState(
     environmentName: String? = null,
     showDeveloperSettings: Boolean = false,
     invite: StartInvite? = null,
+    deadInvite: InviteLookup.Dead? = null,
     offeredInvite: StartInvite? = null,
     phase: StartPhase = StartPhase.Idle,
     flow: StartFlow? = null,
@@ -53,6 +57,7 @@ internal fun aSpiralStartState(
     version = "1.0.0",
     showDeveloperSettings = showDeveloperSettings,
     invite = invite,
+    deadInvite = deadInvite,
     offeredInvite = offeredInvite,
     phase = phase,
     flow = flow,

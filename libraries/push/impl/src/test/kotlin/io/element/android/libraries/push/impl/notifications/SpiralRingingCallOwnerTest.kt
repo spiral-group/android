@@ -11,10 +11,12 @@ import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.notification.NotificationContent
 import io.element.android.libraries.matrix.api.notification.RtcNotificationType
+import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRingState
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcMembership
 import io.element.android.libraries.matrix.test.A_DEVICE_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.A_TIMESTAMP
 import io.element.android.libraries.matrix.test.A_USER_ID_2
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.FakeMatrixClientProvider
@@ -29,7 +31,9 @@ import io.element.android.libraries.push.impl.notifications.model.NotifiableRing
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.services.toolbox.test.strings.FakeStringProvider
+import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -67,16 +71,6 @@ class SpiralRingingCallOwnerTest {
         resolving.await()
         assertThat(foreground.hasRingingCall.value).isFalse()
         assertThat(foreground.isSyncingNotificationEvent.value).isTrue()
-    }
-
-    @Test
-    fun `the room's call is waited for 5 s, as iOS`() = runTest {
-        val foreground = FakeAppForegroundStateService()
-        val info = MutableRoomInfo()
-        val resolving = resolveRing(foreground, info.room)
-        advanceTimeBy(4.5.seconds)
-        info.room.givenRoomInfo(aRoomInfo(hasRoomCall = true))
-        assertThat(resolving.await().getOrThrow()).isInstanceOf(NotifiableRingingCallEvent::class.java)
     }
 
     @Test
@@ -128,6 +122,7 @@ class SpiralRingingCallOwnerTest {
         roomId = A_ROOM_ID,
         initialRoomInfo = aRoomInfo(hasRoomCall = true, activeRoomCallParticipants = listOf(A_SESSION_ID, A_USER_ID_2)),
         spiral = FakeSpiralRoom(
+            ringStateResult = { Result.success(SpiralRingState.LIVE) },
             createRtcSessionResult = {
                 Result.success(
                     FakeSpiralRtcSession(
@@ -151,34 +146,29 @@ class SpiralRingingCallOwnerTest {
         assertThat(strings.lastResIdParam).isEqualTo(SpiralStrings.notification_missed_call_while_in_call)
     }
 
-    private class MutableRoomInfo {
-        val room = FakeBaseRoom(sessionId = A_SESSION_ID, roomId = A_ROOM_ID, initialRoomInfo = aRoomInfo(hasRoomCall = false))
-    }
+    /** A ring of 30 s. */
+    private fun ringData() = aNotificationData(
+        content = NotificationContent.MessageLike.RtcNotification(A_USER_ID_2, RtcNotificationType.RING, CallIntent.AUDIO, A_TIMESTAMP + 30_000),
+    )
 
-    private fun ringData() =
-        aNotificationData(content = NotificationContent.MessageLike.RtcNotification(A_USER_ID_2, RtcNotificationType.RING, CallIntent.AUDIO, 0))
+    private fun pushedRings(foreground: FakeAppForegroundStateService, client: FakeMatrixClient) =
+        SpiralPushedRings(FakeMatrixClientProvider(getClient = { Result.success(client) }), foreground, FakeSystemClock())
 
     private fun resolver(foreground: FakeAppForegroundStateService, client: FakeMatrixClient, strings: FakeStringProvider = FakeStringProvider()) =
         DefaultCallNotificationEventResolver(
             stringProvider = strings,
-            appForegroundStateService = foreground,
-            clientProvider = FakeMatrixClientProvider(getClient = { Result.success(client) }),
+            spiralPushedRings = pushedRings(foreground, client),
         )
 
-    private fun TestScope.resolveRing(
-        foreground: FakeAppForegroundStateService,
-        // A room whose call isn't seen yet: the resolver waits its 5 s
-        baseRoom: FakeBaseRoom = FakeBaseRoom(sessionId = A_SESSION_ID, roomId = A_ROOM_ID, initialRoomInfo = aRoomInfo(hasRoomCall = false)),
-    ) = async {
-        val room = FakeJoinedRoom(baseRoom = baseRoom)
-        val client = FakeMatrixClient().apply { givenGetRoomResult(A_ROOM_ID, room) }
-        DefaultCallNotificationEventResolver(
-            stringProvider = FakeStringProvider(),
-            appForegroundStateService = foreground,
-            clientProvider = FakeMatrixClientProvider(getClient = { Result.success(client) }),
-        ).resolveEvent(
-            A_SESSION_ID,
-            aNotificationData(content = NotificationContent.MessageLike.RtcNotification(A_USER_ID_2, RtcNotificationType.RING, CallIntent.AUDIO, 0)),
+    /** A room whose call hasn't reached this device yet: the resolver waits its 5 s. */
+    private fun TestScope.resolveRing(foreground: FakeAppForegroundStateService) = async {
+        val room = FakeBaseRoom(
+            sessionId = A_SESSION_ID,
+            roomId = A_ROOM_ID,
+            initialRoomInfo = aRoomInfo(hasRoomCall = false),
+            spiral = FakeSpiralRoom(roomInfoUpdates = MutableSharedFlow(), ringStateResult = { Result.success(SpiralRingState.NOT_SYNCED_YET) }),
         )
+        val client = FakeMatrixClient().apply { givenGetRoomResult(A_ROOM_ID, FakeJoinedRoom(baseRoom = room)) }
+        resolver(foreground, client).resolveEvent(A_SESSION_ID, ringData())
     }
 }

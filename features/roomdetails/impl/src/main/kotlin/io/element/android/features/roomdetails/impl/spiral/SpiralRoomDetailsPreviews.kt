@@ -47,6 +47,7 @@ fun aSpiralRoomDetailsState(
     agentsCount: Int? = null,
     peopleCount: Long? = details.memberCount,
     presence: Presence? = null,
+    hasPresenceLine: Boolean = directChatOther(details) != null,
 ) = SpiralRoomDetailsState(
     details = details,
     showsBody = showsBody,
@@ -77,6 +78,7 @@ fun aSpiralRoomDetailsState(
     agentsCount = agentsCount.takeUnless { details.isDm },
     peopleCount = peopleCount.takeUnless { details.isDm },
     presence = presence,
+    hasPresenceLine = hasPresenceLine,
 )
 
 private val anAssistant = UserId("@assistant-olena:spiral.md")

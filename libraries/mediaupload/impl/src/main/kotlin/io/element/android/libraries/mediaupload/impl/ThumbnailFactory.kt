@@ -22,7 +22,7 @@ import androidx.core.net.toUri
 import com.vanniktech.blurhash.BlurHash
 import dev.zacsweers.metro.Inject
 import io.element.android.libraries.androidutils.bitmap.resizeToMax
-import io.element.android.libraries.androidutils.file.createTmpFile
+import io.element.android.libraries.androidutils.file.TempDirectory
 import io.element.android.libraries.androidutils.media.runAndRelease
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.libraries.di.annotations.ApplicationContext
@@ -60,9 +60,9 @@ class ThumbnailFactory(
     suspend fun createImageThumbnail(
         file: File,
         mimeType: String,
-        dir: File, // AGENT-PLATFORM: the pre-processing job's own folder
+        into: TempDirectory,
     ): ThumbnailResult? {
-        return createThumbnail(mimeType = mimeType, dir = dir) { cancellationSignal ->
+        return createThumbnail(mimeType = mimeType, into = into) { cancellationSignal ->
             try {
                 // This API works correctly with GIF
                 if (sdkIntProvider.isAtLeast(Build.VERSION_CODES.Q)) {
@@ -90,8 +90,8 @@ class ThumbnailFactory(
         }
     }
 
-    suspend fun createVideoThumbnail(file: File, dir: File): ThumbnailResult? { // AGENT-PLATFORM: dir, the job's own folder
-        return createThumbnail(mimeType = MimeTypes.Jpeg, dir = dir) {
+    suspend fun createVideoThumbnail(file: File, into: TempDirectory): ThumbnailResult? {
+        return createThumbnail(mimeType = MimeTypes.Jpeg, into = into) {
             MediaMetadataRetriever().runAndRelease {
                 setDataSource(context, file.toUri())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -105,7 +105,7 @@ class ThumbnailFactory(
 
     private suspend fun createThumbnail(
         mimeType: String,
-        dir: File, // AGENT-PLATFORM
+        into: TempDirectory,
         bitmapFactory: (CancellationSignal) -> Bitmap?,
     ): ThumbnailResult? = suspendCancellableCoroutine { continuation ->
         val cancellationSignal = CancellationSignal()
@@ -119,7 +119,7 @@ class ThumbnailFactory(
         }
         val format = mimeTypeToCompressFormat(mimeType)
         val extension = mimeTypeToCompressFileExtension(mimeType)
-        val thumbnailFile = context.createTmpFile(baseDir = dir, extension = extension) // AGENT-PLATFORM: in the job's folder
+        val thumbnailFile = into.newFile(extension = extension)
         thumbnailFile.outputStream().use { outputStream ->
             bitmapThumbnail.compress(format, 78, outputStream)
         }

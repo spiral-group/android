@@ -14,23 +14,25 @@ import io.element.android.features.call.api.ElementCallEntryPoint
 import io.element.android.features.call.impl.notifications.CallNotificationData
 import io.element.android.features.spiralcall.core.CallMedia
 import io.element.android.features.spiralcall.impl.registry.CallRegistry
-import io.element.android.features.spiralcall.impl.ui.SpiralCallActivity
+import io.element.android.features.spiralcall.impl.ui.CallStarts
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
 
 /**
  * Spiral's calls behind upstream's entry point (W7 § 10.1): a call starts on Spiral's call screen, which asks for the
- * microphone and starts the foreground service while visible (K1–K3 § 6.5); a ring goes to the registry.
+ * microphone and starts the foreground service while visible (K1–K3 § 6.5), after the question when it would end the call the person is in
+ * ([CallStarts]); a ring goes to the registry.
  */
 @ContributesBinding(AppScope::class)
 class SpiralElementCallEntryPoint(
     @ApplicationContext private val context: Context,
     private val registry: CallRegistry,
+    private val callStarts: CallStarts,
 ) : ElementCallEntryPoint {
     override fun startCall(callData: CallData) {
         val media = if (callData.isAudioCall) CallMedia.AUDIO else CallMedia.VIDEO
-        context.startActivity(SpiralCallActivity.startIntent(context, callData.sessionId, callData.roomId, media))
+        context.startActivity(callStarts.intent(context, callData.sessionId, callData.roomId, media))
     }
 
     override suspend fun handleIncomingCall(

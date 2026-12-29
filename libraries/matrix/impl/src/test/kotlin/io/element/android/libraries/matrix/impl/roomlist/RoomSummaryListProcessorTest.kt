@@ -11,6 +11,7 @@ package io.element.android.libraries.matrix.impl.roomlist
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoom
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListService
 import io.element.android.libraries.matrix.test.A_ROOM_ID
@@ -234,7 +235,7 @@ class RoomSummaryListProcessorTest {
         summaries,
         FakeFfiRoomListService(),
         coroutineContext = StandardTestDispatcher(testScheduler),
-        roomSummaryFactory = RoomSummaryFactory(language = { "en" }), // AGENT-PLATFORM
+        roomSummaryFactory = RoomSummaryFactory(language = { "en" }, roomInfoMapper = aRoomInfoMapper()), // AGENT-PLATFORM
         analyticsService = analyticsService,
     )
 }

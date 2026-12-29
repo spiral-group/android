@@ -37,6 +37,7 @@ import io.element.android.libraries.oauth.api.OAuthAction
 import io.element.android.libraries.oauth.impl.SpiralOAuthActionFlow
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.sessionstorage.test.aSessionData
+import io.element.android.libraries.spirallinks.InviteLookup
 import io.element.android.libraries.spirallinks.PendingInvite
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -507,6 +508,19 @@ class SpiralStartPresenterTest : RobolectricTest() {
         assertThat(authentication.cancels).isEqualTo(cancelsBefore + 1)
         eventSink(SpiralStartEvent.CreateAccount)
         assertThat(awaitUrl()).contains("spiral_invite=token")
+    }
+
+    @Test
+    fun `present - a dead invitation's words stand while there is no invitation, and none rides on the sign-up`() = startTest {
+        invites.value = PendingInvite("token")
+        awaitState { it.invite == StartInvite.Campaign }
+        inviteStore.dead.value = InviteLookup.Dead.UsedUp
+        advanceTimeBy(2.milliseconds)
+        assertThat(state.deadInvite).isNull()
+        invites.value = null
+        awaitState { it.invite == null && it.deadInvite == InviteLookup.Dead.UsedUp }
+        eventSink(SpiralStartEvent.CreateAccount)
+        assertThat(awaitUrl()).doesNotContain("spiral_invite")
     }
 
     // Operator, 2026-11-27: another invitation is offered, and replaces nothing until the person taps

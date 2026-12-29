@@ -108,7 +108,7 @@ class DefaultSpiralCatalogStore(
                 val matches = withContext(dispatchers.computation) { catalogs.digestMatches(fetched.bytes, sha256) }
                 if (matches) fetched else CatalogFile.Unusable.also { Timber.w("A catalogue file isn't the one its index describes") }
             }
-            else -> fetched
+            CatalogFile.TooLarge, CatalogFile.Unavailable, CatalogFile.Unusable -> fetched
         }
     }
 

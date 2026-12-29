@@ -8,14 +8,17 @@
 
 package io.element.android.libraries.push.impl.notifications
 
+import com.google.common.truth.Truth.assertThat
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.enterprise.test.FakeEnterpriseService
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.A_SESSION_ID_2
 import io.element.android.libraries.matrixmedia.test.FakeImageLoader
 import io.element.android.libraries.push.api.notifications.NotificationIdProvider
+import io.element.android.libraries.push.impl.notifications.factories.NotificationAccountParams
 import io.element.android.libraries.push.impl.notifications.fake.FakeActiveNotificationsProvider
 import io.element.android.libraries.push.impl.notifications.fake.FakeNotificationCreator
 import io.element.android.libraries.push.impl.notifications.fake.FakeNotificationDataFactory
@@ -29,6 +32,7 @@ import io.element.android.libraries.push.impl.notifications.fixtures.anInviteNot
 import io.element.android.libraries.push.impl.notifications.model.NotifiableEvent
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
+import io.element.android.libraries.sessionstorage.test.aSessionData
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
@@ -104,6 +108,37 @@ class NotificationRendererTest : RobolectricTest() {
             listOf(value(A_ROOM_ID.value), value(notificationIdProvider.getRoomInvitationNotificationId(A_SESSION_ID)), value(A_NOTIFICATION)),
             listOf(value(null), value(notificationIdProvider.getSummaryNotificationId(A_SESSION_ID)), value(A_SUMMARY_NOTIFICATION.notification))
         )
+    }
+
+    // AGENT-PLATFORM (1.0.5, Q11): with two accounts, the prefix names the account by the name the session store saved for it.
+    @Test
+    fun `with two accounts the notification is given the account's saved name`() = runTest {
+        var accountParams: NotificationAccountParams? = null
+        roomGroupMessageCreator.createRoomMessageResult = lambdaRecorder { params, _, _, _, _, _ ->
+            accountParams = params
+            A_NOTIFICATION
+        }
+        val renderer = createNotificationRenderer(
+            notificationDisplayer = notificationDisplayer,
+            notificationDataFactory = notificationDataFactory,
+            sessionStore = InMemorySessionStore(
+                // The current account second, so it is found by its ID and not by its place
+                initialList = listOf(
+                    aSessionData(sessionId = A_SESSION_ID_2.value, userDisplayName = "Bob"),
+                    aSessionData(sessionId = A_SESSION_ID.value, userDisplayName = "Olena"),
+                )
+            ),
+        )
+
+        renderer.render(
+            MatrixUser(A_SESSION_ID, MY_USER_DISPLAY_NAME, MY_USER_AVATAR_URL),
+            useCompleteNotificationFormat = USE_COMPLETE_NOTIFICATION_FORMAT,
+            eventsToProcess = listOf(aNotifiableMessageEvent()),
+            imageLoader = FakeImageLoader(),
+        )
+
+        assertThat(accountParams?.showSessionId).isTrue()
+        assertThat(accountParams?.accountLabel).isEqualTo("\u2068Olena\u2069")
     }
 
     private suspend fun renderEventsAsNotifications(events: List<NotifiableEvent>) {

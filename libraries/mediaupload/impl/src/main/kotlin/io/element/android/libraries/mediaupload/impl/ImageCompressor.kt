@@ -8,7 +8,6 @@
 
 package io.element.android.libraries.mediaupload.impl
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.exifinterface.media.ExifInterface
@@ -16,17 +15,15 @@ import dev.zacsweers.metro.Inject
 import io.element.android.libraries.androidutils.bitmap.calculateInSampleSize
 import io.element.android.libraries.androidutils.bitmap.resizeToMax
 import io.element.android.libraries.androidutils.bitmap.rotateToExifMetadataOrientation
-import io.element.android.libraries.androidutils.file.createTmpFile
+import io.element.android.libraries.androidutils.file.TempDirectory
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.extensions.runCatchingExceptions
-import io.element.android.libraries.di.annotations.ApplicationContext
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
 
 @Inject
 class ImageCompressor(
-    @ApplicationContext private val context: Context,
     private val dispatchers: CoroutineDispatchers,
 ) {
     /**
@@ -38,16 +35,16 @@ class ImageCompressor(
         inputStreamProvider: () -> InputStream,
         resizeMode: ResizeMode,
         mimeType: String,
+        into: TempDirectory,
         orientation: Int = ExifInterface.ORIENTATION_UNDEFINED,
         desiredQuality: Int = 78,
-        dir: File, // AGENT-PLATFORM: the pre-processing job's own folder
     ): Result<ImageCompressionResult> = withContext(dispatchers.io) {
         runCatchingExceptions {
             val format = mimeTypeToCompressFormat(mimeType)
             val extension = mimeTypeToCompressFileExtension(mimeType)
             val compressedBitmap = compressToBitmap(inputStreamProvider, resizeMode, orientation).getOrThrow()
             // Encode bitmap to the destination temporary file
-            val tmpFile = context.createTmpFile(baseDir = dir, extension = extension) // AGENT-PLATFORM: in the job's folder
+            val tmpFile = into.newFile(extension = extension)
             tmpFile.outputStream().use {
                 compressedBitmap.compress(format, desiredQuality, it)
             }

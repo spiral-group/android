@@ -11,6 +11,7 @@ package io.element.android.libraries.matrix.impl.verification
 import io.element.android.libraries.core.data.tryOrNull
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.verification.SpiralVerificationFailure
 import io.element.android.libraries.matrix.api.verification.SessionVerificationData
 import io.element.android.libraries.matrix.api.verification.SessionVerificationService
 import io.element.android.libraries.matrix.api.verification.SessionVerificationServiceListener
@@ -41,6 +42,7 @@ import org.matrix.rustcomponents.sdk.RecoveryState
 import org.matrix.rustcomponents.sdk.RecoveryStateListener
 import org.matrix.rustcomponents.sdk.SessionVerificationController
 import org.matrix.rustcomponents.sdk.SessionVerificationControllerDelegate
+import org.matrix.rustcomponents.sdk.SpiralVerificationException
 import org.matrix.rustcomponents.sdk.VerificationState
 import org.matrix.rustcomponents.sdk.VerificationStateListener
 import org.matrix.rustcomponents.sdk.use
@@ -59,10 +61,16 @@ class RustSessionVerificationService(
     private var currentVerificationRequest: VerificationRequest? = null
 
     private val encryptionService: Encryption = client.encryption()
+    @Volatile
     private lateinit var verificationController: SessionVerificationController
 
     private val _verificationFlowState = MutableStateFlow<VerificationFlowState>(VerificationFlowState.Initial)
     override val verificationFlowState = _verificationFlowState.asStateFlow()
+
+    // AGENT-PLATFORM: set before the state it is the reason of
+    @Volatile
+    override var spiralFailure: SpiralVerificationFailure? = null
+        private set
 
     private val _sessionVerifiedStatus = MutableStateFlow<SessionVerifiedStatus>(SessionVerifiedStatus.Unknown)
     override val sessionVerifiedStatus: StateFlow<SessionVerifiedStatus> = _sessionVerifiedStatus.asStateFlow()
@@ -116,6 +124,7 @@ class RustSessionVerificationService(
     private var listener: SessionVerificationServiceListener? = null
 
     private val initializationMutex = Mutex()
+    private val isDestroyed = AtomicBoolean(false)
 
     init {
         // Instantiate the verification controller when possible, this is needed to get incoming verification requests
@@ -173,7 +182,14 @@ class RustSessionVerificationService(
                 block()
             }
         }.onFailure {
-            Timber.e(it, "Failed to verify session")
+            // AGENT-PLATFORM: the SDK's error for one's own unconfirmed devices names them, so neither it nor its message is logged
+            if (it is SpiralVerificationException.OwnDevicesUnconfirmed) {
+                Timber.w("Failed to verify: a device of one's own isn't confirmed")
+                fail(SpiralVerificationFailure.OwnDevicesUnconfirmed)
+                return@onFailure
+            }
+            // AGENT-PLATFORM: a refused cancel or decline comes as the plain error, whose text names the other person and devices: only its kind is logged
+            Timber.e("Failed to verify session: %s", it.javaClass.simpleName)
             didFail()
         }
     }
@@ -191,6 +207,12 @@ class RustSessionVerificationService(
 
     override fun didFail() {
         Timber.e("Session verification failed with an unknown error")
+        fail(SpiralVerificationFailure.Other) // AGENT-PLATFORM: with its reason
+    }
+
+    // AGENT-PLATFORM: Element's DidFail, and why
+    private fun fail(reason: SpiralVerificationFailure) {
+        spiralFailure = reason
         _verificationFlowState.value = VerificationFlowState.DidFail
     }
 
@@ -238,6 +260,7 @@ class RustSessionVerificationService(
 
     override suspend fun reset(cancelAnyPendingVerificationAttempt: Boolean) {
         currentVerificationRequest = null
+        spiralFailure = null // AGENT-PLATFORM: with the state it was the reason of
         if (canVerify.value && cancelAnyPendingVerificationAttempt) {
             // Cancel any pending verification attempt
             tryOrNull { withContext(sessionDispatcher) { verificationController.cancelVerification() } }
@@ -247,12 +270,16 @@ class RustSessionVerificationService(
 
     fun destroy() {
         Timber.d("Destroying RustSessionVerificationService")
+        // Must be set before checking whether the controller exists, see `ensureEncryptionIsInitialized()`
+        isDestroyed.set(true)
         listener = null
         verificationStateListenerTaskHandle.cancelAndDestroy()
         recoveryStateListenerTaskHandle.cancelAndDestroy()
         if (this::verificationController.isInitialized) {
             verificationController.setDelegate(null)
+            verificationController.destroy()
         }
+        encryptionService.destroy()
     }
 
     private fun updateVerificationStatus() {
@@ -277,6 +304,14 @@ class RustSessionVerificationService(
             if (!this::verificationController.isInitialized) {
                 verificationController = client.getSessionVerificationController()
                 verificationController.setDelegate(this)
+
+                // `destroy()` may have run while the controller was being created, in which case it didn't see it.
+                // `destroy()` sets the flag before checking for the controller, and the controller is assigned before
+                // checking the flag here, so at least one of them destroys it.
+                if (isDestroyed.get() && !verificationController.uniffiIsDestroyed) {
+                    verificationController.setDelegate(null)
+                    verificationController.destroy()
+                }
             }
         }
     }

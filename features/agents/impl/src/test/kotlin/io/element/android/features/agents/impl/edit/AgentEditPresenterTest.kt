@@ -26,6 +26,7 @@ import io.element.android.libraries.agents.test.anAgentDetail
 import io.element.android.libraries.agents.test.anAgentPage
 import io.element.android.libraries.agents.test.anAgentSpace
 import io.element.android.libraries.agents.test.someAgentSpaces
+import io.element.android.libraries.androidutils.file.OutgoingFiles
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.core.mimetype.MimeTypes
@@ -43,10 +44,15 @@ import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.testWithLifecycleOwner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class AgentEditPresenterTest : RobolectricTest() {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     private val store = FakeAgentsStore()
     private val client = FakeMatrixClient()
     private val pickerProvider = FakePickerProvider()
@@ -274,6 +280,7 @@ class AgentEditPresenterTest : RobolectricTest() {
         pickerProvider = pickerProvider,
         mediaPreProcessor = mediaPreProcessor,
         temporaryUriDeleter = FakeTemporaryUriDeleter(deleteLambda = {}),
+        outgoingFiles = OutgoingFiles(temporaryFolder.root),
         mediaOptimizationConfigProvider = FakeMediaOptimizationConfigProvider(),
         permissionsPresenterFactory = FakePermissionsPresenterFactory(),
     )

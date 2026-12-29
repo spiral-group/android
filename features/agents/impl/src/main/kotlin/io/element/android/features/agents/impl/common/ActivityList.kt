@@ -150,7 +150,8 @@ internal fun ActivityItemRow(
     val row = item.row
     val reason = ActivityReasonText.of(row.policyReason, row.capability)?.let { stringResource(it.res()) }
     val room = item.room?.let { roomLabelText(it) }
-    val details = listOfNotNull(item.agentName, reason, relativeTime(row.createdAt, now), room).joinToString(" · ")
+    val details = listOfNotNull(item.agentName, reason, relativeTime(row.createdAt, now), room)
+        .joinToString(stringResource(SpiralStrings.common_call_length_separator))
     ListItem(
         modifier = modifier,
         onClick = onClick,

@@ -10,21 +10,15 @@ import io.element.android.libraries.agentplatform.api.model.AgentActivityEntry
 import io.element.android.libraries.agentplatform.api.model.ApprovalResponse
 import io.element.android.libraries.agentplatform.api.model.ApprovalStateResponse
 import io.element.android.libraries.agentplatform.api.model.NotificationsResponse
-import io.element.android.libraries.agentplatform.api.model.VerificationApprovalResponse
 import io.element.android.libraries.agentplatform.api.model.VisitorMessageResponse
 import io.element.android.libraries.agents.api.model.ActivityOutcome
 import io.element.android.libraries.agents.api.model.ActivityRow
 import io.element.android.libraries.agents.api.model.AgentId
-import io.element.android.libraries.agents.api.model.AgentVerification
-import io.element.android.libraries.agents.api.model.AgentVerificationState
 import io.element.android.libraries.agents.api.model.Approval
 import io.element.android.libraries.agents.api.model.ApprovalId
 import io.element.android.libraries.agents.api.model.ApprovalMessageDelivery
 import io.element.android.libraries.agents.api.model.ApprovalState
 import io.element.android.libraries.agents.api.model.NeedsAction
-import io.element.android.libraries.agents.api.model.NeedsActionItem
-import io.element.android.libraries.agents.api.model.SasEmoji
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.model.VisitorMessage
 import io.element.android.libraries.agents.api.model.VisitorMessageKind
 import io.element.android.libraries.agents.api.rules.ApprovalContext
@@ -34,14 +28,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** What waits and the visitors' entries only, so that a page of the hub and the badge's read of one moment are the same value. */
-internal fun NotificationsResponse.toNeedsAction(): NeedsAction {
-    val approvals = needsAction.approvals.map { NeedsActionItem.ApprovalCard(it.toApproval()) }
-    val verifications = needsAction.verifications.map { NeedsActionItem.VerificationRequest(it.toVerification()) }
-    return NeedsAction(
-        items = (approvals + verifications).sortedByDescending { it.createdAt }.toImmutableList(),
-        visitors = visitorMessages.map { it.toVisitorMessage() }.toImmutableList(),
-    )
-}
+internal fun NotificationsResponse.toNeedsAction() = NeedsAction(
+    approvals = needsAction.approvals.map { it.toApproval() }.sortedByDescending { it.createdAt }.toImmutableList(),
+    visitors = visitorMessages.map { it.toVisitorMessage() }.toImmutableList(),
+)
 
 internal fun AgentActivityEntry.toRow() = ActivityRow(
     id = id.lowercase(),
@@ -107,25 +97,4 @@ internal fun ApprovalResponse.toApproval(): Approval {
     )
 }
 
-internal fun VerificationApprovalResponse.toVerification() = AgentVerification(
-    id = VerificationId.of(id),
-    agentId = AgentId.of(agentId),
-    state = when (state) {
-        "pending_dh_exchange" -> AgentVerificationState.Waiting
-        "pending_owner" -> emojis
-            ?.takeIf { it.size == SAS_EMOJI_COUNT }
-            ?.let { AgentVerificationState.Review(it.map { emoji -> SasEmoji(emoji.glyph, emoji.description) }.toImmutableList()) }
-            ?: AgentVerificationState.Waiting
-        "awaiting_remote_done" -> AgentVerificationState.AwaitingRemoteDone
-        "confirmed" -> AgentVerificationState.Confirmed
-        "cancelled" -> AgentVerificationState.Cancelled(cancelCode)
-        else -> AgentVerificationState.Unknown
-    },
-    requesterId = requesterUserId,
-    requesterDeviceId = requesterDeviceId,
-    createdAt = createdAt,
-)
-
 private fun Any.text(key: String): String? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
-
-private const val SAS_EMOJI_COUNT = 7

@@ -11,15 +11,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withAnnotation
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.element.android.features.messages.impl.spiral.ui.LocalSpiralReadProgress
 import io.element.android.features.messages.impl.spiral.ui.SpiralChatBackground
 import io.element.android.features.messages.impl.spiral.ui.SpiralReadProgress
+import io.element.android.features.messages.impl.timeline.LocalTimelineEventRendererConfig
 import io.element.android.features.messages.impl.timeline.aTimelineItemDaySeparator
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
 import io.element.android.features.messages.impl.timeline.aTimelineItemReactions
@@ -50,6 +57,10 @@ import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.preview.ElementPreview
+import io.element.android.libraries.htmlrenderer.api.DocumentNode
+import io.element.android.libraries.htmlrenderer.api.HtmlMessageParser
+import io.element.android.libraries.htmlrenderer.api.MentionNodeContent
+import io.element.android.libraries.htmlrenderer.api.ParagraphNode
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.Timeline
@@ -70,6 +81,7 @@ import io.element.android.libraries.spiral.timeline.ReadProgressState
 import io.element.android.libraries.spiral.timeline.Reader
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 
 /** A timeline's rows as the room draws them, on its background: the look of W3 §§ 4–6 in one picture per case. */
 @Composable
@@ -131,7 +143,74 @@ internal fun SpiralTimelineGroupPreview() = SpiralTimelineSample(
         aRow(ME, "Booked it", TimelineItemGroupPosition.Middle, eventId = READ),
         aRow(ME, "See you on Friday at ten, by the main gate. It's a long walk from the station, so give yourself time.", TimelineItemGroupPosition.Middle),
         aRow(ME, "Ok", TimelineItemGroupPosition.Last, sendState = LocalEventSendState.Sending.Event),
-        aRow(ME, "Sending the packing list now", TimelineItemGroupPosition.None, sendState = LocalEventSendState.Failed.Unknown("")),
+        aRow(ME, "Sending the packing list now", TimelineItemGroupPosition.None, sendState = LocalEventSendState.Failed.Unknown("", isRecoverable = false)),
+    )
+)
+
+/** A mention in one's own bubble, in another's, and of the reader: each name reads on its pill (the staging walk, 2026-12-24). */
+@Preview(name = "Day", heightDp = 400)
+@Preview(name = "Night", heightDp = 400, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+internal fun SpiralTimelineMentionsPreview() = CompositionLocalProvider(
+    LocalTimelineEventRendererConfig provides LocalTimelineEventRendererConfig.current.copy(isComposeRendererEnabled = true, currentUserId = UserId(ME.first)),
+) {
+    SpiralTimelineSample(
+        persistentListOf(
+            aRow(ME, content = aMention(HELENA, "ask Helena if Friday works"), position = TimelineItemGroupPosition.None),
+            aRow(HELENA, content = aMention(JACOB, "does Friday work for you?"), position = TimelineItemGroupPosition.First),
+            aRow(HELENA, content = aMention(ME, "it does"), position = TimelineItemGroupPosition.Last),
+        )
+    )
+}
+
+/** A link in one's own bubble, where it has the text's ink and is underlined, and in another's: found by the app, under words, struck out. */
+@Preview(name = "Day", heightDp = 400)
+@Preview(name = "Night", heightDp = 400, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+internal fun SpiralTimelineLinksPreview() = CompositionLocalProvider(
+    LocalTimelineEventRendererConfig provides LocalTimelineEventRendererConfig.current.copy(isComposeRendererEnabled = true),
+) {
+    SpiralTimelineSample(
+        persistentListOf(
+            aRow(ME, content = aLink(), position = TimelineItemGroupPosition.None),
+            aRow(HELENA, content = aLink(), position = TimelineItemGroupPosition.None),
+        )
+    )
+}
+
+private fun aLink() = aTimelineItemTextContent(body = "The plan is on example.org, the map is here, not on old.example.org").copy(
+    messageTree = DocumentNode(
+        persistentListOf(
+            ParagraphNode(
+                text = buildAnnotatedString {
+                    append("The plan is on example.org, the map is ")
+                    withAnnotation(HtmlMessageParser.LINK_ANNOTATION_TAG, "https://example.org/map") { append("here") }
+                    append(", not on ")
+                    withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append("old.example.org") }
+                },
+                inlineContent = persistentMapOf(),
+            )
+        )
+    )
+)
+
+private fun aMention(person: Pair<String, String>, words: String) = aTimelineItemTextContent(body = "${person.second} $words").copy(
+    messageTree = DocumentNode(
+        persistentListOf(
+            ParagraphNode(
+                text = buildAnnotatedString {
+                    appendInlineContent("mention_0", person.first)
+                    append(" $words")
+                },
+                inlineContent = persistentMapOf(
+                    "mention_0" to MentionNodeContent.User(
+                        displayText = "@${person.second}",
+                        userId = UserId(person.first),
+                        permalinkUrl = "https://matrix.to/#/${person.first}",
+                    )
+                ),
+            )
+        )
     )
 )
 
@@ -343,7 +422,30 @@ internal fun SpiralTimelineNotTranslatedPreview() = SpiralTimelineSample(
     )
 )
 
+/**
+ * An assistant's reply that says it is AI (docs/DESIGNS/ai-notice-line-1.0.5.png): a long and a short one, one under a quote, one the
+ * server didn't mark, and one written the other way.
+ */
+@Preview(name = "Day", heightDp = 900)
+@Preview(name = "Night", heightDp = 900, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+internal fun SpiralTimelineAiNoticePreview() = SpiralTimelineSample(
+    persistentListOf(
+        aRow(ME, "How do I congratulate a colleague?", TimelineItemGroupPosition.None),
+        aNoticedRow("Congratulations on the new role! You earned it, and I'm glad your work was noticed. Shall I make it warmer?"),
+        aRow(ME, "Yes, a little", TimelineItemGroupPosition.None),
+        aRow(ASSISTANT, "So happy for you! Good luck in the new place.", TimelineItemGroupPosition.None),
+        aRow(HELENA, "Who has the tickets?", TimelineItemGroupPosition.None),
+        aNoticedRow("Helena does", quote = true),
+        aNoticedRow("כן"),
+    )
+)
+
+private fun aNoticedRow(body: String, quote: Boolean = false) =
+    aRow(ASSISTANT, position = TimelineItemGroupPosition.None, content = aTimelineItemTextContent(body = body).copy(hasAiNotice = true), quote = quote)
+
 private val ME = "@me:spiral.md" to "Me"
+private val ASSISTANT = "@assistant-olena:spiral.md" to "Olena · assistant"
 private val TRANSLATOR = "@assistant-translator:spiral.md" to "Translator"
 private val HELENA = "@helena:spiral.md" to "Helena Ortiz"
 private val JACOB = "@jacob:spiral.md" to "Jacob"

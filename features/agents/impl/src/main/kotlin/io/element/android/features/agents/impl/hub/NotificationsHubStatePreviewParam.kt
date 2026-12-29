@@ -15,7 +15,6 @@ import io.element.android.libraries.agents.api.model.ActivityOutcome
 import io.element.android.libraries.agents.api.model.ActivityRow
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.ApprovalId
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.model.VisitorMessage
 import io.element.android.libraries.agents.api.model.VisitorMessageKind
 import io.element.android.libraries.platformsync.api.SyncLine
@@ -35,7 +34,6 @@ class NotificationsHubStatePreviewParam : PreviewParameterProvider<Notifications
                 needsAction = HubNeedsAction.Rows(
                     persistentListOf(
                         anApprovalRow(),
-                        aVerificationRow(),
                         anApprovalRow(id = "2", detail = ApprovalRowDetail.Room(RoomLabel.AConversation), longPreview = true)
                     )
                 ),
@@ -88,19 +86,12 @@ private fun anApprovalRow(
     id: String = "1",
     detail: ApprovalRowDetail? = ApprovalRowDetail.Person("Olena Kovalenko"),
     longPreview: Boolean = false,
-) = NeedsActionRow.Approval(
+) = NeedsActionRow(
     id = ApprovalId.of("01933f2a-7c2e-7b44-9a51-00000000000$id"),
     agentName = "Ann's assistant",
     preview = if (longPreview) "Thanks for writing! ".repeat(8).trim().take(160) + "…" else "Hi! Ann is away this week; I'll pass your question on.",
     detail = detail,
     createdAt = PREVIEW_NOW - 5.minutes,
-)
-
-private fun aVerificationRow() = NeedsActionRow.Verification(
-    id = VerificationId.of("01933f2a-7c2e-7b44-9a51-00000000000b"),
-    requesterId = "@bob:spiral.md",
-    deviceId = "QWERTYUIOP",
-    createdAt = PREVIEW_NOW - 2.hours,
 )
 
 private fun aVisitorRow(

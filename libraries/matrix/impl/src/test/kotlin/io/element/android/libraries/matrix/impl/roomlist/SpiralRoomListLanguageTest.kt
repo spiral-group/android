@@ -8,6 +8,7 @@ package io.element.android.libraries.matrix.impl.roomlist
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoom
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomList
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListEntriesWithDynamicAdaptersResult
@@ -43,6 +44,7 @@ class SpiralRoomListLanguageTest {
                 override fun current() = "en"
                 override val changes = switched
             },
+            roomInfoMapper = aRoomInfoMapper(),
         )
         sut.createRoomList(
             pageSize = 10,

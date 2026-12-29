@@ -32,6 +32,7 @@ import io.element.android.libraries.permissions.test.FakePermissionStateProvider
 import io.element.android.services.toolbox.test.sdk.FakeBuildVersionSdkIntProvider
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.node.TestParentNode
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -110,6 +111,27 @@ class SpiralFtueFlowNodeTest {
         service.confirmationCallback().onDone()
         settle()
         assertThat(service.step.value).isEqualTo(StepState.Done)
+    }
+
+    // A key given, then Back or a secret that wasn't imported: the choices are here again, and the device is verified a moment later
+    @Test
+    fun `verified once the choices are back leads on, and nothing is asked again`() = runTest {
+        val verification = FakeSessionVerificationService(SessionVerifiedStatus.NotVerified)
+        val service = createService(verification = verification)
+        val steps = mutableListOf<StepState>()
+        backgroundScope.launch { service.step.collect { steps += it } }
+        val backstack = BackStack<NavTarget>(initialElement = NavTarget.Root, savedStateMap = null)
+        backgroundScope.launch { backstack.elements.collect { service.onConfirmationOpen(isConfirmationOpen(it)) } }
+        settle()
+        backstack.push(NavTarget.EnterRecoveryKey)
+        settle()
+        backstack.pop()
+        settle()
+        assertThat(steps.last()).isEqualTo(StepState.Page(SpiralFtueStep.IdentityConfirmation))
+        steps.clear()
+        verification.emitVerifiedStatus(SessionVerifiedStatus.Verified)
+        settle()
+        assertThat(steps).containsExactly(StepState.Done)
     }
 
     @Test

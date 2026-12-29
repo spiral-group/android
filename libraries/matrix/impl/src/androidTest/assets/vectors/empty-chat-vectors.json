@@ -1,0 +1,125 @@
+{
+ "about": "What spiral_empty_chat (the FFI, 1.0.5) answers for a room's name as the SDK gives it. Written by hand from RoomDisplayName's Display and its rules, not computed by the code under test.",
+ "format": "Each case is {name, display_name, raw_name, canonical_alias, expect}. `expect` is null (show display_name as it is), \"nobody_known\", or {\"was\": names}.",
+ "cases": [
+  {
+   "name": "the other person left",
+   "display_name": "Empty Room (was Olena)",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": {
+    "was": "Olena"
+   }
+  },
+  {
+   "name": "several left",
+   "display_name": "Empty Room (was Olena, Taras)",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": {
+    "was": "Olena, Taras"
+   }
+  },
+  {
+   "name": "a name with brackets",
+   "display_name": "Empty Room (was Olena (work))",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": {
+    "was": "Olena (work)"
+   }
+  },
+  {
+   "name": "a name in Cyrillic",
+   "display_name": "Empty Room (was Олена Коваль)",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": {
+    "was": "Олена Коваль"
+   }
+  },
+  {
+   "name": "a person called like an empty chat left",
+   "display_name": "Empty Room (was Empty Room (was Olena))",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": {
+    "was": "Empty Room (was Olena)"
+   }
+  },
+  {
+   "name": "nobody was ever there",
+   "display_name": "Empty Room",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": "nobody_known"
+  },
+  {
+   "name": "an empty name is no name",
+   "display_name": "Empty Room (was Olena)",
+   "raw_name": "",
+   "canonical_alias": null,
+   "expect": {
+    "was": "Olena"
+   }
+  },
+  {
+   "name": "a chat with the other person",
+   "display_name": "Olena",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": null
+  },
+  {
+   "name": "a name that only begins so",
+   "display_name": "Empty Room for rent",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": null
+  },
+  {
+   "name": "another case of letters",
+   "display_name": "Empty room",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": null
+  },
+  {
+   "name": "cut before the bracket",
+   "display_name": "Empty Room (was Olena",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": null
+  },
+  {
+   "name": "somebody called a chat so",
+   "display_name": "Empty Room",
+   "raw_name": "Empty Room",
+   "canonical_alias": null,
+   "expect": null
+  },
+  {
+   "name": "somebody called a chat so, with a name in it",
+   "display_name": "Empty Room (was Olena)",
+   "raw_name": "Empty Room (was Olena)",
+   "canonical_alias": null,
+   "expect": null
+  },
+  {
+   "name": "a chat with an address",
+   "display_name": "Empty Room",
+   "raw_name": null,
+   "canonical_alias": "#empty:spiral.md",
+   "expect": null
+  },
+  {
+   "name": "a present person called like an empty chat: accepted, the name alone can't tell them apart",
+   "display_name": "Empty Room (was Olena)",
+   "raw_name": null,
+   "canonical_alias": null,
+   "expect": {
+    "was": "Olena"
+   }
+  }
+ ]
+}

@@ -69,7 +69,7 @@ class DefaultInviteLookupServiceTest {
     @Test
     fun `the status code says nothing, the body does`() = runTest {
         server.enqueue(MockResponse().setResponseCode(410).setBody("""{"state":"expired","inviter":null}"""))
-        assertThat(service().lookup("T1234")).isEqualTo(InviteLookup.Dead)
+        assertThat(service().lookup("T1234")).isEqualTo(InviteLookup.Dead.Expired)
         server.enqueue(MockResponse().setResponseCode(503))
         assertThat(service().lookup("T1234")).isEqualTo(InviteLookup.Failed)
     }

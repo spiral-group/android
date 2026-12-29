@@ -128,6 +128,7 @@ fun DependencyHandlerScope.allLibrariesImpl() {
     implementation(project(":libraries:agents:impl")) // AGENT-PLATFORM: the agents' store and repositories
     implementation(project(":libraries:feed:impl")) // AGENT-PLATFORM: the feed's service, store and caches
     implementation(project(":libraries:spiralpush:impl")) // AGENT-PLATFORM: Spiral's notification channels and pushes (A13)
+    implementation(project(":libraries:spiralcontacts:impl")) // AGENT-PLATFORM: phone lookup's match store and matcher (T2)
 }
 
 fun DependencyHandlerScope.allServicesImpl(project: Project) {

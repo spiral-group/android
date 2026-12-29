@@ -35,8 +35,11 @@ import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.designsystem.utils.snackbar.SpiralSnackbarText
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.FakeMatrixClient
+import io.element.android.libraries.matrix.test.spiral.FakeSpiralClient
+import io.element.android.libraries.matrix.test.spiral.accountKinds
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.tests.testutils.FakeLifecycleOwner
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
@@ -71,8 +74,9 @@ class SpiralProfilePresenterTest {
         unblock: (String) -> AgentsResult<Unit> = { AgentsResult.Success(Unit) },
         recorder: Recorder = Recorder(),
         peoplePresence: FakePeoplePresence = FakePeoplePresence(),
+        accountKind: (String) -> SpiralAccountKind = accountKinds(),
     ): Presenter<SpiralProfileState> {
-        val client = FakeMatrixClient().apply {
+        val client = FakeMatrixClient(spiral = FakeSpiralClient(accountKindResult = accountKind)).apply {
             if (profileRead) givenGetProfileResult(userId, Result.success(MatrixUser(userId, "Bob")))
         }
         val platform = FakeAgentPlatformClient(
@@ -111,7 +115,7 @@ class SpiralProfilePresenterTest {
     private fun erased(contact: String, count: Int) = DeleteMemoryResponse(
         contactMxid = contact,
         deletedCount = count,
-        erased = ContactErasureCountsBody(0, 0, 0, 0, count, 0, 0, 0, 0, 0, 0, 0),
+        erased = ContactErasureCountsBody(0, 0, 0, 0, count, 0, 0, 0, 0, 0, 0),
         status = "purged",
     )
 
@@ -131,6 +135,23 @@ class SpiralProfilePresenterTest {
             assertThat(presence.people.toSet()).containsExactly(bob)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `a profile has a presence line unless Rust calls its person a bridge, or it is one's own`() = runTest {
+        suspend fun hasLine(kind: SpiralAccountKind, isOwn: Boolean = false): Boolean {
+            var line: Boolean? = null
+            presenter(profile = aUserProfileState(userId = bob, isCurrentUser = isOwn), accountKind = accountKinds(bob.value to kind)).testOnScreen {
+                line = consumeItemsUntilPredicate { !it.isLoading }.last().hasPresenceLine
+                cancelAndIgnoreRemainingEvents()
+            }
+            return line!!
+        }
+        assertThat(hasLine(SpiralAccountKind.BRIDGE)).isFalse()
+        assertThat(hasLine(SpiralAccountKind.PERSON)).isTrue()
+        assertThat(hasLine(SpiralAccountKind.AGENT)).isTrue()
+        assertThat(hasLine(SpiralAccountKind.SERVICE)).isTrue()
+        assertThat(hasLine(SpiralAccountKind.PERSON, isOwn = true)).isFalse()
     }
 
     @Test
@@ -188,21 +209,20 @@ class SpiralProfilePresenterTest {
     }
 
     @Test
-    fun `the own assistant hides Verify and erase, someone else's offers both, while reading neither`() = runTest {
+    fun `no agent offers Verify, only someone else's offers erase`() = runTest {
         val cases = listOf(
-            AgentOwnership.Own(anAgentCard(userId = assistant)) to Triple(false, false, true),
-            AgentOwnership.Own(anAgentCard(userId = assistant, kind = AgentKind.Other)) to Triple(false, false, true),
-            AgentOwnership.SomeoneElses to Triple(true, true, false),
-            AgentOwnership.Unknown(isReading = true) to Triple(false, false, false),
-            AgentOwnership.Unknown(isReading = false) to Triple(true, false, false),
+            AgentOwnership.Own(anAgentCard(userId = assistant)) to Pair(false, true),
+            AgentOwnership.Own(anAgentCard(userId = assistant, kind = AgentKind.Other)) to Pair(false, true),
+            AgentOwnership.SomeoneElses to Pair(true, false),
+            AgentOwnership.Unknown(isReading = true) to Pair(false, false),
+            AgentOwnership.Unknown(isReading = false) to Pair(false, false),
         )
         for ((ownership, expected) in cases) {
             val store = FakeAgentsStore().apply { givenOwnership(assistant, ownership) }
             presenter(userId = assistant, store = store).testOnScreen {
                 val state = consumeItemsUntilPredicate { !it.isLoading }.last()
-                val (verify, erase, own) = expected
-                assertThat(state.agent!!.offersVerify).isEqualTo(verify)
-                assertThat(state.offersVerify).isEqualTo(verify)
+                val (erase, own) = expected
+                assertThat(state.offersVerify).isFalse()
                 assertThat(state.memory != EraseMemoryState.Hidden).isEqualTo(erase)
                 assertThat(state.agent!!.isOwn).isEqualTo(own)
                 assertThat(state.agent!!.isAssistant).isTrue()

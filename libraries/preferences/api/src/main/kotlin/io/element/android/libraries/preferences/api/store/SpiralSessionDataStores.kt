@@ -37,4 +37,16 @@ enum class SpiralSessionFile(val fileName: String) {
 
     /** Interactive posts' private corners: one JSON object per post, kept on this phone only (W9 § 3.2). */
     PostPrivate("spiral-post-private"),
+
+    /** Whether the account has a phone number, without the number. */
+    OwnPhoneNumber("spiral-own-phone-number"),
+
+    /** Whether the account was told what is sent of the phone's contacts, and went on. */
+    ContactsWords("spiral-contacts-words"),
+
+    /** Which link to confirm a phone number the account asked for last, by its nonce. */
+    PhoneLink("spiral-phone-link"),
+
+    /** The Matrix user IDs of the account's own assistants, as the platform's list had them last. */
+    OwnAgents("spiral-own-agents"),
 }

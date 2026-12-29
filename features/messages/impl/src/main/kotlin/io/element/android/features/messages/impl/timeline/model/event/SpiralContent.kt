@@ -12,7 +12,7 @@ import io.element.android.libraries.agents.api.tools.ToolsRow
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.MediaSource
-import io.element.android.libraries.spiral.timeline.CallFacts
+import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.spiral.timeline.CallSummary
 import io.element.android.libraries.spiral.timeline.SpiralNotice
 
@@ -81,6 +81,8 @@ data class SpiralCallSummaryContent(val summary: CallSummary, override val plain
  * @property artifactSha256 the digest of the code it runs (W9 § 2).
  * @property artifactSource where that code is kept; none: the post can only show its card.
  * @property isEdited whether «Update the post» replaced it (I6 § 2.7): its time says «edited», as a message's does.
+ * @property cameInClear the event reached this device without encryption (the SDK's fact); whether it runs is Rust's answer with the
+ *   room's encryption (rings-and-clear-posts-1.0.5 § B1).
  */
 data class SpiralPostContent(
     val title: String,
@@ -94,6 +96,7 @@ data class SpiralPostContent(
     val artifactSha256: String = "",
     val artifactSource: MediaSource? = null,
     override val isEdited: Boolean = false,
+    val cameInClear: Boolean = false,
 ) : SpiralContent, TimelineItemEventMutableContent {
     override val type: String = "SpiralPostContent"
     override val isMessage: Boolean = true
@@ -107,6 +110,7 @@ data class SpiralPostContent(
  * @property plainBody the fallback text.
  * @property displayAspect the card's shape, width over height: the SDK's reading of the draft's `aspect`.
  * @property draft what Send, Update and «Code» need; none for a draft that isn't on the server yet.
+ * @property cameInClear the event reached this device without encryption; as a post's (rings-and-clear-posts-1.0.5 § B2).
  */
 data class SpiralDraftContent(
     val title: String,
@@ -114,6 +118,7 @@ data class SpiralDraftContent(
     override val plainBody: String,
     val displayAspect: Double = 1.0,
     val draft: SpiralDraft? = null,
+    val cameInClear: Boolean = false,
 ) : SpiralContent {
     override val type: String = "SpiralDraftContent"
     override val isMessage: Boolean = true
@@ -126,8 +131,21 @@ data class SpiralGeneratingContent(val body: String, val sinceMillis: Long) : Sp
     override val isMessage: Boolean = false
 }
 
-/** A call's tile (W3 § 9); how it reads depends on whether the room is a DM, which is decided where it is drawn. Not a message. */
-data class SpiralCallTileContent(val facts: CallFacts) : SpiralContent {
+/**
+ * A call's tile (W3 § 9): the event as the SDK maps it, for Rust to say what it amounts to (`SpiralCallRules`, 1.0.5). Whether the room is
+ * a DM is read where it is drawn, so an agent joining a chat makes its calls group calls without the row being rebuilt. Not a message.
+ *
+ * @property notify the event's content.
+ * @property sender who rang.
+ * @property ringTsMillis the event's timestamp, a local echo's too: my own ring reads as ringing for its lifetime from then.
+ * @property sendFailed the event is a local echo the send queue gave up on: it rings for nobody.
+ */
+data class SpiralCallTileContent(
+    val notify: CallNotifyContent,
+    val sender: UserId,
+    val ringTsMillis: Long,
+    val sendFailed: Boolean,
+) : SpiralContent {
     override val type: String = "SpiralCallTileContent"
     override val plainBody: String? = null
     override val isMessage: Boolean = false

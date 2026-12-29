@@ -14,6 +14,7 @@ import io.element.android.libraries.matrix.api.user.MatrixUser
 internal fun SettingsTarget.toNavTarget(currentUser: MatrixUser): LoggedInFlowNode.NavTarget = when (this) {
     SettingsTarget.EditProfile -> LoggedInFlowNode.NavTarget.Settings(InitialTarget.EditProfile(currentUser))
     SettingsTarget.InviteToSpiral -> LoggedInFlowNode.NavTarget.SpiralInvite
+    SettingsTarget.PhoneNumber -> LoggedInFlowNode.NavTarget.Settings(InitialTarget.PhoneNumber)
     SettingsTarget.Encryption -> LoggedInFlowNode.NavTarget.SecureBackup()
     SettingsTarget.ScreenLock -> LoggedInFlowNode.NavTarget.Settings(InitialTarget.ScreenLock)
     SettingsTarget.Security -> LoggedInFlowNode.NavTarget.Settings(InitialTarget.Security)

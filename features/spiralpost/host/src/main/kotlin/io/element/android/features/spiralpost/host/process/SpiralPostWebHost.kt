@@ -114,6 +114,9 @@ class SpiralPostWebHost(
     }
     val bytes = SpiralPostBytes(assets::read, shellPolicy)
 
+    /** A post's console text reaches the log in a debuggable build only (`SpiralPostConsoleLog`). */
+    private val keepsPostText = SpiralPostConsoleLog.keepsPostText(context.applicationInfo)
+
     var isAlive = true
         private set
 
@@ -242,8 +245,8 @@ class SpiralPostWebHost(
             }
             "log" -> {
                 val body = json["body"] as? JsonObject ?: return
-                // Debug builds only (`:posts` plants no tree in release): a post's console may hold what people wrote
-                Timber.d("post console ${SpiralPostWire.cut(body.string("level") ?: "log", 16)}: ${SpiralPostWire.cut(body.string("text") ?: "")}")
+                // A post's console may hold what people wrote: its words only in a debuggable build (`:posts` plants no tree in release)
+                Timber.d(SpiralPostConsoleLog.shellLine(body.string("level") ?: "log", body.string("text") ?: "", keepsPostText))
             }
         }
     }
@@ -370,7 +373,7 @@ class SpiralPostWebHost(
         override fun onShowCustomView(view: View, callback: CustomViewCallback) = callback.onCustomViewHidden()
 
         override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-            Timber.d("post console: ${SpiralPostWire.cut(message.message() ?: "")}")
+            Timber.d(SpiralPostConsoleLog.pageLine(message.message() ?: "", keepsPostText))
             return true
         }
     }

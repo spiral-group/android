@@ -11,25 +11,19 @@ package io.element.android.libraries.push.impl.notifications
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.core.extensions.runCatchingExceptions
-import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.exception.NotificationResolverException
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.notification.NotificationContent
 import io.element.android.libraries.matrix.api.notification.NotificationData
 import io.element.android.libraries.matrix.api.notification.RtcNotificationType
-import io.element.android.libraries.matrix.api.spiral.rtc.isOtherDeviceOfMineInCall
 import io.element.android.libraries.matrix.api.timeline.item.event.EventType
 import io.element.android.libraries.push.impl.R
 import io.element.android.libraries.push.impl.notifications.model.NotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableRingingCallEvent
 import io.element.android.libraries.spiral.strings.SpiralStrings
-import io.element.android.services.appnavstate.api.AppForegroundStateService
 import io.element.android.services.toolbox.api.strings.StringProvider
-import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * Helper to resolve a valid [NotifiableEvent] from a [NotificationData].
@@ -40,7 +34,9 @@ interface CallNotificationEventResolver {
      * @param sessionId the current session id
      * @param notificationData the notification data
      * @param forceNotify `true` to force the notification to be non-ringing, `false` to use the default behaviour. Default is `false`.
+     * AGENT-PLATFORM: `true` says too that a ring is over: nothing is asked or waited for.
      * @param duringCall AGENT-PLATFORM: a missed ring while another Spiral call was live says so (W7 § 8.3).
+     * @param landedAt AGENT-PLATFORM: when the push came to this phone, on its clock; null when that isn't known.
      * @return a [NotifiableEvent] if the notification data is a call notification, null otherwise
      */
     suspend fun resolveEvent(
@@ -48,62 +44,34 @@ interface CallNotificationEventResolver {
         notificationData: NotificationData,
         forceNotify: Boolean = false,
         duringCall: Boolean = false, // AGENT-PLATFORM
+        landedAt: Long? = null, // AGENT-PLATFORM
     ): Result<NotifiableEvent>
 }
 
 @ContributesBinding(AppScope::class)
 class DefaultCallNotificationEventResolver(
     private val stringProvider: StringProvider,
-    private val appForegroundStateService: AppForegroundStateService,
-    private val clientProvider: MatrixClientProvider,
+    private val spiralPushedRings: SpiralPushedRings, // AGENT-PLATFORM: in place of the app's state and the client, which it reads
 ) : CallNotificationEventResolver {
     override suspend fun resolveEvent(
         sessionId: SessionId,
         notificationData: NotificationData,
         forceNotify: Boolean,
         duringCall: Boolean, // AGENT-PLATFORM
+        landedAt: Long?, // AGENT-PLATFORM
     ): Result<NotifiableEvent> = runCatchingExceptions {
         val content = notificationData.content as? NotificationContent.MessageLike.RtcNotification
             ?: throw NotificationResolverException.UnknownError("content is not a call notify")
 
-        // AGENT-PLATFORM: the registry alone writes hasRingingCall (K1-K3 § 6.3 row 6); the wait below keeps sync on with its own
-        // flag, saved and given back the same way, which SyncOrchestrator reads too
-        val previousSyncingStatus = appForegroundStateService.isSyncingNotificationEvent.value
-        // AGENT-PLATFORM: whether the ring's call still runs, and whether I am in it (answered on another device)
-        val roomCall = runCatchingExceptions {
-            if (content.type == RtcNotificationType.RING) {
-                appForegroundStateService.updateIsSyncingNotificationEvent(true) // AGENT-PLATFORM
-
-                val client = clientProvider.getOrRestore(
-                    sessionId
-                ).getOrNull() ?: throw NotificationResolverException.UnknownError("Session $sessionId not found")
-                // AGENT-PLATFORM: a room this device doesn't know yet rings on the event's own time (W1 § 3.3, K1-K3 § 6.3 row 7):
-                // the registry ends the ring when the call turns out to be over
-                val room = client.getRoom(notificationData.roomId) ?: return@runCatchingExceptions RingRoomCall(isActive = true, isMine = false)
-                // Give a few seconds for the room info flow to catch up with the sync, if needed - this is usually instant
-                // AGENT-PLATFORM: 5 s, as iOS
-                room.use {
-                    val info = withTimeoutOrNull(RING_ROOM_WAIT) { it.roomInfoFlow.firstOrNull { info -> info.hasRoomCall } } ?: it.roomInfoFlow.value
-                    RingRoomCall(
-                        isActive = info.hasRoomCall,
-                        // AGENT-PLATFORM: «mine» is another device of mine, by the call's memberships with their devices: this device's
-                        // own membership, still there after its call, is no answer elsewhere, nor is a read that failed (ANDROID-PLAN K3)
-                        isMine = sessionId in info.activeRoomCallParticipants && it.isOtherDeviceOfMineInCall(client.deviceId) == true,
-                    )
-                }
-            } else {
-                // If the call notification is not of ringing type, we don't need to check if the call is active
-                RingRoomCall(isActive = false, isMine = false)
-            }
-        }.getOrDefault(RingRoomCall(isActive = false, isMine = false))
-        // We no longer need the sync service to be active because of a call notification.
-        if (content.type == RtcNotificationType.RING) appForegroundStateService.updateIsSyncingNotificationEvent(previousSyncingStatus) // AGENT-PLATFORM
-        val isRoomCallActive = roomCall.isActive
+        // AGENT-PLATFORM: whether a ring rings is Rust's to say, as on iPhone, not the room's flag (SpiralPushedRings, Android 1.0.1)
+        val ring = if (content.type == RtcNotificationType.RING) {
+            spiralPushedRings.read(sessionId, notificationData, content, isOver = forceNotify, landedAt = landedAt)
+        } else {
+            null
+        }
 
         notificationData.run {
-            // AGENT-PLATFORM: a ring already answered on another device of mine doesn't ring here (K1-K3 § 6.3)
-            val ringsHere = isRoomCallActive && !roomCall.isMine
-            if (content.type == RtcNotificationType.RING && ringsHere && !forceNotify) { // AGENT-PLATFORM
+            if (ring == SpiralPushedRing.RINGS) { // AGENT-PLATFORM
                 Timber.d("Ringing call notification intent ${content.callIntent} in room $roomId")
                 NotifiableRingingCallEvent(
                     sessionId = sessionId,
@@ -132,7 +100,7 @@ class DefaultCallNotificationEventResolver(
                     expirationTimestamp = content.expirationTimestampMillis,
                 )
             } else {
-                Timber.d("Event $eventId is call notify but should not ring: $isRoomCallActive, notify: ${content.type}")
+                Timber.d("Event $eventId is call notify but should not ring: $ring, notify: ${content.type}") // AGENT-PLATFORM
                 // Create a simple message notification event
                 buildNotifiableMessageEvent(
                     sessionId = sessionId,
@@ -140,7 +108,7 @@ class DefaultCallNotificationEventResolver(
                     roomId = roomId,
                     eventId = eventId,
                     // AGENT-PLATFORM: a ring I answered on another device is no news: silent (W7 § 8.2.7)
-                    noisy = !(content.type == RtcNotificationType.RING && roomCall.isMine),
+                    noisy = ring != SpiralPushedRing.ANSWERED_ELSEWHERE,
                     timestamp = this.timestamp,
                     senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId),
                     body = if (content.type == RtcNotificationType.RING && duringCall) {
@@ -156,6 +124,7 @@ class DefaultCallNotificationEventResolver(
                     },
                     roomName = roomDisplayName,
                     roomIsDm = isDm,
+                    canSendMessage = canSendMessage,
                     roomAvatarPath = roomAvatarUrl,
                     senderAvatarPath = senderAvatarUrl,
                     type = EventType.RTC_NOTIFICATION,
@@ -164,9 +133,3 @@ class DefaultCallNotificationEventResolver(
         }
     }
 }
-
-/** AGENT-PLATFORM: what a ring's room said: its call runs; this user is in it (another device answered). */
-private data class RingRoomCall(val isActive: Boolean, val isMine: Boolean)
-
-/** AGENT-PLATFORM: how long a ring's room may take to show its call (iOS's 5 s). */
-private val RING_ROOM_WAIT = 5.seconds

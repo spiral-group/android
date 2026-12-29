@@ -8,6 +8,7 @@
 
 package io.element.android.features.reportroom.impl
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.reportroom.impl.fakes.FakeReportRoom
 import io.element.android.libraries.agents.api.AssistantChatGuard // AGENT-PLATFORM
@@ -29,7 +30,7 @@ class ReportRoomPresenterTest {
         val presenter = createReportRoomPresenter()
         presenter.test {
             awaitItem().also { state ->
-                assertThat(state.reason).isEmpty()
+                assertThat(state.reason.text.toString()).isEmpty()
                 assertThat(state.leaveRoom).isFalse()
                 assertThat(state.reportAction).isEqualTo(AsyncAction.Uninitialized)
                 assertThat(state.canReport).isFalse()
@@ -42,13 +43,13 @@ class ReportRoomPresenterTest {
         val presenter = createReportRoomPresenter()
         presenter.test {
             awaitItem().also { state ->
-                assertThat(state.reason).isEmpty()
+                assertThat(state.reason.text.toString()).isEmpty()
                 assertThat(state.canReport).isFalse()
                 assertThat(state.leaveRoom).isFalse()
-                state.eventSink(ReportRoomEvent.UpdateReason("Spam"))
+                state.reason.setTextAndPlaceCursorAtEnd("Spam")
             }
             awaitItem().also { state ->
-                assertThat(state.reason).isEqualTo("Spam")
+                assertThat(state.reason.text.toString()).isEqualTo("Spam")
                 assertThat(state.canReport).isTrue()
                 assertThat(state.leaveRoom).isFalse()
                 state.eventSink(ReportRoomEvent.ToggleLeaveRoom)

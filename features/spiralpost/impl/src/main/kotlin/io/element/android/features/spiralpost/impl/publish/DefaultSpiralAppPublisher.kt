@@ -17,6 +17,7 @@ import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.matrix.api.spiral.events.sendLogDescription
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppPosts
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralArtifactOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackRefusal
@@ -58,7 +59,7 @@ class DefaultSpiralAppPublisher(
             },
             onFailure = {
                 if (it is CancellationException) throw it
-                Timber.w("An interactive post couldn't be sent: ${it.javaClass.simpleName}")
+                Timber.w("An interactive post couldn't be sent: ${it.sendLogDescription}")
                 Result.failure(SpiralAppPublishException.Send(it))
             },
         )
@@ -78,7 +79,7 @@ class DefaultSpiralAppPublisher(
             },
             onFailure = {
                 if (it is CancellationException) throw it
-                Timber.w("An interactive post's update couldn't be sent: ${it.javaClass.simpleName}")
+                Timber.w("An interactive post's update couldn't be sent: ${it.sendLogDescription}")
                 Result.failure(SpiralAppPublishException.Send(it))
             },
         )

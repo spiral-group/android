@@ -41,20 +41,19 @@ class SpiralProfileStatePreviewParam : PreviewParameterProvider<SpiralProfileSta
             aSpiralProfileState(profile = aUserProfileState(userName = null), isLoading = true, areRowsLoading = true),
             // The profile couldn't be read: the id and the monogram
             aSpiralProfileState(profile = aUserProfileState(userName = null)),
-            anAgent(assistant, isOwn = true, offersVerify = false, offersBlock = false, memory = EraseMemoryState.Hidden),
-            anAgent(agent, isOwn = true, offersVerify = false, offersBlock = false, memory = EraseMemoryState.Hidden),
-            anAgent(agent, isOwn = false, offersVerify = true, offersBlock = true, memory = EraseMemoryState.Offered),
+            anAgent(assistant, isOwn = true, offersBlock = false, memory = EraseMemoryState.Hidden),
+            anAgent(agent, isOwn = true, offersBlock = false, memory = EraseMemoryState.Hidden),
+            anAgent(agent, isOwn = false, offersBlock = true, memory = EraseMemoryState.Offered),
             anAgent(
                 assistant,
                 isOwn = false,
                 isReading = true,
-                offersVerify = false,
                 offersBlock = null,
                 memory = EraseMemoryState.Hidden,
                 areRowsLoading = true
             ),
-            // Whose it is couldn't be read: Verify, no Block (the operator, 2026-11-26)
-            anAgent(agent, isOwn = false, offersVerify = true, offersBlock = false, memory = EraseMemoryState.Hidden),
+            // Whose it is couldn't be read: no Block (the operator, 2026-11-26)
+            anAgent(agent, isOwn = false, offersBlock = false, memory = EraseMemoryState.Hidden),
             aSpiralProfileState(profile = aUserProfileState(isCurrentUser = true), memory = EraseMemoryState.Hidden),
             aSpiralProfileState(memory = EraseMemoryState.Confirming),
             aSpiralProfileState(unblockAsked = AgentBlockRow("a1", "Shop", isUnblocking = false)),
@@ -69,14 +68,13 @@ class SpiralProfileStatePreviewParam : PreviewParameterProvider<SpiralProfileSta
     private fun anAgent(
         userId: UserId,
         isOwn: Boolean,
-        offersVerify: Boolean,
         offersBlock: Boolean?,
         memory: EraseMemoryState,
         isReading: Boolean = false,
         areRowsLoading: Boolean = false,
     ) = aSpiralProfileState(
         profile = aUserProfileState(userId = userId, userName = if (userId == assistant) "Ann's assistant" else "Shop").copy(offersBlock = offersBlock),
-        agent = SpiralAgentProfile(isAssistant = userId == assistant, isReadingOwnership = isReading, isOwn = isOwn, offersVerify = offersVerify),
+        agent = SpiralAgentProfile(isAssistant = userId == assistant, isReadingOwnership = isReading, isOwn = isOwn),
         memory = memory,
         areRowsLoading = areRowsLoading,
     )
@@ -91,6 +89,7 @@ fun aSpiralProfileState(
     unblockAsked: AgentBlockRow? = null,
     areRowsLoading: Boolean = false,
     presence: Presence? = null,
+    hasPresenceLine: Boolean = !profile.isCurrentUser,
     eventSink: (SpiralProfileEvent) -> Unit = {},
 ) = SpiralProfileState(
     profile = profile,
@@ -101,6 +100,7 @@ fun aSpiralProfileState(
     areRowsLoading = areRowsLoading,
     unblockAsked = unblockAsked,
     presence = presence,
+    hasPresenceLine = hasPresenceLine,
     eventSink = eventSink,
 )
 
@@ -126,7 +126,7 @@ class SpiralProfileStatePresencePreviewParam : PreviewParameterProvider<SpiralPr
             ),
             aSpiralProfileState(
                 profile = aUserProfileState(userId = assistant, userName = "Ann's assistant").copy(offersBlock = false),
-                agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true, offersVerify = false),
+                agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true),
                 memory = EraseMemoryState.Hidden,
                 presence = online(isAgent = true).copy(isAgentPaused = true),
             ),

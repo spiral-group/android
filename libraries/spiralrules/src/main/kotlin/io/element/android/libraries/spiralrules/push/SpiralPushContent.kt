@@ -11,7 +11,7 @@ import java.util.Locale
 /** The channel a direct push is shown on (W1 § 4). */
 enum class SpiralPushChannel { Approvals, Feed }
 
-/** Android's notification category, by name: approvals and verifications remind, the feed is social (W1 § 2). */
+/** Android's notification category, by name: approvals remind, the feed is social (W1 § 2). */
 enum class SpiralPushCategory { Reminder, Social, None }
 
 /** What the words of a direct push are, by the string's key. */
@@ -21,7 +21,6 @@ sealed interface SpiralPushBody {
 
     /** @property key the string's name in iOS and in `spiral-strings`. */
     enum class Fixed(val key: String) : SpiralPushBody {
-        Verification("notification_verification_body"),
         FeedNotice("notification_feed_notice_body"),
         FeedLike("notification_feed_like_body"),
         FeedComment("notification_feed_comment_body"),
@@ -33,7 +32,6 @@ sealed interface SpiralPushBody {
 /** What a tap opens. A post's id is lowercased, as iOS routes it. */
 sealed interface SpiralPushRoute {
     data class Approval(val id: String) : SpiralPushRoute
-    data class Verification(val id: String) : SpiralPushRoute
     data object Notices : SpiralPushRoute
     data class Post(val id: String) : SpiralPushRoute
 }
@@ -61,14 +59,6 @@ data class SpiralPushContent(
                 category = SpiralPushCategory.Reminder,
                 hasActions = subject.reason != BLOCK_SENDER_REASON,
                 route = SpiralPushRoute.Approval(subject.id),
-                entryId = null,
-            )
-            "verification" -> SpiralPushContent(
-                body = SpiralPushBody.Fixed.Verification,
-                channel = SpiralPushChannel.Approvals,
-                category = SpiralPushCategory.Reminder,
-                hasActions = false,
-                route = SpiralPushRoute.Verification(subject.id),
                 entryId = null,
             )
             "feed_notice" -> feed(SpiralPushBody.Fixed.FeedNotice, SpiralPushCategory.None, SpiralPushRoute.Notices, entryId = null)

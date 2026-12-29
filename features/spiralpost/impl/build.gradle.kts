@@ -47,7 +47,6 @@ dependencies {
     testCommonDependencies(libs, true)
     testImplementation(libs.kotlinx.collections.immutable)
     testImplementation(projects.features.spiralpost.test)
-    testImplementation(projects.features.startchat.test)
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.preferences.test)
     testImplementation(projects.services.toolbox.test)

@@ -59,6 +59,7 @@ class EventTimelineItemMapper(
             localSendState = localSendState?.map(),
             editSendState = editSendState?.map(),
             redactionSendState = redactionSendState?.map(),
+            redactionReason = redactionReason,
             reactions = reactions.map(),
             receipts = readReceipts.map(),
             sender = UserId(sender),
@@ -73,6 +74,8 @@ class EventTimelineItemMapper(
             sendHandleProvider = providers.sendHandle,
             forwarder = forwarder?.let { UserId(it) },
             forwarderProfile = forwarderProfile?.map(),
+            // AGENT-PLATFORM: whether a post or a draft came in the clear (rings-and-clear-posts-1.0.5 § B1); nothing else asks
+            cameInClear = content.isSpiralMessage() && lazyProvider.cameInClear(),
         )
     }
 }
@@ -116,26 +119,30 @@ fun RustEventSendState?.map(): LocalEventSendState? {
             when (val queueWedgeError = error) {
                 QueueWedgeError.CrossVerificationRequired -> {
                     // The current device is not cross-signed (or cross signing is not setup)
-                    LocalEventSendState.Failed.SendingFromUnverifiedDevice
+                    LocalEventSendState.Failed.SendingFromUnverifiedDevice(isRecoverable = isRecoverable)
                 }
                 is QueueWedgeError.IdentityViolations -> {
-                    LocalEventSendState.Failed.VerifiedUserChangedIdentity(queueWedgeError.users.map { UserId(it) })
+                    LocalEventSendState.Failed.VerifiedUserChangedIdentity(
+                        users = queueWedgeError.users.map { UserId(it) },
+                        isRecoverable = isRecoverable,
+                    )
                 }
                 is QueueWedgeError.InsecureDevices -> {
                     LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice(
                         devices = queueWedgeError.userDeviceMap.entries.associate { entry ->
                             UserId(entry.key) to entry.value.map { DeviceId(it) }
-                        }
+                        },
+                        isRecoverable = isRecoverable,
                     )
                 }
                 is QueueWedgeError.GenericApiError -> {
-                    LocalEventSendState.Failed.Unknown(queueWedgeError.msg)
+                    LocalEventSendState.Failed.Unknown(error = queueWedgeError.msg, isRecoverable = isRecoverable)
                 }
                 is QueueWedgeError.InvalidMimeType -> {
-                    LocalEventSendState.Failed.InvalidMimeType(queueWedgeError.mimeType)
+                    LocalEventSendState.Failed.InvalidMimeType(mimeType = queueWedgeError.mimeType, isRecoverable = isRecoverable)
                 }
                 is QueueWedgeError.MissingMediaContent -> {
-                    LocalEventSendState.Failed.MissingMediaContent
+                    LocalEventSendState.Failed.MissingMediaContent(isRecoverable = isRecoverable)
                 }
                 is QueueWedgeError.ExpiredAccessToken -> {
                     // This will automatically recover, so map it to the sending state

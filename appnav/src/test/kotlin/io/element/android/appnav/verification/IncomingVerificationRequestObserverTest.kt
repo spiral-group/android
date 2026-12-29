@@ -178,6 +178,7 @@ class IncomingVerificationRequestObserverTest {
             appMigrationRunner = FakeAppMigrationRunner(),
             activeRoomsHolder = FakeActiveRoomsHolder(), // AGENT-PLATFORM: a session's held rooms end with it
             roomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM: and its left rooms
+            spiralClientTasks = emptySet(), // AGENT-PLATFORM
         )
     }
 

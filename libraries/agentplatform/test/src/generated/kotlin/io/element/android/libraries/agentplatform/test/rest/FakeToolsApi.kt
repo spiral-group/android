@@ -20,6 +20,7 @@ class FakeToolsApi(
     private val postToolResult: (String, String, ArmToolRequest) -> AgentPlatformResult<ControlSetResponse> = { _, _, _ -> lambdaError() },
     private val getToolsCatalogResult: (String, String) -> AgentPlatformResult<ResponseBody> = { _, _ -> lambdaError() },
     private val deleteToolResult: (String, String, String) -> AgentPlatformResult<ControlSetResponse> = { _, _, _ -> lambdaError() },
+    private val deleteToolRawResult: (String, String, String) -> AgentPlatformResult<ResponseBody?> = { _, _, _ -> lambdaError() },
     private val getRoomToolsResult: (String) -> AgentPlatformResult<ResponseBody> = { lambdaError() },
 ) : ToolsApi {
     override suspend fun postTool(
@@ -43,6 +44,14 @@ class FakeToolsApi(
         toolId: String,
     ): AgentPlatformResult<ControlSetResponse> = simulateLongTask {
         deleteToolResult(id, roomId, toolId)
+    }
+
+    override suspend fun deleteToolRaw(
+        id: String,
+        roomId: String,
+        toolId: String,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        deleteToolRawResult(id, roomId, toolId)
     }
 
     override suspend fun getRoomTools(

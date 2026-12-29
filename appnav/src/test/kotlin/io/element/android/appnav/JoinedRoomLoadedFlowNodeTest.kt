@@ -31,9 +31,13 @@ import io.element.android.features.messages.api.MessagesEntryPoint
 import io.element.android.features.roomdetails.api.RoomDetailsEntryPoint
 import io.element.android.features.space.api.SpaceEntryPoint
 import io.element.android.libraries.architecture.childNode
+import io.element.android.libraries.matrix.api.core.RoomId // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomLeaveWork
+import io.element.android.libraries.matrix.test.A_ROOM_ID // AGENT-PLATFORM
+import io.element.android.libraries.matrix.test.A_ROOM_ID_2 // AGENT-PLATFORM
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.A_THREAD_ID // AGENT-PLATFORM
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
@@ -43,7 +47,12 @@ import io.element.android.services.analytics.api.watchers.AnalyticsSendMessageWa
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.services.analytics.test.watchers.FakeAnalyticsSendMessageWatcher
 import io.element.android.services.appnavstate.api.ActiveRoomsHolder
+import io.element.android.services.appnavstate.api.AppNavigationStateService // AGENT-PLATFORM
+import io.element.android.services.appnavstate.api.currentRoomId // AGENT-PLATFORM
+import io.element.android.services.appnavstate.api.currentThreadId // AGENT-PLATFORM
+import io.element.android.services.appnavstate.impl.DefaultAppNavigationStateService // AGENT-PLATFORM
 import io.element.android.services.appnavstate.test.FakeActiveRoomsHolder
+import io.element.android.services.appnavstate.test.FakeAppForegroundStateService // AGENT-PLATFORM
 import io.element.android.services.appnavstate.test.FakeAppNavigationStateService
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.test.TestScope
@@ -126,6 +135,7 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         activeRoomsHolder: ActiveRoomsHolder = FakeActiveRoomsHolder(),
         matrixClient: FakeMatrixClient = FakeMatrixClient(),
         roomLeaveWork: RoomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM
+        appNavigationStateService: AppNavigationStateService = FakeAppNavigationStateService(), // AGENT-PLATFORM
     ) = JoinedRoomLoadedFlowNode(
         buildContext = BuildContext.root(savedStateMap = null),
         plugins = plugins,
@@ -133,7 +143,7 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         roomDetailsEntryPoint = roomDetailsEntryPoint,
         spaceEntryPoint = spaceEntryPoint,
         forwardEntryPoint = forwardEntryPoint,
-        appNavigationStateService = FakeAppNavigationStateService(),
+        appNavigationStateService = appNavigationStateService, // AGENT-PLATFORM
         sessionCoroutineScope = backgroundScope,
         roomGraphFactory = FakeRoomGraphFactory(),
         matrixClient = matrixClient,
@@ -312,5 +322,81 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         true
     } catch (_: IllegalStateException) {
         false
+    }
+
+    // AGENT-PLATFORM: notifications are quiet for the chat on screen alone (operator, 2026-12-24)
+
+    private fun TestScope.aChat(roomId: RoomId, service: AppNavigationStateService) = createJoinedRoomLoadedFlowNode(
+        plugins = listOf(
+            JoinedRoomLoadedFlowNode.Inputs(
+                FakeJoinedRoom(baseRoom = FakeBaseRoom(roomId = roomId, updateMembersResult = {}, subscribeToSyncLambda = {})),
+                RoomNavigationTarget.Root(),
+                A_HOLDER_ID,
+            ),
+            FakeJoinedRoomLoadedFlowNodeCallback(),
+        ),
+        appNavigationStateService = service,
+    ).apply { parentNodeTestHelper() }
+
+    private fun TestScope.aService() = DefaultAppNavigationStateService(FakeAppForegroundStateService(), backgroundScope)
+        .apply { onNavigateToSession("session", A_SESSION_ID) }
+
+    private val AppNavigationStateService.current get() = appNavigationState.value.navigationState
+
+    @Test
+    fun `back from a thread of another chat that stood over it, the chat is the one on screen`() = runTest {
+        val service = aService()
+        val chat = aChat(A_ROOM_ID, service)
+        chat.updateLifecycleState(Lifecycle.State.RESUMED)
+        assertThat(service.current.currentRoomId()).isEqualTo(A_ROOM_ID)
+        // The one that comes shows before the one that goes is hidden, on the way there and back
+        val assistants = aChat(A_ROOM_ID_2, service)
+        assistants.updateLifecycleState(Lifecycle.State.RESUMED)
+        service.onNavigateToThread("thread", A_THREAD_ID)
+        chat.updateLifecycleState(Lifecycle.State.CREATED)
+        assertThat(service.current.currentRoomId()).isEqualTo(A_ROOM_ID_2)
+        assertThat(service.current.currentThreadId()).isEqualTo(A_THREAD_ID)
+        chat.updateLifecycleState(Lifecycle.State.RESUMED)
+        assistants.updateLifecycleState(Lifecycle.State.DESTROYED)
+        service.onLeavingThread("thread")
+        assertThat(service.current.currentRoomId()).isEqualTo(A_ROOM_ID)
+        assertThat(service.current.currentThreadId()).isNull()
+    }
+
+    @Test
+    fun `a chat closed with its thread open, or covered by another page, is on screen no more`() = runTest {
+        for (state in listOf(Lifecycle.State.DESTROYED, Lifecycle.State.CREATED)) {
+            val service = aService()
+            val chat = aChat(A_ROOM_ID, service)
+            chat.updateLifecycleState(Lifecycle.State.RESUMED)
+            service.onNavigateToThread("thread", A_THREAD_ID)
+            // Appyx tells a flow before the nodes in it
+            chat.updateLifecycleState(state)
+            service.onLeavingThread("thread")
+            assertThat(service.current.currentRoomId()).isNull()
+        }
+    }
+
+    @Test
+    fun `a chat made anew under another one doesn't take the screen from it`() = runTest {
+        val service = aService()
+        val shown = aChat(A_ROOM_ID_2, service)
+        shown.updateLifecycleState(Lifecycle.State.RESUMED)
+        aChat(A_ROOM_ID, service).updateLifecycleState(Lifecycle.State.CREATED)
+        assertThat(service.current.currentRoomId()).isEqualTo(A_ROOM_ID_2)
+    }
+
+    @Test
+    fun `a chat shown again has its own thread on screen, when that is what shows`() = runTest {
+        val service = aService()
+        val chat = aChat(A_ROOM_ID, service)
+        chat.updateLifecycleState(Lifecycle.State.RESUMED)
+        service.onNavigateToThread("thread", A_THREAD_ID)
+        chat.updateLifecycleState(Lifecycle.State.CREATED)
+        service.onLeavingThread("thread")
+        chat.updateLifecycleState(Lifecycle.State.RESUMED)
+        service.onNavigateToThread("thread", A_THREAD_ID)
+        assertThat(service.current.currentRoomId()).isEqualTo(A_ROOM_ID)
+        assertThat(service.current.currentThreadId()).isEqualTo(A_THREAD_ID)
     }
 }

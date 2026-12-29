@@ -72,7 +72,7 @@ class SpiralPostTemplateTitleTest : RobolectricTest() {
     private fun post(appId: String): SpiralPostContent {
         val type = InteractivePostMessageType("Where to?", appId, "1", "Poll", "1:1", "matrix", "abc", MediaSource("mxc://server/a"))
         val message = MessageContent(body = "Where to?", inReplyTo = null, isEdited = false, threadInfo = null, type = type)
-        val row = factory.create(message, null, UserId("@bob:spiral.test"), "Bob", 0, null) as SpiralContentFactory.Result.Row
+        val row = factory.create(message, null, UserId("@bob:spiral.test"), "Bob", 0, rawJson = null) as SpiralContentFactory.Result.Row
         return row.content as SpiralPostContent
     }
 }

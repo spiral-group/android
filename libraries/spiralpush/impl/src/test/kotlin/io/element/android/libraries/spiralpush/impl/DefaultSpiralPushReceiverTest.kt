@@ -45,6 +45,7 @@ import io.element.android.libraries.spiralpush.impl.registration.FakeSpiralPushD
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.services.toolbox.test.sdk.FakeBuildVersionSdkIntProvider
 import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
+import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -180,14 +181,6 @@ class DefaultSpiralPushReceiverTest : RobolectricTest() {
                 null,
                 Notification.CATEGORY_REMINDER,
             ),
-            Row(
-                push("verification", "v1"),
-                SpiralChannels.APPROVALS,
-                "spiral|$ALICE|verification|v1",
-                "Someone wants to verify your agent. Tap to compare emojis.",
-                null,
-                Notification.CATEGORY_REMINDER,
-            ),
             Row(push("feed_notice", "n1"), SpiralChannels.FEED, "spiral|$ALICE|feed_notice|n1", "You have a new notice about the feed", feed, null),
             Row(
                 push("feed_like", "P1", more = arrayOf("spiral_group" to "2026-10-30")),
@@ -232,7 +225,7 @@ class DefaultSpiralPushReceiverTest : RobolectricTest() {
             assertThat(notification.notification.category).isEqualTo(row.category)
             // No Approve and Reject until A19-3 draws them
             assertThat(notification.notification.actions).isNull()
-            // Approvals and verifications stay off watches
+            // Approvals stay off watches
             assertThat(notification.notification.flags and Notification.FLAG_LOCAL_ONLY != 0).isEqualTo(row.channel == SpiralChannels.APPROVALS)
         }
         // More than one feed child: their summary
@@ -275,6 +268,13 @@ class DefaultSpiralPushReceiverTest : RobolectricTest() {
         aReceiver(sessions = listOf(BOB)).receive(approval, "Firebase", sentAtMillis = null)
         // No secret at all: no account is guessed
         aReceiver().receive(push("approval", "a1", cs = null), "Firebase", sentAtMillis = null)
+        assertThat(posted()).isEmpty()
+    }
+
+    // The platform stopped sending it on 2026-12-22; one Firebase kept arrives later, or a server not updated yet sends it
+    @Test
+    fun `a push about verifying an agent shows nothing and is no bad push`() = runTest {
+        aReceiver(handleInvalid = { _, _ -> lambdaError() }).receive(push("verification", "v1"), "Firebase", sentAtMillis = null)
         assertThat(posted()).isEmpty()
     }
 

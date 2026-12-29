@@ -27,6 +27,12 @@ interface LockScreenService {
     val lockState: StateFlow<LockScreenLockState>
 
     /**
+     * AGENT-PLATFORM: whether [lockState] is known yet. A process starts with [LockScreenLockState.Unlocked] and reads only then whether there
+     * is a PIN to lock it with; what mustn't happen behind the lock (the Calls tab's «seen») waits for this.
+     */
+    val isLockStateKnown: StateFlow<Boolean>
+
+    /**
      * Check if setting up the lock screen is required.
      * @return true if the lock screen is mandatory and not setup yet, false otherwise.
      */

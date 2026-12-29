@@ -31,7 +31,7 @@ internal object SpiralRoster {
         return when (settled) {
             is RoomMembersState.Ready -> settled.roomMembers
             null -> null.also { Timber.w("A room's roster didn't load in time") }
-            else -> null.also { Timber.w("A room's roster didn't load") }
+            is RoomMembersState.Error, is RoomMembersState.Pending, RoomMembersState.Unknown -> null.also { Timber.w("A room's roster didn't load") }
         }
     }
 }

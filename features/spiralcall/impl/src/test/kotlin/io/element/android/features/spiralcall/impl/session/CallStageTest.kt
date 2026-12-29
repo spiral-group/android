@@ -18,6 +18,7 @@ import io.element.android.features.spiralcall.core.TransportTrack
 import io.element.android.features.spiralcall.impl.transport.TransportEvent
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcUpdate
+import io.element.android.libraries.matrix.test.spiral.calls.FakeSpiralCallTranslation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -152,7 +153,15 @@ class CallStageTest {
     }
 
     private fun camera(identity: String) =
-        TransportTrack(identity, name = "camera", isSubscribed = true, kind = TrackKind.VIDEO, trackId = "TR_$identity", source = TrackSource.CAMERA)
+        TransportTrack(
+            identity,
+            name = "camera",
+            isSubscribed = true,
+            kind = TrackKind.VIDEO,
+            trackId = "TR_$identity",
+            source = TrackSource.CAMERA,
+            isEncrypted = true
+        )
 
     private class Harness(private val test: TestScope, scope: CallScope) {
         private val dispatcher = StandardTestDispatcher(test.testScheduler)
@@ -161,7 +170,7 @@ class CallStageTest {
         val transport = FakeCallTransport(log)
         val session = CallSession(
             id = "call",
-            config = CallConfig(scope = scope, media = CallMedia.VIDEO, isRoomEncrypted = false, notification = null, freshCall = FreshCall.RING),
+            config = CallConfig(scope = scope, media = CallMedia.VIDEO, isRoomEncrypted = false, hasRoomCall = true, freshCall = FreshCall.RING),
             rtc = rtc,
             transportFactory = { _, _, _ -> transport },
             declines = { MutableSharedFlow<UserId>() },
@@ -169,6 +178,10 @@ class CallStageTest {
             dispatcher = dispatcher,
             scope = CoroutineScope(SupervisorJob() + dispatcher),
             elapsedRealtime = { test.testScheduler.currentTime },
+            isMediaUnencrypted = { _, _ -> false },
+            startRings = { isAnswer, _ -> !isAnswer },
+            translation = FakeSpiralCallTranslation(),
+            appLanguage = { "en" },
         )
 
         val staged get() = session.state.value.stagedUserId

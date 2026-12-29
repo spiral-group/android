@@ -11,17 +11,20 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppCapability
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppManifest
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppOrigin
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralArtifactOpening
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralDraftPost
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostAction
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralMountVerdict
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedPost
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedSeed
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostAgentDm
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContent
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOriginCheck
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPublishDestination
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralRequestMember
-import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedCheck
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedRefusal
 import io.element.android.tests.testutils.lambda.lambdaError
 
 /** Every answer is the test's; none is the SDK's rule. */
@@ -31,6 +34,7 @@ class FakeSpiralPostArtifacts(
     private val mountVerdictResult: (String, SpiralAppManifest) -> SpiralMountVerdict = { _, _ -> lambdaError() },
     private val isRuntimeSupportedResult: (String) -> Boolean = { lambdaError() },
     private val displayAspectResult: (String) -> Double = { lambdaError() },
+    private val openingResult: (Boolean, Boolean?) -> SpiralPostOpening = { _, _ -> SpiralPostOpening.Opens },
     private val packTemplateResult: (String, String, String) -> Result<SpiralPackedPost> = { _, _, _ -> lambdaError() },
     private val postContentResult: (SpiralPostContent, String) -> Result<String> = { _, _ -> lambdaError() },
     private val postContentCheckResult: (SpiralPostContent) -> Result<Unit> = { Result.success(Unit) },
@@ -42,7 +46,10 @@ class FakeSpiralPostArtifacts(
     private val requestContentResult: (RequestContentCall) -> String? = { lambdaError() },
     private val seedContentResult: (SeedContentCall) -> String? = { lambdaError() },
     private val seedBodyPrefixResult: () -> String = { lambdaError() },
-    private val seedCheckResult: (SeedCheckCall) -> SpiralSeedCheck = { lambdaError() },
+    private val seedCheckResult: (SeedCheckCall) -> SpiralSeedRefusal? = { lambdaError() },
+    private val seedPackResult: (String) -> Result<SpiralPackedSeed> = { lambdaError() },
+    private val seedFileCheckResult: (String, String) -> SpiralSeedRefusal? = { _, _ -> lambdaError() },
+    private val postFromDraftResult: (ByteArray, String, String, String) -> SpiralDraftPost = { _, _, _, _ -> lambdaError() },
     private val threadTextResult: (String, String, String) -> String? = { _, _, _ -> lambdaError() },
     private val requestRoomNameResult: (String, List<String>) -> String? = { _, _ -> lambdaError() },
 ) : SpiralPostArtifacts {
@@ -55,6 +62,8 @@ class FakeSpiralPostArtifacts(
     override fun isRuntimeSupported(runtime: String) = isRuntimeSupportedResult(runtime)
 
     override fun displayAspect(aspect: String) = displayAspectResult(aspect)
+
+    override fun opening(cameInClear: Boolean, isEncrypted: Boolean?) = openingResult(cameInClear, isEncrypted)
 
     override fun packTemplate(manifestJson: String, module: String, title: String) = packTemplateResult(manifestJson, module, title)
 
@@ -90,13 +99,28 @@ class FakeSpiralPostArtifacts(
         ownUserId: String,
     ) = requestContentResult(RequestContentCall(body, targetRoomId, targetRoomName, members, language, ownUserId))
 
-    override fun seedContent(threadRoot: String, inReplyTo: String, body: String, title: String, aspect: String, source: String, asks: String?) =
-        seedContentResult(SeedContentCall(threadRoot, inReplyTo, body, title, aspect, source, asks))
+    override fun seedPack(source: String) = seedPackResult(source)
+
+    override fun seedCheck(body: String, title: String, aspect: String, asks: String?) = seedCheckResult(SeedCheckCall(body, title, aspect, asks))
+
+    override fun seedFileCheck(fileJson: String, ownServer: String) = seedFileCheckResult(fileJson, ownServer)
+
+    override fun seedContent(
+        threadRoot: String,
+        inReplyTo: String,
+        body: String,
+        title: String,
+        aspect: String,
+        sha256: String,
+        fileJson: String,
+        ownServer: String,
+        asks: String?,
+    ) = seedContentResult(SeedContentCall(threadRoot, inReplyTo, body, title, aspect, sha256, fileJson, ownServer, asks))
+
+    override fun postFromDraft(packed: ByteArray, claimedSha256: String, title: String, aspect: String) =
+        postFromDraftResult(packed, claimedSha256, title, aspect)
 
     override fun seedBodyPrefix(): String = seedBodyPrefixResult()
-
-    override fun seedCheck(body: String, title: String, aspect: String, source: String, asks: String?) =
-        seedCheckResult(SeedCheckCall(body, title, aspect, source, asks))
 
     override fun threadText(threadRoot: String, inReplyTo: String, text: String) = threadTextResult(threadRoot, inReplyTo, text)
 
@@ -134,7 +158,9 @@ data class SeedContentCall(
     val body: String,
     val title: String,
     val aspect: String,
-    val source: String,
+    val sha256: String,
+    val fileJson: String,
+    val ownServer: String,
     val asks: String?,
 )
 
@@ -142,7 +168,6 @@ data class SeedCheckCall(
     val body: String,
     val title: String,
     val aspect: String,
-    val source: String,
     val asks: String?,
 )
 

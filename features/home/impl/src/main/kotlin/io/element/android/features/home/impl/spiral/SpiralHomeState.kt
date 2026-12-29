@@ -8,6 +8,7 @@ package io.element.android.features.home.impl.spiral
 
 import io.element.android.features.home.impl.roomlist.RoomListState
 import io.element.android.features.home.impl.spiral.chats.ChatsState
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleState
 import io.element.android.features.hometabs.api.HomeTab
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.matrix.api.user.MatrixUser
@@ -21,6 +22,8 @@ data class SpiralHomeState(
     val currentUser: MatrixUser,
     val chatsState: ChatsState,
     val snackbarMessage: SnackbarMessage?,
+    /** «People in Spiral» under the chats of Chats' search (1.0.5): ours, beside Element's search state. */
+    val people: ChatsPeopleState,
     val eventSink: (SpiralHomeEvent) -> Unit,
 ) {
     val roomListState: RoomListState get() = chatsState.roomListState

@@ -7,6 +7,7 @@
 package io.element.android.features.messages.impl.spiral.drafts
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.element.android.features.spiralpost.api.SpiralDraft
 import io.element.android.features.spiralpost.api.SpiralDraftOutcome
 import io.element.android.features.spiralpost.api.SpiralDraftVerdict
@@ -24,9 +25,12 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppArtifact
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedPost
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContent
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPublishDestination
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralThreadReadException
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftCode
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.libraries.matrix.test.spiral.posts.aSpiralAppManifest
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -69,9 +73,11 @@ class SpiralDraftActionsTest {
         verdict: SpiralDraftVerdict = sendable,
         read: suspend (Int) -> Result<SpiralLivePostMarker?> = { Result.success(null) },
         outcome: suspend (SpiralPublishDestination) -> SpiralDraftOutcome = { SpiralDraftOutcome.Published(group, "Group", EventId("\$post"), postMarker) },
+        postRules: FakeSpiralPostArtifacts = this@SpiralDraftActionsTest.postRules,
+        code: suspend (SpiralDraft) -> String? = { (it.code as? InteractiveDraftCode.Inline)?.source },
     ) = SpiralDraftActions(
         room = FakeBaseRoom(roomCoroutineScope = backgroundScope),
-        verdicts = FakeSpiralDraftVerdicts(verdictResult = { verdict }),
+        verdicts = FakeSpiralDraftVerdicts(verdictResult = { verdict }, codeResult = code),
         publishing = FakeSpiralDraftPublishing(
             livePostResult = { draft ->
                 reads += draft.eventId
@@ -92,9 +98,14 @@ class SpiralDraftActionsTest {
         openedThreads = openedThreads,
         prompts = SpiralRefusalPrompts(FakeSpiralElapsedClock()),
         snackbarDispatcher = snackbar,
+        postRules = postRules,
     )
 
     private val postMarker = SpiralLivePostMarker(group.value, "\$post", "Group")
+
+    // Rust's answer for a draft with the room's encryption, as a test sets it (rings-and-clear-posts-1.0.5 § B2)
+    private var opening = SpiralPostOpening.Opens
+    private val postRules = FakeSpiralPostArtifacts(openingResult = { _, _ -> opening })
 
     /** The first card of [draft]'s thread looked, and its read answered. */
     private fun TestScope.looked(actions: SpiralDraftActions, draft: SpiralDraft = this@SpiralDraftActionsTest.draft) {
@@ -117,6 +128,48 @@ class SpiralDraftActionsTest {
         assertThat(publishes).containsExactly(SpiralPublishDestination(null, group.value) to false)
         assertThat(toast()).isEqualTo(SpiralSnackbarText.Text(SpiralStrings.screen_room_interactive_draft_published))
         assertThat(actions.sending.value).isEmpty()
+    }
+
+    @Test
+    fun `a draft that came in the clear, in an encrypted room, publishes nothing, as new neither, and says nothing more than its card`() =
+        runTest {
+            opening = SpiralPostOpening.SentInClear
+            val actions = actions()
+            looked(actions)
+
+            actions.send(draft, asNew = false)
+            actions.send(draft, asNew = true)
+            runCurrent()
+
+            assertThat(publishes).isEmpty()
+            assertThat(reads).containsExactly(draft.eventId)
+            assertThat(snackbar.snackbarMessage.first()).isNull()
+        }
+
+    @Test
+    fun `a failure of the SDK's answer publishes nothing`() = runTest {
+        val actions = actions(postRules = FakeSpiralPostArtifacts(openingResult = { _, _ -> error("panicked") }))
+        looked(actions)
+
+        actions.send(draft, asNew = false)
+        actions.send(draft, asNew = true)
+        runCurrent()
+
+        assertThat(publishes).isEmpty()
+    }
+
+    @Test
+    fun `a draft in a room whose encryption isn't known yet publishes nothing and says nothing`() = runTest {
+        opening = SpiralPostOpening.RoomNotKnown
+        val actions = actions()
+        looked(actions)
+
+        actions.send(draft, asNew = false)
+        actions.send(draft, asNew = true)
+        runCurrent()
+
+        assertThat(publishes).isEmpty()
+        assertThat(snackbar.snackbarMessage.first()).isNull()
     }
 
     @Test
@@ -521,6 +574,49 @@ class SpiralDraftActionsTest {
     }
 
     @Test
+    fun `an update refused for the post's sake reads the thread again, so its cards stop offering it, and any other doesn't`() = runTest {
+        for (reason in SpiralUpdateRefusal.entries) {
+            reads.clear()
+            // Read when the card looked; since then its post was deleted, or its room turned encrypted: the read after says so
+            val actions = actions(
+                read = { if (it == 1) Result.success(live) else Result.success(null) },
+                outcome = { SpiralDraftOutcome.NotUpdated(reason) },
+            )
+            looked(actions)
+            assertThat(actions.updates(draft, actions.livePosts.value[draft.threadRoot])).isTrue()
+
+            actions.send(draft, asNew = false)
+            runCurrent()
+
+            val isReadAgain = reason == SpiralUpdateRefusal.Gone || reason == SpiralUpdateRefusal.NotUpdatable
+            assertWithMessage("$reason").that(reads).hasSize(if (isReadAgain) 2 else 1)
+            assertWithMessage("$reason").that(actions.updates(draft, actions.livePosts.value[draft.threadRoot])).isEqualTo(!isReadAgain)
+            snackbar.clear()
+        }
+    }
+
+    @Test
+    fun `an update refused as not possible after its thread was left reads nothing more`() = runTest {
+        val refused = CompletableDeferred<Unit>()
+        val actions = actions(
+            read = { Result.success(live) },
+            outcome = {
+                refused.await()
+                SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.NotUpdatable)
+            },
+        )
+        looked(actions)
+        actions.send(draft, asNew = false)
+        runCurrent()
+        actions.threadGone(draft.threadRoot)
+        refused.complete(Unit)
+        runCurrent()
+
+        assertThat(reads).hasSize(1)
+        assertThat(actions.livePosts.value).doesNotContainKey(draft.threadRoot)
+    }
+
+    @Test
     fun `not now says nothing`() = runTest {
         val actions = actions(outcome = { SpiralDraftOutcome.NotNow })
         looked(actions)
@@ -597,12 +693,46 @@ class SpiralDraftActionsTest {
 
     @Test
     fun `the code shown is the verdict holder's`() = runTest {
-        val actions = actions()
+        val actions = actions(code = { "the file's code" })
 
         actions.showCode(draft)
-        assertThat(actions.code.value).isEqualTo(draft)
-        assertThat(actions.codeOf(draft)).isEqualTo(draft.source)
+        runCurrent()
+        assertThat(actions.code.value?.title).isEqualTo(draft.title)
+        assertThat(actions.code.value?.code).isEqualTo("the file's code")
         actions.hideCode()
         assertThat(actions.code.value).isNull()
+    }
+
+    @Test
+    fun `code that can't be read shows nothing and says so`() = runTest {
+        val actions = actions(code = { null })
+
+        actions.showCode(draft)
+        runCurrent()
+
+        assertThat(actions.code.value).isNull()
+        assertThat(toast()).isEqualTo(SpiralSnackbarText.Text(CommonStrings.error_unknown))
+    }
+
+    @Test
+    fun `a draft whose file is gone sends nothing and says it can't be opened`() = runTest {
+        val actions = actions(verdict = SpiralDraftVerdict.FileGone)
+        looked(actions)
+        actions.send(draft, asNew = false)
+        runCurrent()
+
+        assertThat(publishes).isEmpty()
+        assertThat(toast()).isEqualTo(SpiralSnackbarText.Text(SpiralStrings.screen_room_interactive_draft_file_gone))
+    }
+
+    @Test
+    fun `a draft whose file couldn't be read now sends nothing and says so`() = runTest {
+        val actions = actions(verdict = SpiralDraftVerdict.Unavailable)
+        looked(actions)
+        actions.send(draft, asNew = false)
+        runCurrent()
+
+        assertThat(publishes).isEmpty()
+        assertThat(toast()).isEqualTo(SpiralSnackbarText.Text(CommonStrings.error_unknown))
     }
 }

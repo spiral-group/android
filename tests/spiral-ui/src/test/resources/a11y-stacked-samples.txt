@@ -4,16 +4,18 @@
 # A line whose function has no Spiral preview any more fails SpiralA11yKnownFailuresTest.
 
 SpiralNoticeRowPreview|every notice of the timeline, one under another; the timeline scrolls in the app
-SpiralLinkedAccountNoticeRowPreview|the notices of a way in added (Apple, Google), one under another; the timeline scrolls in the app
+SpiralLinkedAccountNoticeRowPreview|the notices of the account, its ways in added and its number moved, one under another; the timeline scrolls in the app
 SpiralNoticeCardPreview|the consent card and the relayed note in each of their states, one under another; the timeline scrolls in the app
 SpiralWelcomeViewPreview|the assistant's welcome with its starters, with «Allow AI», and with nothing under it, one under another; the timeline scrolls in the app
 SpiralCallSummaryViewPreview|three call summaries, one under another; the timeline scrolls in the app
-SpiralCallTileRowPreview|seven call tiles, one under another; the timeline scrolls in the app
+SpiralCallTileViewPreview|fourteen call tiles, one under another; the timeline scrolls in the app
 SpiralTimelineGroupPreview|a column of timeline rows; the timeline scrolls in the app
+SpiralTimelineAiNoticePreview|a column of timeline rows; the timeline scrolls in the app
 SpiralTimelineDetailsPreview|a column of timeline rows; the timeline scrolls in the app
 SpiralTimelineOwnContentPreview|a column of timeline rows; the timeline scrolls in the app
 SpiralComposerPreview|every state of the composer bar, one under another; the app shows one bar at a time
 SpiralPostFallbackCardPreview|three posts' fallback cards, one under another; the timeline scrolls in the app
 SpiralPostFallbackCardLongTextPreview|two posts' fallback cards, one under another; the timeline scrolls in the app
 SpiralWidePostFallbackCardPreview|three wide posts' fallback cards, one under another; the timeline scrolls in the app
+ChatRowCallPreview|six chat rows with a call's line, one under another; the room list scrolls in the app
 ChatsBannerViewPreview|every banner of Chats, one under another; the app shows one at a time above the list

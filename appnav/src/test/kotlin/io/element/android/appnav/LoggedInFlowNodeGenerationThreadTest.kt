@@ -86,6 +86,28 @@ class LoggedInFlowNodeGenerationThreadTest {
         assertThat(node.rooms()).containsExactly(group to RoomNavigationTarget.Root(), dm to RoomNavigationTarget.Root()).inOrder()
     }
 
+    // D11: a post's start held while the agent's DM was an invite opens its thread once the person accepted the DM on its page, the DM's
+    // screen on top of the chat the start came from
+    @Test
+    fun `a thread opened while its DM is on top, over the chat the start came from, takes the DM's place, and its post lands on that chat`() = runTest {
+        val node = createNodeAtHome()
+        node.backstack.push(room(group))
+        node.backstack.push(room(dm))
+
+        fixture!!.homeCallback!!.openRoute(HomeRoute.Thread(dm, thread, overRoomId = group))
+        runCurrent()
+
+        assertThat(node.rooms()).containsExactly(
+            group to RoomNavigationTarget.Root(),
+            dm to RoomNavigationTarget.Root(threadId = thread),
+        ).inOrder()
+
+        fixture!!.homeCallback!!.openRoute(HomeRoute.PublishedPost(threadRoomId = dm, roomId = group, postId = post))
+        runCurrent()
+
+        assertThat(node.rooms()).containsExactly(group to RoomNavigationTarget.Root(eventId = post))
+    }
+
     @Test
     fun `a post sent into the chat a thread was opened over puts that chat on the post in place of both, coming in from behind`() = runTest {
         val node = createNodeAtHome()

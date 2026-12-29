@@ -54,6 +54,7 @@ fun anEventTimelineItem(
     localSendState: LocalEventSendState? = null,
     editSendState: LocalEventSendState? = null,
     redactionSendState: LocalEventSendState? = null,
+    redactionReason: String? = null,
     reactions: ImmutableList<EventReaction> = persistentListOf(),
     receipts: ImmutableList<Receipt> = persistentListOf(),
     sender: UserId = A_USER_ID,
@@ -62,7 +63,8 @@ fun anEventTimelineItem(
     content: EventContent = aProfileChangeMessageContent(),
     debugInfoProvider: TimelineItemDebugInfoProvider = TimelineItemDebugInfoProvider { aTimelineItemDebugInfo() },
     messageShield: MessageShield? = null, // AGENT-PLATFORM
-    sendHandleProvider: SendHandleProvider = SendHandleProvider { FakeSendHandle() }
+    sendHandleProvider: SendHandleProvider = SendHandleProvider { FakeSendHandle() },
+    cameInClear: Boolean = false, // AGENT-PLATFORM
 ) = EventTimelineItem(
     eventId = eventId,
     transactionId = transactionId,
@@ -73,6 +75,7 @@ fun anEventTimelineItem(
     localSendState = localSendState,
     editSendState = editSendState,
     redactionSendState = redactionSendState,
+    redactionReason = redactionReason,
     reactions = reactions,
     receipts = receipts,
     sender = sender,
@@ -85,6 +88,7 @@ fun anEventTimelineItem(
     sendHandleProvider = sendHandleProvider,
     forwarder = null,
     forwarderProfile = null,
+    cameInClear = cameInClear, // AGENT-PLATFORM
 )
 
 fun aProfileDetails(

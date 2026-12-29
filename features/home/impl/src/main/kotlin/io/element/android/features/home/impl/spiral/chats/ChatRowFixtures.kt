@@ -20,10 +20,12 @@ internal fun aChatRowState(
     isInviteSeen: Boolean = false,
     showAllActivity: Boolean = true,
     onlinePeople: Set<UserId> = emptySet(),
+    isCallShown: Boolean = summary.hasRoomCall,
 ) = summary.toChatRowState(
     isInviteSeen = isInviteSeen,
     showAllActivity = showAllActivity,
     onlinePeople = onlinePeople,
+    isCallShown = isCallShown,
 )
 
 internal fun aDmRowState(

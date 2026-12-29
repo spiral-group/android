@@ -24,6 +24,7 @@ import io.element.android.features.spiralpost.impl.registry.SpiralPostWorld
 import io.element.android.features.spiralpost.impl.session.DefaultSpiralPostNotices
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.test.advanceTimeBy
@@ -50,7 +51,11 @@ class SpiralPostViewerBackTest : RobolectricTest() {
             room = FakeBaseRoom(),
             viewers = DefaultSpiralPostViewers(),
             notices = DefaultSpiralPostNotices(),
+            rules = FakeSpiralPostArtifacts(),
+            kept = SpiralPostKeptViewer(backgroundScope),
         )
+        // The screen's node started: the timeline is on show
+        timeline.setCovered(false)
         var roomUps = 0
         rule.setContent {
             // The room's own Back, under the viewer
@@ -91,7 +96,11 @@ class SpiralPostViewerBackTest : RobolectricTest() {
             room = FakeBaseRoom(),
             viewers = DefaultSpiralPostViewers(),
             notices = DefaultSpiralPostNotices(),
+            rules = FakeSpiralPostArtifacts(),
+            kept = SpiralPostKeptViewer(backgroundScope),
         )
+        // The screen's node started: the timeline is on show
+        timeline.setCovered(false)
         var roomUps = 0
         var pickerUps = 0
         var isPickerShown by mutableStateOf(false)

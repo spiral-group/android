@@ -16,16 +16,21 @@ import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.paths.SessionPaths
 import io.element.android.libraries.matrix.api.spiral.AccountEnd
+import io.element.android.libraries.matrix.api.spiral.SignOutUnreachableException
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustUserProfile
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClient
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiHomeserverCapabilities
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiSpiralCallHistory
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiSpiralPlatformSync
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiSyncService
 import io.element.android.libraries.matrix.impl.room.FakeTimelineEventFilterFactory
 import io.element.android.libraries.matrix.impl.search.RustSearchBackfillService
 import io.element.android.libraries.matrix.impl.search.workmanager.SearchBackfillRequestBuilder
 import io.element.android.libraries.matrix.impl.spiral.platform.RustSpiralPlatform
+import io.element.android.libraries.matrix.impl.user.map
 import io.element.android.libraries.matrix.test.AN_AVATAR_URL
 import io.element.android.libraries.matrix.test.A_DEVICE_ID
+import io.element.android.libraries.matrix.test.A_PASSWORD
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.A_USER_ID_2
@@ -38,12 +43,15 @@ import io.element.android.libraries.workmanager.api.WorkManagerRequestWrapper
 import io.element.android.libraries.workmanager.test.FakeWorkManagerScheduler
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
+import io.element.android.tests.testutils.lambda.LambdaOneParamRecorder
 import io.element.android.tests.testutils.lambda.any
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.testCoroutineDispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -53,22 +61,35 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientDelegate
 import org.matrix.rustcomponents.sdk.ClientException
 import org.matrix.rustcomponents.sdk.CreateRoomParameters
+import org.matrix.rustcomponents.sdk.ErrorKind
 import org.matrix.rustcomponents.sdk.IgnoredUsersListener
 import org.matrix.rustcomponents.sdk.MediaSource
+import org.matrix.rustcomponents.sdk.ProfileListener
 import org.matrix.rustcomponents.sdk.RoomHistoryVisibility
 import org.matrix.rustcomponents.sdk.StoreSizes
+import org.matrix.rustcomponents.sdk.SyncService
+import org.matrix.rustcomponents.sdk.UserCall
+import org.matrix.rustcomponents.sdk.UserProfile
+import org.matrix.rustcomponents.sdk.UserStatus
 import java.io.File
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val AN_ACCOUNT_DATA_EVENT_TYPE = "org.example.custom"
 private const val AN_ACCOUNT_DATA_CONTENT = """{"key":"value"}"""
 
 class RustMatrixClientTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     @Test
     fun `ensure that sessionId and deviceId can be retrieved from the client`() = runTest {
         createRustMatrixClient().run {
@@ -98,7 +119,7 @@ class RustMatrixClientTest {
     fun `retrieving the UserProfile updates the database`() = runTest {
         val profilePersisted = CompletableDeferred<Unit>()
         val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> profilePersisted.complete(Unit) }
-        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, ByteArray> { _, _, _ -> byteArrayOf(1, 2, 3) }
+        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, Boolean, ByteArray> { _, _, _, _ -> byteArrayOf(1, 2, 3) }
         val sessionStore = InMemorySessionStore(
             initialList = listOf(
                 aSessionData(
@@ -118,7 +139,7 @@ class RustMatrixClientTest {
         )
         profilePersisted.await()
         getMediaThumbnailResult.assertions().isCalledOnce()
-            .with(any(), value(240uL), value(240uL))
+            .with(any(), value(240uL), value(240uL), value(false))
         updateUserProfileResult.assertions().isCalledOnce()
             .with(
                 value(A_USER_ID.value),
@@ -133,7 +154,7 @@ class RustMatrixClientTest {
     fun `retrieving the UserProfile does not download the avatar again if it has not changed`() = runTest {
         val profilePersisted = CompletableDeferred<Unit>()
         val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> profilePersisted.complete(Unit) }
-        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, ByteArray> { _, _, _ -> byteArrayOf(1, 2, 3) }
+        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, Boolean, ByteArray> { _, _, _, _ -> byteArrayOf(1, 2, 3) }
         val sessionStore = InMemorySessionStore(
             initialList = listOf(
                 aSessionData(
@@ -168,7 +189,7 @@ class RustMatrixClientTest {
     fun `retrieving the UserProfile downloads the avatar again if the previous download failed`() = runTest {
         val profilePersisted = CompletableDeferred<Unit>()
         val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> profilePersisted.complete(Unit) }
-        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, ByteArray> { _, _, _ -> byteArrayOf(1, 2, 3) }
+        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, Boolean, ByteArray> { _, _, _, _ -> byteArrayOf(1, 2, 3) }
         val sessionStore = InMemorySessionStore(
             initialList = listOf(
                 aSessionData(
@@ -203,7 +224,7 @@ class RustMatrixClientTest {
     fun `retrieving the UserProfile clears the avatar data if the avatar download fails`() = runTest {
         val profilePersisted = CompletableDeferred<Unit>()
         val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> profilePersisted.complete(Unit) }
-        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, ByteArray> { _, _, _ -> error("Download failed") }
+        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, Boolean, ByteArray> { _, _, _, _ -> error("Download failed") }
         val sessionStore = InMemorySessionStore(
             initialList = listOf(
                 aSessionData(
@@ -238,7 +259,7 @@ class RustMatrixClientTest {
     fun `retrieving the UserProfile without avatar clears the avatar data`() = runTest {
         val profilePersisted = CompletableDeferred<Unit>()
         val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> profilePersisted.complete(Unit) }
-        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, ByteArray> { _, _, _ -> byteArrayOf(1, 2, 3) }
+        val getMediaThumbnailResult = lambdaRecorder<MediaSource, ULong, ULong, Boolean, ByteArray> { _, _, _, _ -> byteArrayOf(1, 2, 3) }
         val sessionStore = InMemorySessionStore(
             initialList = listOf(
                 aSessionData(
@@ -268,6 +289,85 @@ class RustMatrixClientTest {
             )
         client.destroy()
     }
+
+    // AGENT-PLATFORM (1.0.5, Q11): the own-profile subscription first sends the store's profile, an empty one before the first sync.
+    // Only a stored profile with something in it is the server's; every later value is a sync's.
+    @Test
+    fun `the store's empty profile before the first sync keeps the saved name`() = runTest {
+        val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> }
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                isProfilesSlidingSyncExtensionSupportedResult = { true },
+                subscribeToOwnProfileResult = { listener -> listener.onUpdate(anEmptyRustUserProfile()) },
+            ),
+            sessionStore = InMemorySessionStore(updateUserProfileResult = updateUserProfileResult),
+        )
+        runCurrent()
+        updateUserProfileResult.assertions().isNeverCalled()
+        assertThat(client.userProfile.value.displayName).isNull()
+        client.destroy()
+    }
+
+    @Test
+    fun `a stored profile with a name is saved`() = runTest {
+        val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> }
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                isProfilesSlidingSyncExtensionSupportedResult = { true },
+                subscribeToOwnProfileResult = { listener -> listener.onUpdate(aRustUserProfile(displayName = A_USER_NAME, avatarUrl = null)) },
+            ),
+            sessionStore = InMemorySessionStore(updateUserProfileResult = updateUserProfileResult),
+        )
+        runCurrent()
+        updateUserProfileResult.assertions().isCalledOnce().with(value(A_USER_ID.value), value(A_USER_NAME), value(null), value(null))
+        assertThat(client.userProfile.value.displayName).isEqualTo(A_USER_NAME)
+        client.destroy()
+    }
+
+    @Test
+    fun `a stored profile with only an avatar, a status or a call is loaded`() = runTest {
+        listOf(
+            anEmptyRustUserProfile().copy(avatarUrl = AN_AVATAR_URL),
+            anEmptyRustUserProfile().copy(status = UserStatus(emoji = "🎧", text = "Focus")),
+            anEmptyRustUserProfile().copy(call = UserCall(callJoinedTs = 1uL)),
+        ).forEach { firstValue ->
+            val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> }
+            val client = createRustMatrixClient(
+                client = FakeFfiClient(
+                    isProfilesSlidingSyncExtensionSupportedResult = { true },
+                    subscribeToOwnProfileResult = { listener -> listener.onUpdate(firstValue) },
+                ),
+                sessionStore = InMemorySessionStore(updateUserProfileResult = updateUserProfileResult),
+            )
+            runCurrent()
+            updateUserProfileResult.assertions().isCalledOnce()
+            assertThat(client.userProfile.value).isEqualTo(firstValue.map())
+            client.destroy()
+        }
+    }
+
+    @Test
+    fun `a name removed after the first value is cleared`() = runTest {
+        val updateUserProfileResult = lambdaRecorder<String, String?, String?, String?, Unit> { _, _, _, _ -> }
+        var listener: ProfileListener? = null
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                isProfilesSlidingSyncExtensionSupportedResult = { true },
+                subscribeToOwnProfileResult = { listener = it },
+            ),
+            sessionStore = InMemorySessionStore(updateUserProfileResult = updateUserProfileResult),
+        )
+        runCurrent()
+        listener!!.onUpdate(anEmptyRustUserProfile())
+        runCurrent()
+        updateUserProfileResult.assertions().isNeverCalled()
+        listener!!.onUpdate(anEmptyRustUserProfile())
+        runCurrent()
+        updateUserProfileResult.assertions().isCalledOnce().with(value(A_USER_ID.value), value(null), value(null), value(null))
+        client.destroy()
+    }
+
+    private fun anEmptyRustUserProfile() = UserProfile(userId = A_USER_ID.value, displayName = null, avatarUrl = null, status = null, call = null)
 
     @Test
     fun `getDatabaseSizes returns the database sizes`() = runTest {
@@ -378,6 +478,143 @@ class RustMatrixClientTest {
         client.destroy()
     }
 
+    @Test
+    fun `homeserverCapabilities returns a single instance which is destroyed with the client`() = runTest {
+        val destroyResult = lambdaRecorder<Unit> { }
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(homeserverCapabilities = FakeFfiHomeserverCapabilities(destroy = destroyResult)),
+        )
+        assertThat(client.homeserverCapabilities).isSameInstanceAs(client.homeserverCapabilities)
+        destroyResult.assertions().isNeverCalled()
+        client.destroy()
+        destroyResult.assertions().isCalledOnce()
+    }
+
+    // AGENT-PLATFORM: upstream's three tests of its sign-out (the sync stopped before the request, the delegate set again after a refusal
+    // or a cancellation) are not here: Spiral's sign-out holds the auth errors instead and acts on the server's answer whatever happens
+    // to the caller; its own tests are below ("a sign-out the server refuses…", "a sign-out whose caller goes away…")
+    @Test
+    fun `when logout fails and the SDK error is ignored, the session is still removed`() = runTest {
+        val events = mutableListOf<String>()
+        val sessionStore = aSessionStoreWithCurrentSession()
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(logoutResult = { error("Logout failed") }),
+            innerSyncService = aRecordingSyncService(events),
+            sessionStore = sessionStore,
+            sessionPaths = createSessionPaths(),
+        )
+        client.logout(userInitiated = true, ignoreSdkError = true)
+        assertThat(events).doesNotContain("start")
+        assertThat(client.isShuttingDown).isTrue()
+        assertThat(sessionStore.getSession(A_USER_ID.value)).isNull()
+    }
+
+    @Test
+    fun `when account deactivation succeeds, the sync is stopped and the session is removed`() = runTest {
+        val events = mutableListOf<String>()
+        val sessionStore = aSessionStoreWithCurrentSession()
+        val sessionPaths = createSessionPaths()
+        val deactivateAccountResult = lambdaRecorder<String, Boolean, Unit> { _, _ -> events.add("deactivate") }
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(deactivateAccountResult = deactivateAccountResult),
+            innerSyncService = aRecordingSyncService(events),
+            sessionStore = sessionStore,
+            sessionPaths = sessionPaths,
+        )
+        val result = client.deactivateAccount(password = A_PASSWORD, eraseData = true)
+        assertThat(result.isSuccess).isTrue()
+        deactivateAccountResult.assertions().isCalledOnce().with(value(A_PASSWORD), value(true))
+        assertThat(events.take(2)).containsExactly("stop", "deactivate").inOrder()
+        assertThat(events).doesNotContain("start")
+        assertThat(client.isShuttingDown).isTrue()
+        assertThat(sessionStore.getSession(A_USER_ID.value)).isNull()
+        assertThat(sessionPaths.fileDirectory.exists()).isFalse()
+        assertThat(sessionPaths.cacheDirectory.exists()).isFalse()
+    }
+
+    @Test
+    fun `when account deactivation fails, the session is restored and still usable`() = runTest {
+        val setDelegateResult = lambdaRecorder<ClientDelegate?, Unit> { }
+        val events = mutableListOf<String>()
+        val sessionStore = aSessionStoreWithCurrentSession()
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                setDelegateResult = setDelegateResult,
+                deactivateAccountResult = { _, _ ->
+                    events.add("deactivate")
+                    error("Wrong password")
+                },
+            ),
+            innerSyncService = aRecordingSyncService(events),
+            sessionStore = sessionStore,
+        )
+        val result = client.deactivateAccount(password = A_PASSWORD, eraseData = false)
+        assertThat(result.exceptionOrNull()).hasMessageThat().isEqualTo("Wrong password")
+        client.assertSessionRestored(setDelegateResult, events, "deactivate")
+        assertThat(sessionStore.getSession(A_USER_ID.value)).isNotNull()
+        client.destroy()
+    }
+
+    @Test
+    fun `when account deactivation is cancelled, the session is restored and still usable`() = runTest {
+        val setDelegateResult = lambdaRecorder<ClientDelegate?, Unit> { }
+        val events = mutableListOf<String>()
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                setDelegateResult = setDelegateResult,
+                deactivateAccountResult = { _, _ ->
+                    events.add("deactivate")
+                    throw CancellationException("Cancelled")
+                },
+            ),
+            innerSyncService = aRecordingSyncService(events),
+        )
+        val error = catchCancellation { client.deactivateAccount(password = A_PASSWORD, eraseData = false) }
+        assertThat(error).isNotNull()
+        client.assertSessionRestored(setDelegateResult, events, "deactivate")
+        client.destroy()
+    }
+
+    private fun RustMatrixClient.assertSessionRestored(
+        setDelegateResult: LambdaOneParamRecorder<ClientDelegate?, Unit>,
+        events: List<String>,
+        request: String,
+    ) {
+        assertThat(isShuttingDown).isFalse()
+        // The delegate is set when creating the client, then restored after the failure
+        setDelegateResult.assertions().isCalledExactly(2).withSequence(
+            listOf(any()),
+            listOf(any()),
+        )
+        // The sync is stopped during the request, then restarted
+        assertThat(events).containsExactly("stop", request, "start").inOrder()
+    }
+
+    private fun aRecordingSyncService(events: MutableList<String>) = FakeFfiSyncService(
+        start = { events.add("start") },
+        stop = { events.add("stop") },
+    )
+
+    private fun aSessionStoreWithCurrentSession() = InMemorySessionStore(
+        initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+        updateUserProfileResult = { _, _, _, _ -> },
+    )
+
+    private fun createSessionPaths() = SessionPaths(
+        fileDirectory = temporaryFolder.newFolder("files"),
+        cacheDirectory = temporaryFolder.newFolder("cache"),
+    )
+
+    @Suppress("SuspendFunSwallowedCancellation")
+    private suspend fun catchCancellation(block: suspend () -> Unit): CancellationException? {
+        return try {
+            block()
+            null
+        } catch (e: CancellationException) {
+            e
+        }
+    }
+
     // The initial fetch of the ignored users runs in the background scope, with a simulated delay
     // AGENT-PLATFORM: a refused sign-out leaves a session that still works (ANDROID-PLAN A16, sub-box)
     @Test
@@ -409,6 +646,80 @@ class RustMatrixClientTest {
         setDelegate.assertions().isCalledOnce()
         assertThat(sessionStore.getAllSessions().map { it.userId }).containsExactly(A_USER_ID.value)
         client.destroy()
+    }
+
+    /** A client whose server answers its presence as [presence] says, what became of its sign-out, and its session's store. */
+    private inner class SignOutCase(private val scope: TestScope, presence: suspend (ClientDelegate) -> Unit) {
+        var isServerTold = false
+        private var delegate: ClientDelegate? = null
+        private val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_USER_ID.value)),
+            updateUserProfileResult = { _, _, _, _ -> },
+        )
+        val client = scope.createRustMatrixClient(
+            client = FakeFfiClient(
+                setDelegateResult = { delegate = it },
+                logoutResult = { isServerTold = true },
+                getUserPresenceResult = {
+                    presence(delegate!!)
+                    throw ClientException.MatrixApi(ErrorKind.Forbidden, "M_FORBIDDEN", "no", null)
+                },
+            ),
+            sessionStore = sessionStore,
+        )
+
+        suspend fun signOut(ignoreSdkError: Boolean = false): Throwable? {
+            val started = scope.testScheduler.currentTime
+            val failure = runCatchingExceptions { client.logout(userInitiated = true, ignoreSdkError = ignoreSdkError) }.exceptionOrNull()
+            lasted = (scope.testScheduler.currentTime - started).milliseconds
+            return failure
+        }
+
+        var lasted: Duration = Duration.ZERO
+        suspend fun isSignedIn() = sessionStore.getAllSessions().isNotEmpty()
+    }
+
+    // Operator, 2026-12-22: the person is asked, before anything goes (iOS UserSessionManager.signOut)
+    @Test
+    fun `a server that can't be reached is told apart from one that refuses, before the sign-out's own request`() = runTest {
+        val offline = SignOutCase(this) { throw ClientException.Generic("error sending request for url (…)", null) }
+        assertThat(offline.signOut()).isInstanceOf(SignOutUnreachableException::class.java)
+        assertThat(offline.isServerTold).isFalse()
+        assertThat(offline.isSignedIn()).isTrue()
+        assertThat(offline.client.sessionCoroutineScope.isActive).isTrue()
+        // The person leaves all the same: nobody is asked again
+        assertThat(offline.signOut(ignoreSdkError = true)).isNull()
+        assertThat(offline.isSignedIn()).isFalse()
+
+        // Any answer will do
+        val there = SignOutCase(this) { }
+        assertThat(there.signOut()).isNull()
+        assertThat(there.isServerTold).isTrue()
+        assertThat(there.isSignedIn()).isFalse()
+    }
+
+    @Test
+    fun `a server that says nothing is waited for ten seconds`() = runTest {
+        val silent = SignOutCase(this) { awaitCancellation() }
+        assertThat(silent.signOut()).isInstanceOf(SignOutUnreachableException::class.java)
+        assertThat(silent.lasted).isAtLeast(10.seconds)
+        assertThat(silent.lasted).isLessThan(11.seconds)
+        assertThat(silent.isServerTold).isFalse()
+        silent.client.destroy()
+    }
+
+    @Test
+    fun `a refused token is an answer, though the SDK reports it as no network does`() = runTest {
+        val refused = SignOutCase(this) { delegate ->
+            backgroundScope.launch {
+                delay(100)
+                delegate.didReceiveAuthError(isSoftLogout = false)
+            }
+            throw ClientException.Generic("the token couldn't be refreshed", null)
+        }
+        assertThat(refused.signOut()).isNull()
+        assertThat(refused.isServerTold).isTrue()
+        assertThat(refused.isSignedIn()).isFalse()
     }
 
     @Test
@@ -905,6 +1216,45 @@ class RustMatrixClientTest {
         assertThat(calls[1]).isEqualTo("stop")
     }
 
+    @Test
+    fun `the call history is asked for once, by whoever needs it first, and let go with the client`() = runTest {
+        val closed = mutableListOf<String>()
+        val history = FakeFfiSpiralCallHistory()
+        var asked = 0
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                spiralCallHistoryResult = {
+                    asked++
+                    history
+                },
+                closeResult = { closed += history.calls },
+            )
+        )
+        runInitialIgnoredUsersFetch()
+        assertThat(asked).isEqualTo(0)
+        assertThat(client.spiral.callHistory).isSameInstanceAs(client.spiral.callHistory)
+        assertThat(asked).isEqualTo(1)
+        client.destroy()
+        // Already when the client is closed
+        assertThat(closed).containsExactly("destroy")
+    }
+
+    @Test
+    fun `a session that never asked for the call history doesn't start it to end it`() = runTest {
+        var asked = 0
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                spiralCallHistoryResult = {
+                    asked++
+                    null
+                }
+            )
+        )
+        runInitialIgnoredUsersFetch()
+        client.destroy()
+        assertThat(asked).isEqualTo(0)
+    }
+
     private fun TestScope.runInitialIgnoredUsersFetch() {
         advanceTimeBy(1)
         runCurrent()
@@ -912,18 +1262,20 @@ class RustMatrixClientTest {
 
     private fun TestScope.createRustMatrixClient(
         client: Client = FakeFfiClient(),
+        innerSyncService: SyncService = FakeFfiSyncService(),
         sessionStore: SessionStore = InMemorySessionStore(
             updateUserProfileResult = { _, _, _, _ -> },
         ),
+        sessionPaths: SessionPaths = SessionPaths(fileDirectory = File("files"), cacheDirectory = File("cache")),
     ) = RustMatrixClient(
         innerClient = client,
-        sessionPaths = SessionPaths(fileDirectory = File("files"), cacheDirectory = File("cache")),
+        sessionPaths = sessionPaths,
         sessionStore = sessionStore,
         appCoroutineScope = backgroundScope,
         sessionDelegate = aRustClientSessionDelegate(
             sessionStore = sessionStore,
         ),
-        innerSyncService = FakeFfiSyncService(),
+        innerSyncService = innerSyncService,
         dispatchers = testCoroutineDispatchers(),
         baseCacheDirectory = File(""),
         clock = FakeSystemClock(),
@@ -934,6 +1286,7 @@ class RustMatrixClientTest {
         contentScanner = FakeContentScanner(),
         isMessageSearchAvailable = false,
         spiralStringsLanguage = { "en" }, // AGENT-PLATFORM
+        spiralRoomNames = { _, _, _ -> null }, // AGENT-PLATFORM
         searchBackfillServiceFactory = object : RustSearchBackfillService.Factory {
             override fun create(innerClient: Client) = RustSearchBackfillService(
                 innerClient = innerClient,

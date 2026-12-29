@@ -129,12 +129,12 @@ internal fun AgentStatusLine(
     }
 }
 
-/** «2 chats · 1 tool». */
+/** «2 chats · 1 tool», the parts apart by the language's separator: a «·» reads as a zero beside a Persian digit. */
 @Composable
 internal fun chatsAndTools(roomCount: Int, toolCount: Int): String = listOf(
     pluralStringResource(SpiralPlurals.screen_agents_chat_count, roomCount, roomCount),
     pluralStringResource(SpiralPlurals.screen_agents_tool_count, toolCount, toolCount),
-).joinToString(separator = " · ")
+).joinToString(separator = stringResource(SpiralStrings.common_call_length_separator))
 
 /** The way into a page, pointing to the end of the line in either direction of writing: Compound's chevron mirrors itself (autoMirrored). */
 @Composable

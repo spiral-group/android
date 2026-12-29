@@ -92,8 +92,6 @@ data class AgentRoom(
 data class AgentPage(
     val detail: AgentDetail,
     val rooms: ImmutableList<AgentRoom>,
-    /** The ones that still wait; `null` until a read of them succeeded, and a failed one keeps the last. */
-    val verifications: ImmutableList<AgentVerification>?,
 )
 
 /** A text's lengths, in code points after trimming. */

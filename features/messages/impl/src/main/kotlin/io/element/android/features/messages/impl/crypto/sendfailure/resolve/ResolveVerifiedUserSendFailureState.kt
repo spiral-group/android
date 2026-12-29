@@ -15,5 +15,11 @@ data class ResolveVerifiedUserSendFailureState(
     val verifiedUserSendFailure: VerifiedUserSendFailure,
     val resolveAction: AsyncAction<Unit>,
     val retryAction: AsyncAction<Unit>,
-    val eventSink: (ResolveVerifiedUserSendFailureEvent) -> Unit
-)
+    val eventSink: (ResolveVerifiedUserSendFailureEvent) -> Unit,
+    // AGENT-PLATFORM (1.0.5): the third way out, dropping a refused edit, removal or reaction, where there is one
+    val canDiscard: Boolean,
+    val discardAction: AsyncAction<Unit>,
+) {
+    // AGENT-PLATFORM (1.0.5): an answer that failed, which the sheet says
+    val hasFailed: Boolean get() = listOf(resolveAction, retryAction, discardAction).any { it is AsyncAction.Failure }
+}

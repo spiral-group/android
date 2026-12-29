@@ -22,7 +22,6 @@ import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
-import io.element.android.libraries.designsystem.text.isolatedLtr
 import io.element.android.libraries.designsystem.utils.CommonDrawables
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.MatrixPatterns
@@ -213,20 +212,27 @@ class DefaultNotificationCreator(
             roomIsGroup = !roomInfo.isDm,
         )
         // Always set it, since the style may have been extracted from an existing notification
-        messagingStyle.conversationTitle = createConversationTitle(roomInfo, threadId)
+        messagingStyle.conversationTitle = createConversationTitle(roomInfo, threadId, notificationAccountParams.accountLabel) // AGENT-PLATFORM: Q11
         val newEvents = messagingStyle.filterOutAlreadyDisplayedEvents(events)
+            .let(messagingStyle::spiralOwnLinesAfterShown) // AGENT-PLATFORM: a reply's line is never placed above what it answers (1.0.5, D5)
         messagingStyle.addMessagesFromEvents(newEvents, imageLoader)
+        messagingStyle.spiralSortByTime() // AGENT-PLATFORM: a later batch can bring an older message; lines in time order (1.0.5, D5)
+        val newerShown = existingNotification.spiralIfNewerThan(lastMessageTimestamp) // AGENT-PLATFORM (1.0.5, D5)
+        // AGENT-PLATFORM (1.0.1): the builder of an existing notification keeps its first channel. A message with a sound moves it to the
+        // channel with the sound; a quiet one (a translation) leaves the channel and doesn't alert again
+        val isQuietUpdate = existingNotification != null && newEvents.none { it.noisy }
+        if (existingNotification != null && !isQuietUpdate) builder.setChannelId(channelId)
         return builder
             .setCategory(category)
             .setNumber(events.size)
-            .setOnlyAlertOnce(roomInfo.isUpdated || newEvents.isEmpty())
-            .setWhen(lastMessageTimestamp)
+            .setOnlyAlertOnce(roomInfo.isUpdated || newEvents.isEmpty() || isQuietUpdate) // AGENT-PLATFORM
+            .setWhen(newerShown?.`when` ?: lastMessageTimestamp) // AGENT-PLATFORM: never back in time (1.0.5, D5)
             // MESSAGING_STYLE sets title and content for API 16 and above devices.
             .setStyle(messagingStyle)
             .configureWith(notificationAccountParams)
             // Only display the account information if the room is also joined by another account.
             // Always set it, since the builder may have been created from an existing notification.
-            .setSubText(roomInfo.sessionId.value.isolatedLtr().takeIf { roomInfo.showSessionId }) // AGENT-PLATFORM: the account ID, left to right in RTL
+            .setSubText(notificationAccountParams.accountLabel.takeIf { roomInfo.showSessionId }) // AGENT-PLATFORM: the account's name or ID (1.0.5, Q11)
             // ID of the corresponding shortcut, for conversation features under API 30+
             // Must match those created in the ShortcutInfoCompat.Builder()
             // for the notification to appear as a "Conversation":
@@ -255,13 +261,14 @@ class DefaultNotificationCreator(
                 } else {
                     priority = NotificationCompat.PRIORITY_LOW
                 }
-                // Quick reply
-                if (!roomInfo.hasSmartReplyError) {
-                    val latestEventId = events.lastOrNull()?.eventId
+                // Quick reply, only if the user is allowed to send messages in the room
+                if (roomInfo.canSendMessage && !roomInfo.hasSmartReplyError) {
+                    // AGENT-PLATFORM: the newest message shown, from any batch, not this batch's last (1.0.5, D5)
+                    val latestEventId = messagingStyle.spiralNewestIncomingEventId() ?: events.lastOrNull()?.eventId
                     addAction(quickReplyActionFactory.create(roomInfo, latestEventId, threadId))
                 }
             }
-            .setTicker(tickerText)
+            .setTicker(newerShown?.tickerText ?: tickerText) // AGENT-PLATFORM: names the newest (1.0.5, D5)
             .build()
     }
 
@@ -384,9 +391,13 @@ class DefaultNotificationCreator(
         fallbackNotifiableEvents: List<FallbackNotifiableEvent>,
     ): Notification {
         val fallbackNotifiableEvent = fallbackNotifiableEvents.first()
-        val channelId = notificationChannels.getChannelIdForMessage(
+        // AGENT-PLATFORM (1.0.1): with the app's PIN this one notification stands for every message, so each one with a sound is heard;
+        // a quiet one leaves the channel and doesn't alert again, as in a room's notification
+        val isNoisy = fallbackNotifiableEvents.any { it.noisy }
+        val keptChannelId = existingNotification?.takeUnless { isNoisy }?.let(NotificationCompat::getChannelId)
+        val channelId = keptChannelId ?: notificationChannels.getChannelIdForMessage(
             sessionId = fallbackNotifiableEvent.sessionId,
-            noisy = fallbackNotifiableEvents.any { it.noisy },
+            noisy = isNoisy,
         )
         val existingCounter = existingNotification
             ?.extras
@@ -394,7 +405,7 @@ class DefaultNotificationCreator(
             ?: 0
         val counter = existingCounter + fallbackNotifiableEvents.size
         return NotificationCompat.Builder(context, channelId)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!isNoisy) // AGENT-PLATFORM
             .setContentTitle(buildMeta.applicationName.annotateForDebug(7))
             .setContentText(
                 stringProvider.getQuantityString(R.plurals.notification_fallback_n_content, counter, counter)
@@ -473,7 +484,7 @@ class DefaultNotificationCreator(
         val userId = notificationAccountParams.user.userId
         val text = stringProvider.getString(R.string.notification_error_unified_push_unregistered_android)
         return NotificationCompat.Builder(context, notificationChannels.getChannelIdForTest())
-            .setSubText(userId.value.isolatedLtr()) // AGENT-PLATFORM: the account ID, left to right in RTL
+            .setSubText(notificationAccountParams.accountLabel) // AGENT-PLATFORM: the account's name or ID (1.0.5, Q11)
             // The text is long and can be truncated so use BigTextStyle.
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentTitle(stringProvider.getString(CommonStrings.dialog_title_warning))
@@ -599,7 +610,7 @@ class DefaultNotificationCreator(
         }
     }
 
-    private fun createConversationTitle(roomInfo: RoomEventGroupInfo, threadId: ThreadId?): String {
+    private fun createConversationTitle(roomInfo: RoomEventGroupInfo, threadId: ThreadId?, accountLabel: String): String { // AGENT-PLATFORM: Q11
         val title = if (threadId != null && roomInfo.isDm) {
             stringProvider.getString(CommonStrings.common_thread) // AGENT-PLATFORM: as iOS, a direct chat's thread is «Thread»
         } else if (threadId != null) {
@@ -610,7 +621,7 @@ class DefaultNotificationCreator(
         // The system displays the conversation title instead of the subText in the header of the notification,
         // so add the account information to the conversation title when it has to be displayed.
         return if (roomInfo.showSessionId) {
-            "${roomInfo.sessionId.value.isolatedLtr()} · $title" // AGENT-PLATFORM: the account ID, left to right in RTL
+            "$accountLabel · $title" // AGENT-PLATFORM: the account's name or ID (1.0.5, Q11); dot: Element's own, between two names
         } else {
             title
         }
@@ -627,7 +638,7 @@ private fun NotificationCompat.Builder.configureWith(notificationAccountParams: 
     setColor(notificationAccountParams.color)
     setGroup(notificationAccountParams.user.userId.value)
     if (notificationAccountParams.showSessionId) {
-        setSubText(notificationAccountParams.user.userId.value.isolatedLtr()) // AGENT-PLATFORM: the account ID, left to right in RTL
+        setSubText(notificationAccountParams.accountLabel) // AGENT-PLATFORM: the account's name or ID (1.0.5, Q11)
     }
 }
 

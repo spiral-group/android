@@ -8,6 +8,7 @@
 
 package io.element.android.features.messages.impl.report
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import io.element.android.libraries.architecture.AsyncAction
 
@@ -30,7 +31,7 @@ fun aReportMessageState(
     offersBlockUser: Boolean? = true, // AGENT-PLATFORM
     result: AsyncAction<Unit> = AsyncAction.Uninitialized,
 ) = ReportMessageState(
-    reason = reason,
+    reason = TextFieldState(reason),
     blockUser = blockUser,
     offersBlockUser = offersBlockUser, // AGENT-PLATFORM
     result = result,

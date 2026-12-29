@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +55,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.theme.components.rememberSpiralTextFieldState
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
@@ -177,10 +179,9 @@ fun MemberPickerView(state: MemberPickerState, onBackClick: () -> Unit, modifier
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TextField(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                value = state.query,
-                onValueChange = { state.eventSink(MemberPickerEvent.Search(it)) },
+                state = rememberSpiralTextFieldState(state.query) { state.eventSink(MemberPickerEvent.Search(it)) },
                 placeholder = stringResource(CommonStrings.action_search),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
             )
             val rows = state.rows
             when {

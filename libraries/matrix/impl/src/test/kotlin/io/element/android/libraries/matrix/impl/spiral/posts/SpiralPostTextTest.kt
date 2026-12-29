@@ -32,10 +32,12 @@ class SpiralPostTextTest {
 
     @Test
     fun `text with no lone surrogate is the same instance`() {
-        val text = "{\"op\":{\"set\":\"\\ud800 stays an escape\"}} 😀"
+        val text = """{"op":{"set":"\ud800 stays an escape"}} 😀"""
         assertThat(text.wellFormed()).isSameInstanceAs(text)
     }
 
+    // Lone surrogates, which only an escaped string can hold
+    @Suppress("StringShouldBeRawString")
     @Test
     fun `what comes out is what the bindings' encoder takes`() {
         // UniFFI lowers a string with REPORT on malformed input: the reason the text is made well formed first

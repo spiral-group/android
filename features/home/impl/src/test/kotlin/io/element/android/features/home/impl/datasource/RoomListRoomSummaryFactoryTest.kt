@@ -13,6 +13,11 @@ import io.element.android.libraries.dateformatter.api.DateFormatter
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.eventformatter.api.RoomLatestEventFormatter
 import io.element.android.libraries.eventformatter.test.FakeRoomLatestEventFormatter
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
+import io.element.android.libraries.matrix.test.A_USER_ID
+import io.element.android.libraries.matrix.test.A_USER_ID_2
+import io.element.android.libraries.matrix.test.room.aLocalLatestEvent
+import io.element.android.libraries.matrix.test.room.aRemoteLatestEvent
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.aRoomSummary
 import org.junit.Test
@@ -47,6 +52,24 @@ class RoomListRoomSummaryFactoryTest {
         factory.create(aRoomSummary(info = aRoomInfo(isDm = false, activeMembersCount = 3)))
 
         assertThat(formatter.lastIsDmRoom).isFalse()
+    }
+
+    // AGENT-PLATFORM: whether a room's call is shown is asked with everybody in it
+    @Test
+    fun `a room's summary carries who is in its call`() {
+        val members = listOf(A_USER_ID, A_USER_ID_2)
+        val summary = aRoomListRoomSummaryFactory().create(aRoomSummary(info = aRoomInfo(hasRoomCall = true, activeRoomCallParticipants = members)))
+        assertThat(summary.callMembers).containsExactlyElementsIn(members).inOrder()
+    }
+
+    // AGENT-PLATFORM (1.0.5): a call's row draws Rust's answer; its words are the formatter's
+    @Test
+    fun `a call's row carries Rust's answer for it, a sending ring's too`() {
+        val factory = aRoomListRoomSummaryFactory()
+        val call = SpiralCall(SpiralCall.Outcome.Missed, SpiralCall.Kind.Voice, SpiralCall.Direction.Incoming, isMissed = true, ringsUntilMillis = null)
+        assertThat(factory.create(aRoomSummary(latestEvent = aRemoteLatestEvent(spiralCall = call))).latestCall).isEqualTo(call)
+        assertThat(factory.create(aRoomSummary(latestEvent = aLocalLatestEvent(isSending = true, spiralCall = call))).latestCall).isEqualTo(call)
+        assertThat(factory.create(aRoomSummary(latestEvent = aRemoteLatestEvent())).latestCall).isNull()
     }
 }
 

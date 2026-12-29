@@ -9,7 +9,6 @@ package io.element.android.features.agents.impl.detail
 import androidx.compose.runtime.Immutable
 import io.element.android.features.agents.impl.common.AgentStatus
 import io.element.android.libraries.agents.api.model.AgentRoomTool
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.rules.AgentRoomTitle
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -24,8 +23,6 @@ data class AgentDetailState(
     val hero: AgentHero?,
     /** The person left or declined their chat with the agent, which can't reach them: a banner with Message (iOS 1.0.4). */
     val isOwnerDmUnreachable: Boolean,
-    /** The verification requests that wait for this agent; the banner opens the first. `null` hides it. */
-    val verifications: VerificationBanner?,
     val chats: AgentChatsState,
     val showsCalls: Boolean,
     val pause: PauseSwitch,
@@ -50,9 +47,6 @@ data class AgentHero(
     val isPersonalAssistant: Boolean,
     val status: AgentStatus?,
 )
-
-@Immutable
-data class VerificationBanner(val count: Int, val first: VerificationId)
 
 @Immutable
 sealed interface AgentChatsState {
@@ -107,6 +101,9 @@ sealed interface AddToChatState {
 
     /** No chat it can be added to: the picker would be empty. */
     data object NothingToPick : AddToChatState
+
+    /** Group chats there are, and none lets the person invite: the same title, a line that says why. */
+    data object NoneMayInvite : AddToChatState
 
     data object AlreadyInChat : AddToChatState
 

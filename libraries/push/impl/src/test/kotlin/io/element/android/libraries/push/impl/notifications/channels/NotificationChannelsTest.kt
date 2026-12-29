@@ -16,6 +16,7 @@ import androidx.core.net.toUri
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.enterprise.test.FakeEnterpriseService
+import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.NotificationSound
@@ -66,6 +67,7 @@ class NotificationChannelsTest : RobolectricTest() {
                 context = RuntimeEnvironment.getApplication(),
                 enterpriseService = FakeEnterpriseService(),
                 appPreferencesStore = neverAnswers,
+                coroutineDispatchers = CoroutineDispatchers.Default, // AGENT-PLATFORM
             )
             built.countDown()
         }.apply { isDaemon = true }.start()
@@ -91,6 +93,7 @@ class NotificationChannelsTest : RobolectricTest() {
             context = RuntimeEnvironment.getApplication(),
             enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
             appPreferencesStore = InMemoryAppPreferencesStore(),
+            coroutineDispatchers = CoroutineDispatchers.Default, // AGENT-PLATFORM
         )
 
         assertThat(channels.getChannelIdForMessage(sessionId = A_SESSION_ID, noisy = true)).isEqualTo("${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v1")
@@ -113,6 +116,7 @@ class NotificationChannelsTest : RobolectricTest() {
             context = RuntimeEnvironment.getApplication(),
             enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
             appPreferencesStore = InMemoryAppPreferencesStore(messageSoundChannelVersion = 3, callRingtoneChannelVersion = 2),
+            coroutineDispatchers = CoroutineDispatchers.Default, // AGENT-PLATFORM
         )
 
         assertThat(channels.getChannelIdForTest()).isEqualTo(NOISY_NOTIFICATION_CHANNEL_ID_BASE)
@@ -623,5 +627,6 @@ class NotificationChannelsTest : RobolectricTest() {
         context = RuntimeEnvironment.getApplication(),
         enterpriseService = enterpriseService,
         appPreferencesStore = appPreferencesStore,
+        coroutineDispatchers = CoroutineDispatchers.Default,
     ).also { runBlocking { it.createNotificationChannels() } } // AGENT-PLATFORM: the constructor creates nothing
 }

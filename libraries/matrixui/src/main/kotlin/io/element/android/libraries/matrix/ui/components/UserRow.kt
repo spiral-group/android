@@ -92,7 +92,7 @@ internal fun UserRow(
             // Name
             nameContent()
             // Id
-            subtext?.let {
+            if (subtext != null) {
                 Text(
                     text = subtext,
                     color = when {

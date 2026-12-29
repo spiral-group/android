@@ -240,7 +240,8 @@ class SpiralPostsService : Service() {
         val death = IBinder.DeathRecipient { main.post { mainDied() } }
         try {
             newClient.asBinder().linkToDeath(death, 0)
-        } catch (e: RemoteException) {
+        } catch (ignored: RemoteException) {
+            // Already dead: the same as its death notice
             mainDied()
             return
         }
@@ -263,7 +264,7 @@ class SpiralPostsService : Service() {
         try {
             call(target)
         } catch (e: RemoteException) {
-            Timber.w("The main process didn't take a message from :posts")
+            Timber.w(e, "The main process didn't take a message from :posts")
         }
     }
 

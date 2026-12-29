@@ -7,6 +7,7 @@
 package io.element.android.features.home.impl.spiral.chats
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.home.impl.model.LatestEvent
 import io.element.android.features.home.impl.model.RoomSummaryDisplayType
 import io.element.android.features.home.impl.model.aRoomListRoomSummary
 import io.element.android.features.home.impl.model.anInviteSender
@@ -17,6 +18,7 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Test
 
@@ -36,7 +38,7 @@ class ChatRowStateTest {
             isDm = true,
             inviteSender = anInviteSender(userId = UserId("@assistant-bob:server")),
         )
-        val row = invite.toChatRowState(isInviteSeen = false, showAllActivity = false, onlinePeople = emptySet())
+        val row = aChatRowState(invite, isInviteSeen = false, showAllActivity = false)
         assertThat(row.dmUserId).isEqualTo(UserId("@assistant-bob:server"))
         assertThat(row.isAgent).isTrue()
         assertThat(row.unread).isEqualTo(ChatRowUnread.Dot)
@@ -93,7 +95,7 @@ class ChatRowStateTest {
     @Test
     fun `a named chat without heroes offers Leave once it is known to be more than a chat with one`() {
         fun named(members: Long) = aRoomListRoomSummary(isDm = false, isDirect = false, heroes = emptyList(), activeMembersCount = members)
-            .toChatRowState(isInviteSeen = true, showAllActivity = false, onlinePeople = emptySet())
+            .toChatRowState(isInviteSeen = true, showAllActivity = false, onlinePeople = emptySet(), isCallShown = false)
         assertThat(named(members = 3).offersLeave).isTrue()
         assertThat(named(members = 2).offersLeave).isFalse()
         assertThat(named(members = 2).copy(readOthers = persistentListOf(UserId("@bob:server"))).offersLeave).isTrue()
@@ -177,5 +179,40 @@ class ChatRowStateTest {
         isDirect = isDm,
         notificationMode = mode,
         heroes = heroes.map { AvatarData(id = it, name = null, size = AvatarSize.RoomListItem) },
-    ).toChatRowState(isInviteSeen = true, showAllActivity = false, onlinePeople = onlinePeople)
+    ).toChatRowState(isInviteSeen = true, showAllActivity = false, onlinePeople = onlinePeople, isCallShown = false)
+
+    // 1.0.5, as iOS: a line that is the live call leads with its icon, so the trailing badge goes
+    @Test
+    fun `a call's line shows unless the row says something else, and a live one takes the call badge's place`() {
+        fun call(outcome: SpiralCall.Outcome) = SpiralCall(
+            outcome = outcome,
+            kind = SpiralCall.Kind.Voice,
+            direction = SpiralCall.Direction.Incoming,
+            isMissed = outcome == SpiralCall.Outcome.Missed,
+            ringsUntilMillis = null,
+        )
+
+        val live = call(SpiralCall.Outcome.Running(startedMillis = 1_000, isGroup = false, isCallerAlone = false, isOwnInCall = false, canJoin = true))
+        val missed = call(SpiralCall.Outcome.Missed)
+
+        val liveRow = aChatRowState(aRoomListRoomSummary(hasRoomCall = true, latestCall = live))
+        assertThat(liveRow.callLine).isEqualTo(live)
+        assertThat(liveRow.showsCallBadge).isFalse()
+
+        // The room has a call, but its line is about another one
+        val missedRow = aChatRowState(aRoomListRoomSummary(hasRoomCall = true, latestCall = missed))
+        assertThat(missedRow.callLine).isEqualTo(missed)
+        assertThat(missedRow.showsCallBadge).isTrue()
+
+        // A room that moved, or a ring that failed to send, says that instead
+        val moved = aChatRowState(aRoomListRoomSummary(hasRoomCall = true, isTombstoned = true, latestCall = live))
+        assertThat(moved.callLine).isNull()
+        assertThat(moved.showsCallBadge).isTrue()
+        assertThat(aChatRowState(aRoomListRoomSummary(latestEvent = LatestEvent.Error, latestCall = missed)).callLine).isNull()
+
+        assertThat(aChatRowState(aRoomListRoomSummary(hasRoomCall = true)).showsCallBadge).isTrue()
+        assertThat(aChatRowState(aRoomListRoomSummary()).showsCallBadge).isFalse()
+        // Nobody to join in it
+        assertThat(aChatRowState(aRoomListRoomSummary(hasRoomCall = true), isCallShown = false).showsCallBadge).isFalse()
+    }
 }

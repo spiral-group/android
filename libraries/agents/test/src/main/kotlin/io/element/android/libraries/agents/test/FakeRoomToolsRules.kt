@@ -6,8 +6,14 @@
 
 package io.element.android.libraries.agents.test
 
+import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.RoomToolsRead
 import io.element.android.libraries.agents.api.tools.AudienceScope
+import io.element.android.libraries.agents.api.tools.CallTranslationBlock
+import io.element.android.libraries.agents.api.tools.CallTranslationGesture
+import io.element.android.libraries.agents.api.tools.CallTranslationStep
+import io.element.android.libraries.agents.api.tools.CallTranslationTool
+import io.element.android.libraries.agents.api.tools.CallTranslationWrite
 import io.element.android.libraries.agents.api.tools.RoomTool
 import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.RoomToolsRules
@@ -57,6 +63,22 @@ class FakeRoomToolsRules(
     private val stateRowResult: (String?, String, String, String) -> ToolsRow? = { _, _, _, _ -> null },
     private val fallbackRowResult: (String?, String, String) -> ToolsRow? = { _, _, _ -> null },
     private val redactedMembershipResult: ((String, String, Long) -> Result<ToolsTimelineEvent>)? = null,
+    /** By default no tool: the phone's language, for the agent asked for. */
+    private val callTranslationResult: (RoomToolsRead, AgentId?, String?) -> CallTranslationTool = { _, agentId, language ->
+        CallTranslationTool(language != null, language.orEmpty(), translatesIfNobodyDoes = false, toolId = null, agentId = agentId, isEditable = true)
+    },
+    private val callTranslationWriteResult: (CallTranslationTool, CallTranslationGesture) -> CallTranslationWrite = { _, _ ->
+        FakeCallTranslationWrite(emptyList())
+    },
+    /** By default what the store said. */
+    private val callTranslationReasonResult: (
+        CallTranslationStep.End,
+        CallTranslationBlock?,
+        CallTranslationGesture,
+        CallTranslationTool?,
+    ) -> CallTranslationBlock? = { step, _, _, _ ->
+        (step as? CallTranslationStep.Store)?.blocked ?: (step as? CallTranslationStep.Refused)?.block
+    },
 ) : RoomToolsRules {
     /** Every event this made, to check that each was closed. */
     val timelineEvents = mutableListOf<FakeToolsTimelineEvent>()
@@ -144,6 +166,17 @@ class FakeRoomToolsRules(
 
     override fun toolTap(tool: RoomTool, isMine: Boolean, availableToolKinds: List<String>?) = toolTapResult(tool, isMine, availableToolKinds)
 
+    override fun callTranslation(room: RoomToolsRead, agentId: AgentId?, listenLanguage: String?) = callTranslationResult(room, agentId, listenLanguage)
+
+    override fun callTranslationWrite(wanted: CallTranslationTool, gesture: CallTranslationGesture) = callTranslationWriteResult(wanted, gesture)
+
+    override fun callTranslationReason(
+        step: CallTranslationStep.End,
+        shown: CallTranslationBlock?,
+        gesture: CallTranslationGesture,
+        chat: CallTranslationTool?,
+    ) = callTranslationReasonResult(step, shown, gesture, chat)
+
     override fun timelineEvent(rawJson: String, ownUserId: String): ToolsTimelineEvent =
         FakeToolsTimelineEvent(rawJson, TIME.find(rawJson)?.groupValues?.get(1)?.toLong()).also { timelineEvents += it }
 
@@ -175,7 +208,7 @@ class FakeRoomToolsRules(
     override fun fallbackRow(rawJson: String?, sender: String, ownUserId: String) = fallbackRowResult(rawJson, sender, ownUserId)
 
     companion object {
-        private val TIME = Regex("\"origin_server_ts\"\\s*:\\s*(\\d+)")
+        private val TIME = Regex(""""origin_server_ts"\s*:\s*(\d+)""")
 
         /** `live_translate` for [RoomToolKind.LiveTranslate]. */
         fun wireOf(kind: RoomToolKind): String = kind.name.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase()

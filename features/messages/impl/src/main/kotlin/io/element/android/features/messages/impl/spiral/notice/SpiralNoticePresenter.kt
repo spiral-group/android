@@ -9,8 +9,11 @@ package io.element.android.features.messages.impl.spiral.notice
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
@@ -21,6 +24,7 @@ import dev.zacsweers.metro.IntoMap
 import io.element.android.features.hometabs.api.HomeRoute
 import io.element.android.features.hometabs.api.HomeRoutes
 import io.element.android.features.hometabs.api.SettingsTarget
+import io.element.android.features.messages.impl.spiral.ui.relayedSender
 import io.element.android.features.messages.impl.timeline.di.TimelineItemEventContentKey
 import io.element.android.features.messages.impl.timeline.di.TimelineItemPresenterFactory
 import io.element.android.features.messages.impl.timeline.model.event.SpiralNoticeContent
@@ -35,6 +39,7 @@ import kotlinx.coroutines.launch
  * @property readerAi for «Replies need AI»: whether the reader allows AI. A failed read or no platform is [ReaderAi.NotAllowed], which
  *   offers the way to Settings.
  * @property relayedRoomName for a relayed note: the room's name, none when the room isn't known or has no name. Never its id.
+ * @property relayedPersonName for a relayed note: the name on the profile of whoever it is from, none until it is read or when it has none.
  * @property isPlaceholderAllowed while [readerAi] is [ReaderAi.Unknown]: whether the device last knew a grant, for the size of the empty
  *   place only; it says and opens nothing.
  * @property eventSink the card's action.
@@ -43,6 +48,7 @@ import kotlinx.coroutines.launch
 data class SpiralNoticeState(
     val readerAi: ReaderAi,
     val relayedRoomName: String?,
+    val relayedPersonName: String?,
     val isPlaceholderAllowed: Boolean,
     val eventSink: (SpiralNoticeEvent) -> Unit,
 ) {
@@ -86,15 +92,22 @@ class SpiralNoticePresenter(
         val relayedRoomName by produceState(roomId?.let(reads::roomNameNow), roomId) {
             if (roomId != null) value = reads.roomName(roomId)
         }
+        val personId = notice.relayedSender()
+        // A read that failed, as with no network, is made again when the room is in front again
+        var personReads by remember { mutableIntStateOf(0) }
+        val relayedPersonName by produceState(personId?.let(reads::personNameNow), personId, personReads) {
+            if (personId != null) value = reads.personName(personId)
+        }
         val scope = rememberCoroutineScope()
         return SpiralNoticeState(
             readerAi = readerAi,
             relayedRoomName = relayedRoomName,
+            relayedPersonName = relayedPersonName,
             isPlaceholderAllowed = notice is SpiralNotice.AiConsentNeeded && reads.isPlaceholderAllowed(),
             eventSink = { event ->
                 when (event) {
                     SpiralNoticeEvent.OpenAiSettings -> homeRoutes.open(HomeRoute.Settings(SettingsTarget.Privacy))
-                    SpiralNoticeEvent.Resumed -> if (notice is SpiralNotice.AiConsentNeeded) scope.launch { reads.readConsent() }
+                    SpiralNoticeEvent.Resumed -> if (notice is SpiralNotice.AiConsentNeeded) scope.launch { reads.readConsent() } else personReads++
                 }
             },
         )

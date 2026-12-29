@@ -7,6 +7,7 @@
 package io.element.android.features.roomtools.test
 
 import io.element.android.features.roomtools.api.RoomToolsWriter
+import io.element.android.features.roomtools.api.ToolAnswer
 import io.element.android.features.roomtools.api.ToolWriteResult
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.tools.ToolParams
@@ -21,7 +22,11 @@ class FakeRoomToolsWriter(
     var turnOffResult: ToolWriteResult = ToolWriteResult.Done,
     /** What a turn-off waits for before it answers. */
     var turnOffWait: suspend () -> Unit = {},
+    /** What [turnOffAnswer] answers; its tools are in [turnOffs] too. */
+    var turnOffAnswer: ToolAnswer = ToolAnswer(200, """{"status":"applied","action_log_id":"l"}"""),
     var removeResult: Boolean = true,
+    /** What an arm waits for before it answers. */
+    var armWait: suspend () -> Unit = {},
 ) : RoomToolsWriter {
     data class Arm(val agentId: AgentId, val roomId: RoomId, val params: ToolParams, val trigger: ToolTrigger, val replacesToolId: String?)
 
@@ -31,6 +36,7 @@ class FakeRoomToolsWriter(
 
     override suspend fun arm(agentId: AgentId, roomId: RoomId, params: ToolParams, trigger: ToolTrigger, replacesToolId: String?): ToolWriteResult {
         arms += Arm(agentId, roomId, params, trigger, replacesToolId)
+        armWait()
         return armResults.removeFirstOrNull() ?: armResult
     }
 
@@ -38,6 +44,12 @@ class FakeRoomToolsWriter(
         turnOffs += toolId
         turnOffWait()
         return turnOffResult
+    }
+
+    override suspend fun turnOffAnswer(agentId: AgentId, roomId: RoomId, toolId: String): ToolAnswer {
+        turnOffs += toolId
+        turnOffWait()
+        return turnOffAnswer
     }
 
     override suspend fun removeAgent(agentId: AgentId, roomId: RoomId): Boolean {

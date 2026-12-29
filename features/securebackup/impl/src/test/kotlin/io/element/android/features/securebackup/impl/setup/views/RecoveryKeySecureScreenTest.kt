@@ -10,6 +10,7 @@ package io.element.android.features.securebackup.impl.setup.views
 
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,9 +30,9 @@ class RecoveryKeySecureScreenTest : RobolectricTest() {
                 setContent {
                     if (shown) {
                         RecoveryKeyView(
-                            state = aRecoveryKeyViewState(recoveryKeyUserStory = story, formattedRecoveryKey = aFormattedRecoveryKey()),
+                            state = aRecoveryKeyViewState(recoveryKeyUserStory = story, formattedRecoveryKey = A_FORMATTED_RECOVERY_KEY),
                             onClick = {},
-                            onChange = {},
+                            recoveryKey = rememberTextFieldState(A_FORMATTED_RECOVERY_KEY),
                             onSubmit = {},
                             toggleRecoveryKeyVisibility = {},
                         )

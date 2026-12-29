@@ -15,15 +15,14 @@ import io.element.android.libraries.agentplatform.api.model.AgentDetailResponse
 import io.element.android.libraries.agentplatform.api.model.AgentRoomEntryResponse
 import io.element.android.libraries.agentplatform.api.model.AgentRoomViewResponse
 import io.element.android.libraries.agentplatform.api.model.AgentSpaceDetailResponse
+import io.element.android.libraries.agentplatform.api.model.EditAgentRequest
 import io.element.android.libraries.agentplatform.api.model.ListAgentSpacesResponse
 import io.element.android.libraries.agentplatform.api.model.NotificationsResponse
-import io.element.android.libraries.agentplatform.api.model.VerificationListResponse
 import io.element.android.libraries.agentplatform.api.rest.NotificationsApi
 import io.element.android.libraries.agentplatform.test.FakeAgentPlatformClient
 import io.element.android.libraries.agentplatform.test.rest.FakeAgentSpacesApi
 import io.element.android.libraries.agentplatform.test.rest.FakeAgentsApi
 import io.element.android.libraries.agentplatform.test.rest.FakeNotificationsApi
-import io.element.android.libraries.agentplatform.test.rest.FakeVerificationsApi
 import io.element.android.libraries.agents.api.AgentsError
 import io.element.android.libraries.agents.api.AgentsRead
 import io.element.android.libraries.agents.api.AgentsResource
@@ -32,12 +31,14 @@ import io.element.android.libraries.agents.api.core.AgentsCoreFactory
 import io.element.android.libraries.agents.api.core.AgentsResourceKey
 import io.element.android.libraries.agents.api.core.ReadVerdict
 import io.element.android.libraries.agents.api.model.ActivityFilter
+import io.element.android.libraries.agents.api.model.AgentEdit
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.AgentOwnership
 import io.element.android.libraries.agents.impl.ANOTHER_AGENT_MXID
 import io.element.android.libraries.agents.impl.ANOTHER_SPACE_ID
 import io.element.android.libraries.agents.impl.AN_AGENT_ID
 import io.element.android.libraries.agents.impl.A_SPACE_ID
+import io.element.android.libraries.agents.impl.DefaultAgentEditor
 import io.element.android.libraries.agents.impl.OWN_AGENT_MXID
 import io.element.android.libraries.agents.impl.aBlockedContactResponse
 import io.element.android.libraries.agents.impl.aCardResponse
@@ -45,7 +46,6 @@ import io.element.android.libraries.agents.impl.aDetailResponse
 import io.element.android.libraries.agents.impl.aDirectory
 import io.element.android.libraries.agents.impl.aSpaceDetail
 import io.element.android.libraries.agents.impl.aSpaceSummary
-import io.element.android.libraries.agents.impl.aVerificationResponse
 import io.element.android.libraries.agents.impl.aVisitorMessageResponse
 import io.element.android.libraries.agents.impl.anActivityEntry
 import io.element.android.libraries.agents.impl.anApprovalResponse
@@ -58,6 +58,7 @@ import io.element.android.libraries.agents.impl.networkFailure
 import io.element.android.libraries.agents.impl.someNotifications
 import io.element.android.libraries.agents.test.FakeAgentsCore
 import io.element.android.libraries.agents.test.FakeAgentsCoreFactory
+import io.element.android.libraries.agents.test.FakeOwnAgents
 import io.element.android.libraries.agents.test.FakeRoomToolsRules
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -95,8 +96,6 @@ class DefaultAgentsStoreTest {
     private var readModel: () -> AgentPlatformResult<AgentDetailResponse> = { aDetailResponse().asSuccess() }
     private var rooms: AgentPlatformResult<AgentRoomViewResponse> =
         AgentRoomViewResponse(AN_AGENT_ID, listOf(AgentRoomEntryResponse(emptyList(), "dm", "!dm:spiral.md"))).asSuccess()
-    private var verifications: AgentPlatformResult<VerificationListResponse> =
-        VerificationListResponse(listOf(aVerificationResponse(), aVerificationResponse(id = "V2", state = "confirmed"))).asSuccess()
     private var notifications: (Long?, String?) -> AgentPlatformResult<NotificationsResponse> = { _, _ -> someNotifications().asSuccess() }
     private var activity: (Long?, String?) -> AgentPlatformResult<AgentActivityListResponse> = { _, _ -> AgentActivityListResponse(emptyList()).asSuccess() }
     private var blocks: (Long?, String?) -> AgentPlatformResult<AgentBlocksResponse> = { _, _ -> AgentBlocksResponse(emptyList()).asSuccess() }
@@ -117,7 +116,7 @@ class DefaultAgentsStoreTest {
             matrixClient = client,
             sessionCoroutineScope = backgroundScope,
             dispatchers = testCoroutineDispatchers(useUnconfinedTestDispatcher = false),
-            reader = AgentsReader(aClient(), FakeRoomToolsRules(), testCoroutineDispatchers()),
+            reader = AgentsReader(aClient(), FakeRoomToolsRules(), FakeOwnAgents(), testCoroutineDispatchers()),
             coreFactory = cores,
         )
         val first = ofAGraph()
@@ -296,28 +295,12 @@ class DefaultAgentsStoreTest {
     // Composition
 
     @Test
-    fun `an agent is its read model, its rooms and the verifications that wait`() = runTest {
+    fun `an agent is its read model and its rooms`() = runTest {
         val store = createStore()
         store.show(AgentsResource.Agent(agentId))
         settle()
         val page = checkNotNull(store.read(AgentsResource.Agent(agentId)).value.valueOrNull())
         assertThat(page.rooms).hasSize(1)
-        assertThat(page.verifications?.map { it.id.value }).containsExactly("v1")
-    }
-
-    @Test
-    fun `verifications that fail keep the last, and are unknown before any`() = runTest {
-        val store = createStore()
-        verifications = httpFailure(503)
-        store.show(AgentsResource.Agent(agentId))
-        settle()
-        assertThat(store.read(AgentsResource.Agent(agentId)).value.valueOrNull()?.verifications).isNull()
-
-        verifications = VerificationListResponse(listOf(aVerificationResponse())).asSuccess()
-        store.reread(AgentsResource.Agent(agentId))
-        verifications = networkFailure()
-        store.reread(AgentsResource.Agent(agentId))
-        assertThat(store.read(AgentsResource.Agent(agentId)).value.valueOrNull()?.verifications).hasSize(1)
     }
 
     @Test
@@ -450,6 +433,30 @@ class DefaultAgentsStoreTest {
         settle()
         assertThat(seen.toSet()).containsExactly("Bella")
         assertThat(spaces(store).cards.single().roomCount).isEqualTo(5)
+    }
+
+    @Test
+    fun `an edit made in a call, outside a session graph, is what the screens hold`() = runTest {
+        val stores = AgentsStores()
+        val matrixClient = FakeMatrixClient(sessionCoroutineScope = backgroundScope)
+        val edits = mutableListOf<EditAgentRequest>()
+        val edited = FakeAgentPlatformClient(
+            agentSpaces = FakeAgentSpacesApi(editAgentResult = { _, request ->
+                edits += request
+                aDetailResponse(displayName = "Resumed").asSuccess()
+            }),
+        )
+        val editor = DefaultAgentEditor({ edited }, stores)
+        // No screen of the session yet: the edit goes, and nothing is held
+        assertThat(editor.edit(matrixClient, agentId, AgentEdit(isPaused = false))).isEqualTo(AgentsResult.Success(Unit))
+
+        val store = stores.of(matrixClient) { createStore() }
+        store.show(AgentsResource.Agent(agentId))
+        settle()
+        assertThat(agentName(store)).isNotEqualTo("Resumed")
+        assertThat(editor.edit(matrixClient, agentId, AgentEdit(isPaused = false))).isEqualTo(AgentsResult.Success(Unit))
+        assertThat(agentName(store)).isEqualTo("Resumed")
+        assertThat(edits).containsExactly(EditAgentRequest(paused = false), EditAgentRequest(paused = false))
     }
 
     @Test
@@ -802,7 +809,7 @@ class DefaultAgentsStoreTest {
         // The delivery's dispatcher is the test's, set before the store's first step
         sessionCoroutineScope = sessionScope.also { delivery.dispatcher = StandardTestDispatcher(testScheduler) },
         dispatchers = testCoroutineDispatchers(useUnconfinedTestDispatcher = unconfined),
-        reader = AgentsReader(client, FakeRoomToolsRules(), testCoroutineDispatchers()),
+        reader = AgentsReader(client, FakeRoomToolsRules(), FakeOwnAgents(), testCoroutineDispatchers()),
         coreFactory = coreFactory,
     )
 
@@ -838,6 +845,5 @@ class DefaultAgentsStoreTest {
                 notifications(limit, cursor)
             },
         ),
-        verifications = FakeVerificationsApi(listForAgentResult = { verifications }),
     )
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -60,6 +61,7 @@ import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.matrix.api.auth.OAuthDetails
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
 import io.element.android.libraries.spiral.strings.SpiralStrings
+import io.element.android.libraries.spirallinks.InviteLookup
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
@@ -85,6 +87,27 @@ class SpiralStartViewTest : RobolectricTest() {
             val createAccount = button(R.string.screen_create_account_title).assertHasClickAction().assertHeightIsAtLeast(48.dp).getBoundsInRoot()
             val signIn = button(SpiralStrings.screen_start_sign_in).assertHasClickAction().assertHeightIsAtLeast(48.dp).getBoundsInRoot()
             assertThat(createAccount.bottom).isLessThan(signIn.top)
+        }
+    }
+
+    @Test
+    fun `an invitation that can't be used says why, over buttons that stay where they are`() = runAndroidComposeUiTest<ComponentActivity> {
+        var state by mutableStateOf(aSpiralStartState(invite = StartInvite.Campaign))
+        setStartView { state }
+        val createAccount = button(R.string.screen_create_account_title).getBoundsInRoot()
+        val signIn = button(SpiralStrings.screen_start_sign_in).getBoundsInRoot()
+        mapOf(
+            InviteLookup.Dead.Expired to SpiralStrings.screen_start_invitation_expired,
+            InviteLookup.Dead.UsedUp to SpiralStrings.screen_start_invitation_used_up,
+            InviteLookup.Dead.Unknown to SpiralStrings.screen_start_invitation_unknown,
+        ).forEach { (why, words) ->
+            state = aSpiralStartState(deadInvite = why)
+            onNodeWithText(activity!!.getString(words))
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            onNodeWithText(activity!!.getString(SpiralStrings.screen_start_invited)).assertDoesNotExist()
+            assertThat(button(R.string.screen_create_account_title).assertHeightIsAtLeast(48.dp).getBoundsInRoot()).isEqualTo(createAccount)
+            assertThat(button(SpiralStrings.screen_start_sign_in).getBoundsInRoot()).isEqualTo(signIn)
         }
     }
 

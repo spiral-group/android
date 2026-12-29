@@ -9,6 +9,7 @@
 package io.element.android.libraries.matrix.impl.roomlist
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomList
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListDynamicEntriesController
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListEntriesWithDynamicAdaptersResult
@@ -29,6 +30,7 @@ class RoomListFactoryTest {
             innerRoomListService = FakeFfiRoomListService(),
             analyticsService = FakeAnalyticsService(),
             language = { "en" }, // AGENT-PLATFORM
+            roomInfoMapper = aRoomInfoMapper(), // AGENT-PLATFORM
         )
         sut.createRoomList(
             pageSize = 10,
@@ -47,6 +49,7 @@ class RoomListFactoryTest {
             innerRoomListService = FakeFfiRoomListService(),
             analyticsService = FakeAnalyticsService(),
             language = { "en" }, // AGENT-PLATFORM
+            roomInfoMapper = aRoomInfoMapper(), // AGENT-PLATFORM
         )
         val roomList = sut.createRoomList(
             pageSize = 10,

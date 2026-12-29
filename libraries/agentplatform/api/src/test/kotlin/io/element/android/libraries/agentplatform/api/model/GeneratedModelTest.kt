@@ -56,8 +56,8 @@ class GeneratedModelTest {
         val approval = """{"agent_id":"a","config_version_id":"c","context_snapshot":{},"created_at":"2026-11-29T10:00:00Z",
             |"draft_body":"Hi","id":"x","owner_user_id":"@o:s","state":{"status":"approved"},"target_room_id":"!r",
             |"tenant_id":"t","triggering_event_id":"${'$'}e","updated_at":"2026-11-29T10:00:00Z"""".trimMargin()
-        assertThat(json.decodeFromString<ApprovalResponse>("$approval,\"delivery\":\"not_sent\"}").delivery).isEqualTo("not_sent")
-        assertThat(json.decodeFromString<ApprovalResponse>("$approval,\"delivery\":\"bounced\"}").delivery).isEqualTo("bounced")
+        assertThat(json.decodeFromString<ApprovalResponse>("""$approval,"delivery":"not_sent"}""").delivery).isEqualTo("not_sent")
+        assertThat(json.decodeFromString<ApprovalResponse>("""$approval,"delivery":"bounced"}""").delivery).isEqualTo("bounced")
         assertThat(json.decodeFromString<ApprovalResponse>("$approval}").delivery).isNull()
 
         val invite = json.decodeFromString<OwnerDmInvite>("""{"room_id":"!dm","membership":"knock"}""")
@@ -82,7 +82,7 @@ class GeneratedModelTest {
         val detail = """{"active_tool_count":0,"agent_id":"a","config_version_id":"c","config_version_number":1,"display_name":"Ann",
             |"kind":"personal_assistant","lifecycle_state":"active","matrix_user_id":"@a:s","organization_id":"o","paused":false,
             |"room_count":0,"visibility":"public","owner_dm_reachable":true""".trimMargin()
-        assertThat(json.decodeFromString<AgentDetailResponse>("$detail,\"owner_dm_room_id\":\"!abc123:agent-x.pp.ua\"}").ownerDmRoomId)
+        assertThat(json.decodeFromString<AgentDetailResponse>("""$detail,"owner_dm_room_id":"!abc123:agent-x.pp.ua"}""").ownerDmRoomId)
             .isEqualTo("!abc123:agent-x.pp.ua")
         assertThat(json.decodeFromString<AgentDetailResponse>("$detail,\"owner_dm_room_id\":null}").ownerDmRoomId).isNull()
         assertThrows(SerializationException::class.java) { json.decodeFromString<AgentDetailResponse>("$detail}") }

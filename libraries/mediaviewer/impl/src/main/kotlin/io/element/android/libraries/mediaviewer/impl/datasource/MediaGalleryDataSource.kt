@@ -15,6 +15,7 @@ import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.matrix.api.timeline.TimelineException // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.timeline.item.event.toEventOrTransactionId
 import io.element.android.libraries.mediaviewer.impl.model.GroupedMediaItems
 import kotlinx.coroutines.CoroutineScope
@@ -134,12 +135,13 @@ class TimelineMediaGalleryDataSource(
             groupedMediaItemsFlow.emit(AsyncData.Success(groupedMediaItems))
         }
             .onCompletion {
-                timeline?.let {
+                timeline?.let { currentTimeline ->
                     Timber.d("Timeline media gallery data source flow completed for room ${room.roomId}, closing timeline")
-                    it.close()
+                    currentTimeline.close()
                 }
             }
-            .launchIn(coroutineScope)
+            // AGENT-PLATFORM: closed by the first screen that left, the shared timeline was dead for every next one in the same visit
+            .launchIn(if (mediaTimeline.isReadWithTheRoom) room.roomCoroutineScope else coroutineScope)
             .also { running = it } // AGENT-PLATFORM
     }
 
@@ -147,7 +149,9 @@ class TimelineMediaGalleryDataSource(
         val timeline = timeline ?: return Result.success(Unit).also {
             Timber.w("Timeline is not ready yet, cannot load more media items for room ${room.roomId}")
         }
-        return timeline.paginate(direction).map { } // AGENT-PLATFORM
+        // AGENT-PLATFORM: a page already on its way is no failure to say with Retry: its end asks for the next one by itself
+        val page = timeline.paginate(direction)
+        return if (page.exceptionOrNull() is TimelineException.CannotPaginate) Result.success(Unit) else page.map { }
     }
 
     // AGENT-PLATFORM: a first load that failed completed the flow; the next start may run (W10 § 6.3)

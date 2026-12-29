@@ -50,6 +50,19 @@ class InviteSeatsTest {
     }
 
     @Test
+    fun `a limit put back after many came draws who the list names, and nobody nameless past ten places`() {
+        val link = InviteLink("u", used = 128, maxUses = 128)
+        val page = List(50) { MatrixUser(UserId("@p$it:spiral.md")) }
+        fun seats(joined: List<MatrixUser>, isJoinedLoading: Boolean = false) = InviteSeats.seats(link, joined, isLoading = false, isJoinedLoading)
+        assertThat(seats(page)).containsExactlyElementsIn(page.map { InviteSeat.Joined(it) }).inOrder()
+        assertThat(seats(emptyList(), isJoinedLoading = true)).containsExactlyElementsIn(List(10) { InviteSeat.Loading(it) }).inOrder()
+        assertThat(seats(emptyList())).containsExactlyElementsIn(List(10) { InviteSeat.Taken(it) }).inOrder()
+        // Of 23 who came all but 8 are gone since
+        val eight = InviteSeats.seats(InviteLink("u", used = 23, maxUses = 23), page.take(8), isLoading = false, isJoinedLoading = false)
+        assertThat(eight).containsExactlyElementsIn(page.take(8).map { InviteSeat.Joined(it) } + listOf(InviteSeat.Taken(0), InviteSeat.Taken(1))).inOrder()
+    }
+
+    @Test
     fun `the shared link is the one this build makes, and must match the server's`() {
         val links = SpiralLinks("spiral.md")
         assertThat(InviteResponse(maxUses = 10, token = "Qz8Hf72Kd91", url = "https://spiral.md/join/Qz8Hf72Kd91", used = 1).toLink(links))

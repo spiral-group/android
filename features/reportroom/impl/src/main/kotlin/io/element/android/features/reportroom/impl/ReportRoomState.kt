@@ -8,14 +8,16 @@
 
 package io.element.android.features.reportroom.impl
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Immutable
 import io.element.android.libraries.architecture.AsyncAction
 
+@Immutable
 data class ReportRoomState(
-    val reason: String,
+    val reason: TextFieldState,
+    val canReport: Boolean,
     val leaveRoom: Boolean,
     val canLeaveRoom: Boolean, // AGENT-PLATFORM: the person's own assistant's chat isn't left (W10 § 7.4)
     val reportAction: AsyncAction<Unit>,
     val eventSink: (ReportRoomEvent) -> Unit
-) {
-    val canReport: Boolean = reason.isNotBlank()
-}
+)

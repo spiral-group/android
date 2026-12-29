@@ -27,13 +27,14 @@ import io.element.android.libraries.platformsync.api.SessionStartHook
 import io.element.android.services.appnavstate.api.AppForegroundStateService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
  * Runs the SDK's platform sync (R1) while the session's screens are there: started with them, in the app's language, told when the app
- * comes to the foreground or leaves it and when the network comes back, and stopped with them. The stream's position is the SDK's.
+ * comes to the foreground or leaves it and when the network comes back or is another one, and stopped with them. The stream's position is the SDK's.
  *
  * A sign-out stops it before the logout request in the Matrix client itself (`RustMatrixClient`), whatever screen asked for it.
  *
@@ -48,9 +49,13 @@ class PlatformSyncLifecycle(
     private val address: PlatformSyncAddress,
     private val appForegroundStateService: AppForegroundStateService,
     private val networkMonitor: NetworkMonitor,
+    private val defaultNetwork: DefaultNetwork,
 ) : SessionStartHook {
     private val lock = Any()
     private var scope: CoroutineScope? = null
+
+    /** The network the stream was last told of or opened on, kept over a stop: the phone may be on another one at the next start. */
+    @Volatile private var lastNetwork: Long? = null
 
     override fun onSessionStarted() {
         // An account whose server has no platform has no stream.
@@ -70,7 +75,17 @@ class PlatformSyncLifecycle(
             appForegroundStateService.isInForeground.collect { engine.setForeground(it) }
         }
         started.launch {
-            networkMonitor.connectivity.filter { it == NetworkStatus.Connected }.collect { engine.retryNow() }
+            // Not the state it finds: the stream is just being opened, and would be dropped for another connection
+            networkMonitor.connectivity.drop(1).filter { it == NetworkStatus.Connected }.collect { engine.retryNow() }
+        }
+        // Another network that takes over with no gap, which the monitor doesn't tell; it alone tells of one back under a VPN, whose own
+        // network never went. The stream is opened anew once for both: one just opened on a new connection stays
+        started.launch {
+            defaultNetwork.handles.collect { network ->
+                val isAnother = lastNetwork?.let { it != network } == true
+                lastNetwork = network
+                if (isAnother) engine.retryNow()
+            }
         }
     }
 
@@ -104,7 +119,8 @@ object PlatformSyncBindingContainer {
         address: PlatformSyncAddress,
         appForegroundStateService: AppForegroundStateService,
         networkMonitor: NetworkMonitor,
+        defaultNetwork: DefaultNetwork,
     ): SessionStartHook = lifecycles.of(matrixClient) {
-        PlatformSyncLifecycle(sessionCoroutineScope, dispatchers, engine, address, appForegroundStateService, networkMonitor)
+        PlatformSyncLifecycle(sessionCoroutineScope, dispatchers, engine, address, appForegroundStateService, networkMonitor, defaultNetwork)
     }
 }

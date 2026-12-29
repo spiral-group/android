@@ -34,7 +34,6 @@ import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.AgentKind
 import io.element.android.libraries.agents.api.model.AgentPage
 import io.element.android.libraries.agents.api.model.NeedsAction
-import io.element.android.libraries.agents.api.model.NeedsActionItem
 import io.element.android.libraries.agents.api.namedOwnerDm
 import io.element.android.libraries.agents.api.withinMessageDeadline
 import io.element.android.libraries.architecture.Presenter
@@ -88,7 +87,8 @@ class AgentDetailPresenter(
 
         val card = spaces.valueOrNull()?.card(agentId)
         val page = agent.valueOrNull()
-        val isGone = (agent as? AgentsRead.Failed)?.error == AgentsError.NotFound
+        // Or never was the person's: any app can send a link to an agent's page, which would stay with no name, its rows leading nowhere
+        val isGone = (agent as? AgentsRead.Failed)?.error in listOf(AgentsError.NotFound, AgentsError.Forbidden)
         LaunchedEffect(isGone) {
             // The tab must not list it any more
             if (isGone) store.refresh(AgentsResource.Spaces)
@@ -137,10 +137,11 @@ class AgentDetailPresenter(
         fun startAddToChat() {
             if (addToChat != AddToChatState.Idle) return
             val filter = store.addToChatFilter(agentId) ?: return
-            if (filter.offers(matrixClient.roomListService.allRooms.summaries.replayCache.lastOrNull().orEmpty())) {
-                navigator.openAddToChatPicker(filter)
-            } else {
-                addToChat = AddToChatState.NothingToPick
+            // The whole list: `allRooms` is every room the device has, never a page of it
+            when (filter.offer(matrixClient.roomListService.allRooms.summaries.replayCache.lastOrNull().orEmpty())) {
+                AddToChatOffer.Rooms -> navigator.openAddToChatPicker(filter)
+                AddToChatOffer.NoneMayInvite -> addToChat = AddToChatState.NoneMayInvite
+                AddToChatOffer.None -> addToChat = AddToChatState.NothingToPick
             }
         }
 
@@ -171,10 +172,6 @@ class AgentDetailPresenter(
             hero = hero(card, page),
             // Only a read says so: no banner while loading or after a failed read
             isOwnerDmUnreachable = page?.detail?.isOwnerDmReachable == false,
-            verifications = page?.verifications
-                ?.filter { !it.state.isTerminal }
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { VerificationBanner(count = it.size, first = it.first().id) },
             chats = chats,
             showsCalls = showsCalls(card, page),
             pause = PauseSwitch(
@@ -196,13 +193,14 @@ class AgentDetailPresenter(
      * The platform invites the person back into their chat with the agent, its room waited for its share of [deadline]; a failure says why, and
      * nothing opens.
      */
-    private suspend fun inviteBack(deadline: MessageDeadline): RoomId? = when (val back = ownerDmReinvite.reinvite(agentId, deadline)) {
-        is OwnerDmReinviteResult.Room -> back.roomId
-        is OwnerDmReinviteResult.Failed -> {
-            snackbarDispatcher.post(SnackbarMessage(back.messageResId))
-            null
+    private suspend fun inviteBack(deadline: MessageDeadline): RoomId? =
+        when (val back = ownerDmReinvite.reinvite(agentId, deadline, waitsForAnInvite = true)) {
+            is OwnerDmReinviteResult.Room -> back.roomId
+            is OwnerDmReinviteResult.Failed -> {
+                snackbarDispatcher.post(SnackbarMessage(back.messageResId))
+                null
+            }
         }
-    }
 
     /** A pending direct invite from the agent: its chat, which the person hasn't accepted yet (W5 § 4, G2). */
     private fun pendingInviteFrom(userId: UserId): RoomId? = matrixClient.roomListService.allRooms.summaries.replayCache.lastOrNull().orEmpty()
@@ -238,9 +236,7 @@ private fun showsCalls(card: AgentCard?, page: AgentPage?): Boolean {
     return kind == AgentKind.PersonalAssistant && (detail == null || detail.voiceLanguage != null)
 }
 
-private fun NeedsAction.waitingFor(agentId: AgentId) = CountSlot.Count(
-    items.count { it is NeedsActionItem.ApprovalCard && it.approval.agentId == agentId }
-)
+private fun NeedsAction.waitingFor(agentId: AgentId) = CountSlot.Count(approvals.count { it.agentId == agentId })
 
 private fun <T> AgentsRead<T>.countSlot(count: (T) -> CountSlot): CountSlot = when (this) {
     AgentsRead.Loading -> CountSlot.Loading

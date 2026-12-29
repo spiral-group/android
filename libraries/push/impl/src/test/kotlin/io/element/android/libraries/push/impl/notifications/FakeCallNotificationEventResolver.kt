@@ -18,12 +18,17 @@ class FakeCallNotificationEventResolver(
         lambdaError()
     },
 ) : CallNotificationEventResolver {
+    /** AGENT-PLATFORM: when the last event's push came to this phone, as it was told. */
+    var landedAt: Long? = null
+
     override suspend fun resolveEvent( // AGENT-PLATFORM
         sessionId: SessionId,
         notificationData: NotificationData,
         forceNotify: Boolean,
         duringCall: Boolean,
+        landedAt: Long?,
     ): Result<NotifiableEvent> {
+        this.landedAt = landedAt
         return resolveEventLambda(sessionId, notificationData, forceNotify)
     }
 }

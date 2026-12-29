@@ -213,7 +213,7 @@ class SpiralPostRegistry(
         if (isClosed) return MutableStateFlow(SpiralPostLiveState.Initial).asStateFlow()
         connect()
         entries.values.filter { it.row === row && it.post.eventId != post.eventId }.forEach { detach(it.post.eventId, row) }
-        val entry = entries.getOrPut(post.eventId) { Entry(post, nowMillis(), sight, ::keepKeyboard) }
+        val entry = entries.getOrPut(post.eventId) { Entry(post, nowMillis(), sight, ::shownChanged) }
         if (entry.post.sha256 != post.sha256) {
             // An edit: the app runs the new artifact, its old picture is no longer true
             stop(entry, park = true)
@@ -435,6 +435,47 @@ class SpiralPostRegistry(
         if (entry.slot != NO_SLOT) slots.blur(entry.slot)
     }
 
+    /** [entry]'s place or phase changed: a keyboard its page held may have to go, and a post opened for its field takes the input there. */
+    private fun shownChanged(entry: Entry) {
+        keepKeyboard(entry)
+        moveField(entry)
+    }
+
+    /**
+     * [entry]'s field, which the reader just tapped ([tapAt]), can't stay in sight in its row once the keyboard is open (a room in landscape
+     * keeps no room for a row): no keyboard opens over the row, whose list would push it out and close the keyboard again. The post asks
+     * for the whole screen, as its own `ui.expand` does, and once it shows ready there its window takes the input ([moveField]): the same
+     * app, its field and its text kept.
+     */
+    private fun openForField(entry: Entry, tapAt: Long) {
+        Timber.d("A post's field has no room above the keyboard in its row: the post opens full screen, where typing goes on")
+        entry.fieldMovingFor = tapAt
+        asks.trySend(entry.post.eventId)
+    }
+
+    /**
+     * [entry] shows ready full screen, opened for its field ([openForField]): the viewer's surface takes the input, so the page holds its
+     * field again, with its caret (`:posts` gives a page back the focus it let go of as its window lost it). The keyboard waits for a tap
+     * on the field there, which opens it as for any field in the viewer: WebView keeps a field in sight as the keyboard shortens the viewer
+     * only for a keyboard it opened itself (measured on API 37: one opened for the page right away left the viewer showing the post's top,
+     * the field below, until the first key). Only for the tap it was opened for, still standing (no hold or flick since), and within
+     * [FIELD_MOVE_WITHIN_MILLIS]; once.
+     */
+    private fun moveField(entry: Entry) {
+        val tapAt = entry.fieldMovingFor
+        val viewer = entry.viewer
+        if (tapAt == Long.MIN_VALUE || viewer == null || !mayHoldInput(entry, viewer)) return
+        // Once its page has drawn at the viewer's size: until then it shows ready only on the way, and a keyboard over it would go again
+        if (entry.revealedIn !== viewer) return
+        entry.fieldMovingFor = Long.MIN_VALUE
+        if (entry.lastTouchUpAt != tapAt || nowMillis() - tapAt !in 0..FIELD_MOVE_WITHIN_MILLIS) {
+            Timber.d("A post opened full screen for its field doesn't take the input: the tap was cancelled, or it opened long after")
+            return
+        }
+        Timber.d("A post opened full screen for its field takes the input there: a tap on the field opens the keyboard")
+        viewer.takeInput()
+    }
+
     private fun isJustTapped(entry: Entry): Boolean {
         val upAt = entry.lastTouchUpAt
         return upAt != Long.MIN_VALUE && nowMillis() - upAt in 0..KEYBOARD_AFTER_UP_MILLIS
@@ -485,7 +526,11 @@ class SpiralPostRegistry(
             }
         }
         val inside = row.window?.let { field.within(it.width, it.height) }
-        if (inside == null) letOpen() else row.placeFor(inside, letOpen)
+        when {
+            inside == null -> letOpen()
+            row !== entry.viewer && !row.fitsAboveKeyboard(inside) -> openForField(entry, tapAt)
+            else -> row.placeFor(inside, letOpen)
+        }
     }
 
     /** The reader asked for this post (W9 § 8.7, «Tap to open»): the least seen app gives way whatever the margin, no settle. */
@@ -509,8 +554,15 @@ class SpiralPostRegistry(
         val isOnItsWay = entry.slot != NO_SLOT || entry.arming != null
         if (isClosed || isOnItsWay) return
         // A post that wedged its host twice stays its card until the app comes back (`wedged`): a Retry would only wedge it again
-        if (entry.isWedged || entry.isGivenUp) return
-        if (slots.state.value.isFailingForNow) return slots.retry()
+        if (entry.isWedged) return
+        // A draft's preview restarts itself: the reader's Retry is offered, and taken, only once its starts ran out (iOS `DraftPreview.retry`)
+        if (entry.post.preview != null && !entry.isGivenUp) return
+        if (slots.state.value.isFailingForNow) {
+            // A draft's preview may start once more: it starts once `:posts` is live again ([armInSight]), not left given up. Its face
+            // keeps «couldn't start» until it is armed ([arm]); a second tap meanwhile finds it no longer given up and does nothing
+            if (entry.post.preview != null) entry.clearBackOff()
+            return slots.retry()
+        }
         // A refusal the store remembers is asked again, once: the reader's Retry is what may change it
         if (entry.isRefused && entry.post.preview == null) artifacts.forgetFinal(entry.post.sha256)
         entry.clearBackOff()
@@ -546,7 +598,10 @@ class SpiralPostRegistry(
     /** The post open full screen; none while no viewer is open. The registry closes it itself when the app goes. */
     val expanded: StateFlow<EventId?> = sight.expanded.asStateFlow()
 
-    /** A running app asked for the whole screen (`ui.expand`, already backed by a touch): the timeline decides whether to [expand]. */
+    /**
+     * A running app asked for the whole screen (`ui.expand`, already backed by a touch), or a field the reader tapped can't stay in sight
+     * above the keyboard in its row: the timeline decides whether to [expand].
+     */
     val expandAsks: Flow<EventId> = asks.receiveAsFlow()
 
     /** What [eventId]'s row (or viewer) shows. */
@@ -557,8 +612,13 @@ class SpiralPostRegistry(
      * every other post out of it: they pause, none starts, none takes its slot. Its surface moves once the viewer reports its place.
      */
     fun expand(eventId: EventId): Boolean {
-        val entry = entries[eventId]?.takeIf { it.isRunning && it.state.value.phase == Phase.Ready } ?: return false
-        if (isAway || sight.entry != null) return false
+        // Refused, an ask for its field is spent: a viewer opened later is the reader's own, and takes no input for an old tap
+        val entry = entries[eventId]?.takeIf { it.isRunning && it.state.value.phase == Phase.Ready }
+            ?: return false.also { entries[eventId]?.fieldMovingFor = Long.MIN_VALUE }
+        if (isAway || sight.entry != null) {
+            entry.fieldMovingFor = Long.MIN_VALUE
+            return false
+        }
         // Open full screen is the person asking for the post: its actions are read now (W9 § 6.9)
         entry.session?.personAsked()
         sight.open(entry)
@@ -567,12 +627,60 @@ class SpiralPostRegistry(
         return true
     }
 
+    /**
+     * Opens [eventId] full screen again in a screen made anew (a recreation, the process started again): its viewer was open as the old
+     * screen went. Not the person's ask now: nothing of theirs is read or recorded, and its app, started again in the viewer, has no touch
+     * of theirs, so it takes no keyboard and no input by itself. While the timeline is away, it starts once the timeline is back. The
+     * viewer shows [picture], kept from the old screen, until the app draws. One that may not run, or never gets a slot, closes again.
+     */
+    fun reopen(eventId: EventId, picture: Any?): Boolean {
+        val entry = entries[eventId] ?: return false
+        if (isClosed || sight.entry != null || !isPlayable(entry)) return false
+        sight.open(entry)
+        if (picture != null) entry.state.update { it.copy(viewerPicture = picture) }
+        if (entry.slot != NO_SLOT) {
+            slots.setViewport(entry.slot, isExpanded = true, textScale = config.textScale())
+        } else {
+            entry.remountsInSight = true
+        }
+        entries.values.forEach(::show)
+        // A screen made anew binds `:posts` again: until it is live the viewer waits, and its going live starts the app ([armInSight])
+        if (entry.slot == NO_SLOT && !isAway && slots.state.value == SpiralPostsRelay.State.Live) arm(entry, isImmediate = true)
+        return true
+    }
+
+    /** What [eventId]'s viewer shows until its app draws: its own last picture, else its row's. */
+    fun viewerStandIn(eventId: EventId): Any? = entries[eventId]?.state?.value?.let { it.viewerPicture ?: it.picture }
+
     /** Where the open post's [viewer] is, after every layout of it: the app moves there, at its size. */
     fun viewerMoved(eventId: EventId, viewer: SpiralPostRow) {
         val entry = entries[eventId]?.takeIf { it === sight.entry } ?: return
         entry.viewer = viewer
         // Between a restyle's two apps there is no slot to place: the next mount goes into this viewer
         if (entry.slot != NO_SLOT) placed(entry)
+    }
+
+    /**
+     * [eventId] may no longer run here: it came in the clear and its room is encrypted now (rings-and-clear-posts-1.0.5 § B3). It leaves the
+     * viewer, its app stops with its slot not kept, and it doesn't start again until [allow]; its row shows its card by itself.
+     */
+    fun refuse(eventId: EventId) {
+        val entry = entries[eventId] ?: return
+        entry.isNotOpened = true
+        if (sight.entry === entry) collapse()
+        stop(entry, park = false)
+        wakeOthers()
+    }
+
+    /**
+     * [eventId] no longer came in the clear: its row now holds a version its sender encrypted, which Rust answers «opens» (§ B2). A post
+     * [refuse]d before may run again, as on the iPhone, whose rows mount it again on that answer. Nothing else it was refused for is forgiven.
+     */
+    fun allow(eventId: EventId) {
+        val entry = entries[eventId] ?: return
+        if (!entry.isNotOpened) return
+        entry.isNotOpened = false
+        wakeOthers()
     }
 
     /** The reader closed the viewer: the same app goes back to its row, told so, and the others come back. */
@@ -640,15 +748,21 @@ class SpiralPostRegistry(
         }
     }
 
-    /** Pictures of what the reader sees, then every app stops and the pool is drained. */
+    /**
+     * Pictures of what the reader sees, then every app stops and the pool is drained. An open viewer stays open, as iOS's sheet does: its
+     * page's picture stands in there, and its app is mounted in it again when the timeline is back.
+     */
     private fun goAway() {
         keyboardOwner?.let(::keepKeyboard)
         watchdog.stop()
         entries.values.forEach(Entry::cancelArming)
         awayJob = scope.launch {
             entries.values.filter { it.isRunning && it.mayPicture }.toList().forEach { takePicture(it) }
+            sight.entry?.takeIf { it.isRunning }?.let { takeViewerPicture(it) }
             if (!isAway) return@launch
-            entries.values.forEach { stop(it, park = false) }
+            val open = sight.entry
+            entries.values.forEach { stop(it, park = false, keepsSight = it === open) }
+            open?.remountsInSight = true
             closeParked()
         }
     }
@@ -659,9 +773,12 @@ class SpiralPostRegistry(
         noteNotLive()
     }
 
-    private fun mayRun(entry: Entry): Boolean = !isClosed && !isAway &&
-        SpiralPostPlay.card(phone.value, isRuntimeSupported(entry)) == null &&
-        !entry.isWedged && !entry.isGivenUp && !entry.isRefused && !entry.state.value.needsNewerApp && nowMillis() >= entry.notBefore
+    private fun mayRun(entry: Entry): Boolean = !isClosed && !isAway && isPlayable(entry)
+
+    /** Nothing of its own holds [entry] back: it would run in a timeline in sight. */
+    private fun isPlayable(entry: Entry): Boolean = SpiralPostPlay.card(phone.value, isRuntimeSupported(entry)) == null &&
+        !entry.isWedged && !entry.isGivenUp && !entry.isRefused && !entry.isNotOpened && !entry.state.value.needsNewerApp &&
+        nowMillis() >= entry.notBefore
 
     /**
      * The SDK's answer for [entry]'s runtime, kept on the entry while its runtime is the same: asked on every scroll beat otherwise. A
@@ -687,6 +804,8 @@ class SpiralPostRegistry(
     /** Arms a post: settled 250 ms on a still list, it is mounted if it is still wanted (W9 § 4.5.3). */
     private fun arm(entry: Entry, isImmediate: Boolean = false) {
         if (!mayRun(entry) || entry.slot != NO_SLOT) return endRemountInSight(entry)
+        // A draft's preview a Retry let go of says «couldn't start» until now, when its start is on its way
+        if (entry.post.preview != null) entry.state.update { it.copy(failure = null) }
         entry.arming?.cancel()
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -710,15 +829,21 @@ class SpiralPostRegistry(
     }
 
     /**
-     * A restyle's new app that didn't get a slot (not allowed to run, refused, failed, no room): the viewer it was to go into closes, the
-     * card shows in the row, rather than a viewer loading for good. One that got its slot and failed after closes it through `stop`.
+     * A restyle's (or a return's, or a reopen's) new app that didn't get a slot (not allowed to run, refused, failed, no room): the viewer it
+     * was to go into closes, the card shows in the row, rather than a viewer loading for good. One that got its slot and failed after closes
+     * it through `stop`.
      */
     private fun endRemountInSight(entry: Entry) {
-        if (!entry.remountsInSight) return
+        // Away, nothing starts: the viewer waits for the timeline's return, when its app is armed again. Nor while `:posts` is still being
+        // bound: the viewer waits for it to be live; one that can't be had closes it ([noteNotLive])
+        if (!entry.remountsInSight || waitsForTimeline) return
         entry.remountsInSight = false
         if (entry.slot != NO_SLOT) return
         closeSightOf(entry)
     }
+
+    // An app to remount in the viewer waits, rather than give up, while the timeline is away or `:posts` is still being bound
+    private val waitsForTimeline get() = !isClosed && (isAway || slots.state.value.isBinding)
 
     /** [entry]'s viewer, kept open for a remount that won't come: it closes, and the row shows the card. */
     private fun closeSightOf(entry: Entry) {
@@ -766,6 +891,11 @@ class SpiralPostRegistry(
                 SpiralArtifactOutcome.Refused, is SpiralArtifactOutcome.TooLarge -> {
                     Timber.i("A post's artifact may not run: ${outcome::class.simpleName}")
                     return entry.refused()
+                }
+                // Final as a refusal, and the card says the file is gone, with no Retry (D10; iOS `.fileGone`)
+                SpiralArtifactOutcome.NotFound -> {
+                    Timber.i("A post's artifact is gone from the server")
+                    return entry.refused(SpiralPostFailure.FileGone)
                 }
             }
         }
@@ -1041,6 +1171,8 @@ class SpiralPostRegistry(
      */
     private fun noteNotLive() {
         if (slots.state.value.isFailingForNow) markFailedForNow(entries.values)
+        // A viewer waiting for `:posts` to be bound, which it won't be now: it closes, and the row shows the card
+        if (slots.state.value is SpiralPostsRelay.State.NotLive) sight.entry?.takeIf { it.arming == null }?.let(::endRemountInSight)
     }
 
     /**
@@ -1138,12 +1270,27 @@ class SpiralPostRegistry(
         val slot = entry.slot
         val width = entry.row?.window?.width ?: pool.window.getOrNull(slot)?.width ?: return
         if (slot == NO_SLOT || !entry.isRunning) return
-        val maxWidth = (width * SpiralPostPicture.scale(config.density)).toInt().coerceAtLeast(1)
-        val picture = withTimeoutOrNull(PICTURE_DEADLINE_MILLIS) { slots.picture(slot, maxWidth) } ?: return
+        val picture = capture(slot, width) ?: return
         // Taken of an app that stopped meanwhile, or of another post's: not this post's picture
         if (entry.slot != slot && owner[slot] != null) return
         entry.state.update { it.copy(picture = picture) }
         limitPictures()
+    }
+
+    /** The open post's page as its viewer shows it: the viewer's own stand-in, never its row's picture. */
+    private suspend fun takeViewerPicture(entry: Entry) {
+        val slot = entry.slot
+        val viewer = entry.viewer ?: return
+        val width = viewer.window?.width ?: return
+        if (slot == NO_SLOT || entry.presentedIn !== viewer) return
+        val picture = capture(slot, width) ?: return
+        if (entry.slot != slot && owner[slot] != null || sight.entry !== entry) return
+        entry.state.update { it.copy(viewerPicture = picture) }
+    }
+
+    private suspend fun capture(slot: Int, width: Int): Any? {
+        val maxWidth = (width * SpiralPostPicture.scale(config.density)).toInt().coerceAtLeast(1)
+        return withTimeoutOrNull(PICTURE_DEADLINE_MILLIS) { slots.picture(slot, maxWidth) }
     }
 
     /** Posts with no row keep at most [MAX_PICTURES_WITHOUT_ROW] pictures, the newest wanted. */
@@ -1163,7 +1310,7 @@ class SpiralPostRegistry(
         const val MAX_SESSIONS_IDLE = 8
         const val MAX_ENTRIES = 64
 
-        /** A draft's preview that failed to start is started again this many times, then stays its card (I6 § 2.5, `DRV:91-95`). */
+        /** A draft's preview that failed to start is started again this many times in a row, then waits for Retry (I6 § 2.5, `DRV:91-95`). */
         const val PREVIEW_RETRIES = 2
 
         // W9 § 4.2
@@ -1182,6 +1329,13 @@ class SpiralPostRegistry(
 
         /** The second a screen reader's budgets ([MAX_ACTIVATIONS_PER_SECOND], [MAX_SIGHTS_PER_SECOND]) count over. */
         const val READER_BUDGET_WINDOW_MILLIS = 1_000L
+
+        /**
+         * How soon after the tap a post moved full screen for its field must have drawn there for its window to take the input: the move
+         * takes a few hundred milliseconds (the page lays out at the viewer's size and draws), and a viewer opened later is the reader's
+         * own, which takes the input only at a tap of theirs.
+         */
+        const val FIELD_MOVE_WITHIN_MILLIS = 3_000L
     }
 }
 
@@ -1233,6 +1387,9 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
     // The touch's end its page last placed its row for (a field it took): once per tap
     var placedForTapAt = Long.MIN_VALUE
 
+    // The touch's end whose field its row couldn't keep above the keyboard: it opens full screen for it, and the field asks there again
+    var fieldMovingFor = Long.MIN_VALUE
+
     // When its row last brought a place a screen reader moved to into sight
     var sightAt = Long.MIN_VALUE
 
@@ -1276,7 +1433,12 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
     var isWedged = false
     var isRefused = false
 
-    // A draft's preview: how many of its starts failed, never forgiven, and whether it gave up and stays its card (I6 § 2.5)
+    // It came in the clear and its room is encrypted now (rings-and-clear-posts-1.0.5 § B3): it runs again only once its row holds a version
+    // that didn't come in the clear ([SpiralPostRegistry.allow]), never by a Retry, a scroll or the foreground
+    var isNotOpened = false
+
+    // A draft's preview: how many of its starts failed in a row, back to 0 when one works, and whether they ran out: its card then says it
+    // couldn't start, with Retry, and only that Retry starts it, once a tap (I6 § 2.5; iOS `DraftPreview.failuresInARow`, `offersRetry`)
     var previewFailures = 0
     var isGivenUp = false
 
@@ -1301,6 +1463,11 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
         notBefore = 0
         interruptions = 0
         diedBeforeStart = false
+        previewFailures = 0
+        isGivenUp = false
+        // A draft's preview: a start that works gives its wedge back too, as its restarts, so a later one is its first (iOS). A post's
+        // wedges stay counted until the next foreground ([forgive]): its host wedging twice in a session keeps it a card
+        if (post.preview != null) hasWedged = false
         state.update { it.copy(failure = null) }
     }
 
@@ -1309,13 +1476,23 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
         failures++
         notBefore = nowMillis + SpiralPostBackoff.delayMillis(failures)
         failedOwnStart()
-        // A draft's preview starts again twice, then stays its card, with no Retry that would start nothing (iOS `DraftPreview.retries`)
+        // A draft's preview starts again twice, then waits for the reader's Retry (iOS `DraftPreview.retries`)
         if (post.preview != null && ++previewFailures > SpiralPostRegistry.PREVIEW_RETRIES) {
-            Timber.i("A draft's preview failed to start $previewFailures times: it stays its card")
+            Timber.i("A draft's preview failed to start $previewFailures times in a row: it waits for Retry")
             isGivenUp = true
         }
-        state.update { it.copy(phase = Phase.Waiting, failure = failure.takeUnless { isGivenUp }, picture = null) }
+        state.update { it.copy(phase = Phase.Waiting, failure = shownFailure(failure), picture = null) }
         onShownChanged(this)
+    }
+
+    /**
+     * What the card says of [failure]: a post's own, kept through the tries; a draft's preview says nothing of its own restarts and, once
+     * they ran out, that it couldn't start, as iOS's draft row does (`screen_post_failed_to_start`).
+     */
+    private fun shownFailure(failure: SpiralPostFailure): SpiralPostFailure? = when {
+        post.preview == null -> failure
+        isGivenUp -> SpiralPostFailure.FailedToStart
+        else -> null
     }
 
     fun leaveLoading() {
@@ -1332,18 +1509,28 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
         onShownChanged(this)
     }
 
-    /** The app may not run as asked (the SDK's mount verdict refused it): its card until the app next comes to the foreground. */
-    fun refused() {
+    /**
+     * The app may not run as asked (the SDK's mount verdict refused it, or its file is gone): its card, saying [failure], until the app next
+     * comes to the foreground.
+     */
+    fun refused(failure: SpiralPostFailure = SpiralPostFailure.FailedToStart) {
         isRefused = true
         failedOwnStart()
-        state.update { it.copy(phase = Phase.Waiting, failure = SpiralPostFailure.FailedToStart, picture = null) }
+        // A draft's preview restarting would only be refused again: its starts run out at once, and Retry asks once more
+        if (post.preview != null) isGivenUp = true
+        state.update { it.copy(phase = Phase.Waiting, failure = failure, picture = null) }
         onShownChanged(this)
     }
 
-    /** It didn't unmount in time, or was silent on its return: twice, and it stays a card until the app comes back. */
+    /** It didn't unmount in time, or was silent on its return: twice, and it stays a card until the app comes back (a draft's, until Retry). */
     fun wedged() {
         state.update { it.copy(picture = null) }
-        if (hasWedged) {
+        if (hasWedged && post.preview != null) {
+            // A draft's preview: its starts ran out, as for a failure; it says so, and only the reader's Retry starts it again (iOS)
+            Timber.w("A draft's preview wedged its host twice: it waits for Retry")
+            isGivenUp = true
+            state.update { it.copy(failure = SpiralPostFailure.FailedToStart) }
+        } else if (hasWedged) {
             Timber.w("A post wedged its host twice: it stays a card")
             isWedged = true
             // Nothing starts it again until the app comes back, so no failure offers a Retry that would start nothing
@@ -1365,6 +1552,7 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
 
     /** The viewer closed: its surface leaves it, the row is the app's place again, and its next `ui.expand` needs a new touch. */
     fun dropViewer() {
+        fieldMovingFor = Long.MIN_VALUE
         activation?.viewerClosed()
         viewer?.takeIf { it === presentedIn }?.let {
             it.clear()
@@ -1390,11 +1578,13 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
         isTapToOpen = false
     }
 
-    /** The reader's Retry: its back-off and refusal go. */
+    /** The reader's Retry: its back-off and refusal go; a draft's preview may start once more, and says nothing of its failures meanwhile. */
     fun clearBackOff() {
         notBefore = 0
         isRefused = false
         interruptions = 0
+        // A draft's preview may start again; its «couldn't start» stays until it is armed ([SpiralPostRegistry.arm])
+        isGivenUp = false
     }
 
     fun cancelArming() {
@@ -1413,6 +1603,8 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
      */
     fun leaveSlot(keepsSight: Boolean = false) {
         slot = SpiralPostRegistry.NO_SLOT
+        // Its app went: an ask to move its field full screen goes with it
+        fieldMovingFor = Long.MIN_VALUE
         isRunning = false
         endReveal()
         presentedIn?.clear()
@@ -1446,7 +1638,8 @@ private class Entry(var post: SpiralPostSource, nowMillis: Long, private val sig
         isRefused = false
         diedBeforeStart = false
         interruptions = 0
-        state.update { it.copy(failure = null) }
+        // A draft's preview whose starts ran out isn't forgiven: it keeps its Retry, and nothing starts it by itself (iOS)
+        state.update { it.copy(failure = SpiralPostFailure.FailedToStart.takeIf { isGivenUp }) }
         session?.markStale()
         if (row != null) session?.readIfStale()
     }
@@ -1542,7 +1735,7 @@ private class SpiralPostSight(private val onClosed: () -> Unit) {
         val entry = entry ?: return null
         this.entry = null
         expanded.value = null
-        entry.state.update { it.copy(isExpanded = false) }
+        entry.state.update { it.copy(isExpanded = false, viewerPicture = null) }
         onClosed()
         return entry
     }
@@ -1586,6 +1779,9 @@ private fun victimAmong(entries: Collection<Entry>, entry: Entry, asTap: Boolean
     return SpiralPostRoom.victim(holders, entry.seen, asTap)
 }
 
+/** `:posts` is being bound, or about to be: neither live nor failed yet. */
+private val SpiralPostsRelay.State.isBinding get() = this == SpiralPostsRelay.State.Connecting || this == SpiralPostsRelay.State.Off
+
 /** `:posts` failed for a reason a moment may cure, and is bound again meanwhile (I3d). */
 private val SpiralPostsRelay.State.isFailingForNow get() = (this as? SpiralPostsRelay.State.NotLive)?.isTransient == true
 
@@ -1605,10 +1801,13 @@ private fun noteTaps(entries: Collection<Entry>, isFull: Boolean, mayRun: (Entry
 
 /**
  * Every post without an app says «try again» while `:posts` fails for a moment (W9 § 4.10), taken back once it is live
- * ([takeBackFailedForNow]). Not a post that wedged its host twice: nothing starts it again until the app comes back.
+ * ([takeBackFailedForNow]). Not a post that wedged its host twice: nothing starts it again until the app comes back. Not a draft's
+ * preview: its card offers Retry only once its own starts ran out (iOS `DraftPreview.offersRetry`), and one whose Retry was tapped
+ * while `:posts` failed keeps its «couldn't start» until it is armed, with no «try again» put over it.
  */
 private fun markFailedForNow(entries: Collection<Entry>) {
-    entries.filter { it.slot == SpiralPostRegistry.NO_SLOT && it.state.value.failure == null && !it.isWedged }.forEach { entry ->
+    val waiting = entries.filter { it.slot == SpiralPostRegistry.NO_SLOT && it.state.value.failure == null && !it.isWedged }
+    waiting.filter { it.post.preview == null }.forEach { entry ->
         entry.isFailedForNow = true
         entry.state.update { it.copy(failure = SpiralPostFailure.Temporary) }
     }

@@ -9,6 +9,7 @@ package io.element.android.features.login.impl.screens.start
 import androidx.compose.runtime.Immutable
 import io.element.android.features.login.impl.login.LoginModeState
 import io.element.android.libraries.architecture.AsyncData
+import io.element.android.libraries.spirallinks.InviteLookup
 
 data class SpiralStartState(
     val applicationName: String,
@@ -17,6 +18,8 @@ data class SpiralStartState(
     val version: String,
     val showDeveloperSettings: Boolean,
     val invite: StartInvite?,
+    /** Why the invitation that was opened can't be used, said in its place; none beside an [invite]. */
+    val deadInvite: InviteLookup.Dead?,
     /** Another invitation, opened while one is stored or a page is open: the person chooses whether it replaces what they have. */
     val offeredInvite: StartInvite?,
     val phase: StartPhase,

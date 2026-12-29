@@ -33,26 +33,31 @@ class DefaultOwnerDmReinvite(
     private val matrixClient: MatrixClient,
     @SessionCoroutineScope private val sessionCoroutineScope: CoroutineScope,
 ) : OwnerDmReinvite {
-    override suspend fun reinvite(agentId: AgentId, deadline: MessageDeadline): OwnerDmReinviteResult = when (val invited = ask(agentId)) {
-        is AgentsResult.Success -> {
-            val roomId = invited.value.roomId
-            // The room the person left is on the device already: it is waited for in the membership the platform answered
-            val awaited = when (invited.value.membership) {
-                OwnerDmMembership.Joined -> setOf(CurrentUserMembership.JOINED)
-                OwnerDmMembership.Invited -> setOf(CurrentUserMembership.INVITED)
-                OwnerDmMembership.Unknown -> setOf(CurrentUserMembership.JOINED, CurrentUserMembership.INVITED)
+    override suspend fun reinvite(agentId: AgentId, deadline: MessageDeadline, waitsForAnInvite: Boolean): OwnerDmReinviteResult =
+        when (val invited = ask(agentId)) {
+            is AgentsResult.Success -> {
+                val roomId = invited.value.roomId
+                // The room the person left is on the device already: it is waited for in the membership the platform answered
+                val awaited = when (invited.value.membership) {
+                    OwnerDmMembership.Joined -> setOf(CurrentUserMembership.JOINED)
+                    OwnerDmMembership.Invited -> setOf(CurrentUserMembership.INVITED)
+                    OwnerDmMembership.Unknown -> setOf(CurrentUserMembership.JOINED, CurrentUserMembership.INVITED)
+                }
+                // Its share of Message's deadline, taken now that the platform answered. An invite a caller doesn't wait for is taken from
+                // the answer: the sync could run out the deadline, and the invite opens for the person's accept all the same
+                val isTakenAsAnswered = !waitsForAnInvite && invited.value.membership == OwnerDmMembership.Invited
+                if (!isTakenAsAnswered) {
+                    withTimeoutOrNull(deadline.stageWait) {
+                        matrixClient.getRoomInfoFlow(roomId).firstOrNull { it.getOrNull()?.currentUserMembership in awaited }
+                    }
+                }
+                OwnerDmReinviteResult.Room(roomId, invited.value.membership)
             }
-            // Its share of Message's deadline, taken now that the platform answered
-            withTimeoutOrNull(deadline.stageWait) {
-                matrixClient.getRoomInfoFlow(roomId).firstOrNull { it.getOrNull()?.currentUserMembership in awaited }
+            is AgentsResult.Failure -> {
+                Timber.w("The agent's chat wasn't given back: %s", invited.error)
+                invited.error.reinviteFailure()
             }
-            OwnerDmReinviteResult.Room(roomId)
         }
-        is AgentsResult.Failure -> {
-            Timber.w("The agent's chat wasn't given back: %s", invited.error)
-            invited.error.reinviteFailure()
-        }
-    }
 
     /**
      * The platform's answer outlives the caller: past Message's deadline it is still recorded for every screen (the repository does), as

@@ -25,8 +25,9 @@ import kotlinx.coroutines.flow.StateFlow
 interface SpiralPostThreadStarter {
     /**
      * The thread for [agent], the person's own, for a post into [room]. It goes into the DM «Message» opens with the agent (iOS
-     * `OwnAgentDM.postThreadDM`), joined: still an invite, it is [SpiralThreadStart.AcceptInvite], as only the person's own accept joins
-     * it; one the platform didn't give back is [SpiralThreadStart.DmNotGiven]; any other room, or none, fails. No DM is ever made here.
+     * `OwnAgentDM.postThreadDM`), joined: still an invite, or one the platform has just sent after the person left or deleted it, it is
+     * [SpiralThreadStart.AcceptInvite], as only the person's own accept joins it; one the platform didn't give back is
+     * [SpiralThreadStart.DmNotGiven]; any other room, or none, fails. No DM is ever made here.
      * [sheet] asks about a verified user's refusal; none fails such a send.
      */
     suspend fun start(
@@ -90,8 +91,14 @@ sealed interface SpiralThreadStart {
     /** «Not now» on the resolve sheet for the root: nothing is said. */
     data object NotNow : SpiralThreadStart
 
-    /** The seed wouldn't fit an encrypted event (the SDK's seed check): nothing was sent, the root neither. */
+    /** The seed's code or words are past what a thread carries (the SDK's seed pack and check): nothing was sent, the root neither. */
     data object TooLarge : SpiralThreadStart
+
+    /**
+     * The seed's code didn't go before anything was said: none to send, its file's upload failed, or the SDK refused the file. Nothing was
+     * sent, the root neither (iOS `screenRoomInteractivePostCodeNotSent`, 1.0.5 large posts).
+     */
+    data object CodeNotSent : SpiralThreadStart
 
     /**
      * The person's DM with the agent, as its read model names it, is still an invite: nothing was sent. Its accept opens, the person's own
@@ -99,8 +106,11 @@ sealed interface SpiralThreadStart {
      */
     data class AcceptInvite(val dmRoomId: RoomId) : SpiralThreadStart
 
-    /** The platform didn't give the person their DM with the agent back: nothing was sent, and [messageResId] says why, as «Message». */
-    data class DmNotGiven(@StringRes val messageResId: Int) : SpiralThreadStart
+    /**
+     * The platform didn't give the person their DM with the agent back: nothing was sent, and [messageResId] says why, as «Message».
+     * [canRetry] is false where a retry now can't help (a paused agent, the platform's minute between new chats, a homeserver's refusal).
+     */
+    data class DmNotGiven(@StringRes val messageResId: Int, val canRetry: Boolean) : SpiralThreadStart
 
     /** The DM or the root failed: the error toast. */
     data object Failed : SpiralThreadStart
@@ -123,13 +133,19 @@ sealed interface SpiralChangeStart {
     /** The post's code is too large to seed a new thread with: nothing was sent. */
     data object TooLarge : SpiralChangeStart
 
+    /** The post's code didn't go before anything was said ([SpiralThreadStart.CodeNotSent]): nothing was sent. */
+    data object CodeNotSent : SpiralChangeStart
+
     data object NotNow : SpiralChangeStart
 
     /** As [SpiralThreadStart.AcceptInvite]: the agent's DM is still an invite, and its accept opens. */
     data class AcceptInvite(val dmRoomId: RoomId) : SpiralChangeStart
 
     /** As [SpiralThreadStart.DmNotGiven]. */
-    data class DmNotGiven(@StringRes val messageResId: Int) : SpiralChangeStart
+    data class DmNotGiven(@StringRes val messageResId: Int, val canRetry: Boolean) : SpiralChangeStart
+
+    /** The server no longer has the post's file (D10): the card's own line, as no retry brings it back. Nothing was asked or sent. */
+    data object FileGone : SpiralChangeStart
 
     data object Failed : SpiralChangeStart
 }

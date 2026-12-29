@@ -19,12 +19,6 @@ Copyright 2021-2026 New Vector Ltd.
   Spiral, and every file Spiral made from Element's code.
   - An Element file modified in place keeps Element's header unchanged;
     Spiral's changes in it are marked "AGENT-PLATFORM".
-  - A few Element files carry Element's own later fixes, taken from
-    Element's history ahead of the next update and unmarked because they
-    are Element's: RoomMemberMapper.kt and RustSyncService.kt in
-    libraries/matrix/impl, with their tests RoomMemberMapperTest.kt,
-    RustSyncServiceTest.kt and FakeFfiSyncService.kt (Element X Android
-    commits fe42018faf and 677490676d, in its v26.12.0).
   - A file Spiral made from Element's code (renamed, copied, adapted or
     generated from Element's files) keeps the header of the Element file
     it came from and adds the line "Modified <year> by the Spiral
@@ -53,6 +47,13 @@ convey is available to everyone who receives it, under the same license.
 This permission covers Spiral's code only. It gives no permission for
 Element's code or anyone else's; their own licenses apply to it. You may
 remove this permission from your copies, as section 7 allows.
+
+As the holders of the copyright in Spiral's code, the Spiral authors also
+give you permission to link or combine Spiral's code, in the gplay flavour,
+with the Google libraries named below that are not open source, and to
+convey the result, provided that you meet every other condition of the
+license. This permission covers Spiral's code only. It gives no permission
+for Element's code or anyone else's.
 
 The corresponding source for every release, and how to build it, is listed
 in SOURCES.md and BUILDING.md.

@@ -351,7 +351,7 @@ class SpiralPostsRelayTest {
         relay.onRequest(0, generation, "host-1", "state.shared.read", "null")
         runCurrent()
         assertThat(session.asked).containsExactly("state.shared.read" to "null")
-        assertThat(sink.replies).containsExactly("0/$generation/host-1 {\"ok\":true,\"data\":\"1\"}")
+        assertThat(sink.replies).containsExactly("""0/$generation/host-1 {"ok":true,"data":"1"}""")
     }
 
     @Test
@@ -366,7 +366,7 @@ class SpiralPostsRelayTest {
         session.failWith = null
         relay.onRequest(0, generation, "host-2", "state.shared.read", "null")
         runCurrent()
-        assertThat(sink.replies.last()).isEqualTo("0/$generation/host-2 {\"ok\":true,\"data\":\"2\"}")
+        assertThat(sink.replies.last()).isEqualTo("""0/$generation/host-2 {"ok":true,"data":"2"}""")
     }
 
     @Test

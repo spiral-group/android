@@ -20,8 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
@@ -35,6 +38,7 @@ import io.element.android.libraries.designsystem.spiral.SpiralStartColors
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.spiral.strings.SpiralStrings
+import io.element.android.libraries.spirallinks.InviteLookup
 
 /** Who invites, and that they will know. */
 @Composable
@@ -43,13 +47,9 @@ internal fun StartInviteBanner(
     colors: SpiralStartColors,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(SpiralRadius.listCard)
     Row(
         modifier = modifier
-            .fillMaxWidth()
-            .background(colors.banner, shape)
-            .border(0.5.dp, colors.bannerBorder, shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .startCard(colors)
             .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -61,18 +61,7 @@ internal fun StartInviteBanner(
                     avatarType = AvatarType.User,
                     forcedAvatarSize = avatarSize,
                 )
-                StartInvite.Campaign -> Box(
-                    modifier = Modifier
-                        .size(avatarSize)
-                        .background(colors.frostedButton, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = CompoundIcons.UserAdd(),
-                        contentDescription = null,
-                        tint = colors.text,
-                    )
-                }
+                StartInvite.Campaign -> CardIcon(CompoundIcons.UserAdd(), colors)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -93,6 +82,60 @@ internal fun StartInviteBanner(
                 color = colors.secondaryText,
             )
         }
+    }
+}
+
+/** That the invitation can't be used, and what to do, in the sign-in page's own words. Said aloud, as it comes by itself. */
+@Composable
+internal fun DeadInviteNote(
+    why: InviteLookup.Dead,
+    colors: SpiralStartColors,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .startCard(colors)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CardIcon(CompoundIcons.Info(), colors)
+        Text(
+            text = stringResource(
+                when (why) {
+                    InviteLookup.Dead.Expired -> SpiralStrings.screen_start_invitation_expired
+                    InviteLookup.Dead.UsedUp -> SpiralStrings.screen_start_invitation_used_up
+                    InviteLookup.Dead.Unknown -> SpiralStrings.screen_start_invitation_unknown
+                }
+            ),
+            style = ElementTheme.typography.fontBodyMdRegular,
+            color = colors.text,
+        )
+    }
+}
+
+/** A card on the start screen's blue, for what is said of an invitation. */
+private fun Modifier.startCard(colors: SpiralStartColors): Modifier {
+    val shape = RoundedCornerShape(SpiralRadius.listCard)
+    return fillMaxWidth()
+        .background(colors.banner, shape)
+        .border(0.5.dp, colors.bannerBorder, shape)
+        .padding(horizontal = 16.dp, vertical = 12.dp)
+}
+
+@Composable
+private fun CardIcon(icon: ImageVector, colors: SpiralStartColors) {
+    Box(
+        modifier = Modifier
+            .size(avatarSize)
+            .background(colors.frostedButton, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.text,
+        )
     }
 }
 

@@ -455,7 +455,7 @@ class DefaultSpiralDraftPublishingTest {
             SpiralPostEditRefusal.NotAPost to SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.NotUpdatable),
             SpiralPostEditRefusal.NotEditable to SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.NotUpdatable),
             SpiralPostEditRefusal.TooLarge to SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.TooLarge),
-            SpiralPostEditRefusal.InvalidEventId to SpiralDraftOutcome.Failed,
+            SpiralPostEditRefusal.InvalidEventId to SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.NotUpdatable),
         )
         assertThat(expected.keys).containsExactlyElementsIn(SpiralPostEditRefusal.entries)
 

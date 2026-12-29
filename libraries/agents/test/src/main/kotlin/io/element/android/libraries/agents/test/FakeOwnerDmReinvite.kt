@@ -22,9 +22,13 @@ class FakeOwnerDmReinvite(
     /** The share of Message's deadline each call had for its room when it was asked. */
     val roomWaits = mutableListOf<Duration>()
 
-    override suspend fun reinvite(agentId: AgentId, deadline: MessageDeadline): OwnerDmReinviteResult {
+    /** Whether each call waited for an invite to reach the device. */
+    val waitsForAnInvite = mutableListOf<Boolean>()
+
+    override suspend fun reinvite(agentId: AgentId, deadline: MessageDeadline, waitsForAnInvite: Boolean): OwnerDmReinviteResult {
         asked += agentId
         roomWaits += deadline.stageWait
+        this.waitsForAnInvite += waitsForAnInvite
         return result(agentId)
     }
 }

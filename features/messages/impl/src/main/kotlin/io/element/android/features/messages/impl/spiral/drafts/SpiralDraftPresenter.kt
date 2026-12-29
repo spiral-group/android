@@ -11,8 +11,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.zacsweers.metro.Assisted
@@ -32,6 +34,7 @@ import io.element.android.features.spiralpost.api.SpiralPostCode
 import io.element.android.features.spiralpost.api.SpiralPostRef
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.di.RoomScope
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 
 /**
  * What a draft's card shows (I6 § 2.5): whether it can go and why not, whether it updates the thread's live post, and whether it is
@@ -66,6 +69,15 @@ data class SpiralDraftCardState(
 
         /** The SDK gave no answer; asked again when the card comes back. */
         Failed,
+
+        /** It came in the clear into an encrypted room: no preview, no Send (rings-and-clear-posts-1.0.5 § B2). */
+        SentInClear,
+
+        /** The server no longer has the draft's file: «can't be opened», no Send, and nothing to retry. */
+        FileGone,
+
+        /** The draft's file couldn't be read now: its face says so with Retry ([SpiralDraftCardEvent.RetryRead]); no Send meanwhile. */
+        Unavailable,
     }
 
     enum class LivePost {
@@ -84,6 +96,9 @@ sealed interface SpiralDraftCardEvent {
 
     /** Read the thread's live post again. */
     data object RetryCheck : SpiralDraftCardEvent
+
+    /** Read the draft's file again, after it couldn't be read. */
+    data object RetryRead : SpiralDraftCardEvent
 }
 
 @AssistedInject
@@ -101,14 +116,28 @@ class SpiralDraftPresenter(
     @Composable
     override fun present(): SpiralDraftCardState {
         val draft = content.draft
+        // Rust's answer from the draft's own fact and the room's encryption as it is now; it changes by itself (§ B2). While the room
+        // isn't known the draft is checked no further and plays nothing; sent in the clear, it says so
+        val roomInfo by actions.roomInfo.collectAsState()
+        val opening = remember(content.cameInClear, roomInfo.isEncrypted) { actions.opening(content.cameInClear, roomInfo.isEncrypted) }
+        // Each Retry of a file that couldn't be read asks for the verdict again; a verdict that is an answer was kept and comes back as is
+        var fileReads by remember(draft) { mutableIntStateOf(0) }
         // The preview's ref is made once per draft and verdict, so its row keeps one app for as long as they stay the same
-        val checked by produceState(SpiralDraftCardState.Verdict.Checking to null as SpiralPostRef?, draft) {
-            value = when (val verdict = draft?.let { verdicts.verdict(it) }) {
-                null -> SpiralDraftCardState.Verdict.Checking to null
-                is SpiralDraftVerdict.Sendable -> SpiralDraftCardState.Verdict.Sendable to actions.preview(draft, verdict)
-                SpiralDraftVerdict.TooLarge -> SpiralDraftCardState.Verdict.TooLarge to null
-                SpiralDraftVerdict.BadDigest -> SpiralDraftCardState.Verdict.BadDigest to null
-                SpiralDraftVerdict.Failed -> SpiralDraftCardState.Verdict.Failed to null
+        val checked by produceState(SpiralDraftCardState.Verdict.Checking to null as SpiralPostRef?, draft, opening, fileReads) {
+            // A file read again waits at the card's size, off, as the first read did; any other answer stays until the next one
+            if (value.first == SpiralDraftCardState.Verdict.Unavailable) value = SpiralDraftCardState.Verdict.Checking to null
+            value = when (opening) {
+                SpiralPostOpening.SentInClear -> SpiralDraftCardState.Verdict.SentInClear to null
+                SpiralPostOpening.RoomNotKnown -> SpiralDraftCardState.Verdict.Checking to null
+                SpiralPostOpening.Opens -> when (val verdict = draft?.let { verdicts.verdict(it) }) {
+                    null -> SpiralDraftCardState.Verdict.Checking to null
+                    is SpiralDraftVerdict.Sendable -> SpiralDraftCardState.Verdict.Sendable to actions.preview(draft, verdict)
+                    SpiralDraftVerdict.TooLarge -> SpiralDraftCardState.Verdict.TooLarge to null
+                    SpiralDraftVerdict.BadDigest -> SpiralDraftCardState.Verdict.BadDigest to null
+                    SpiralDraftVerdict.Failed -> SpiralDraftCardState.Verdict.Failed to null
+                    SpiralDraftVerdict.FileGone -> SpiralDraftCardState.Verdict.FileGone to null
+                    SpiralDraftVerdict.Unavailable -> SpiralDraftCardState.Verdict.Unavailable to null
+                }
             }
         }
         val verdict = checked.first
@@ -144,6 +173,7 @@ class SpiralDraftPresenter(
                         SpiralDraftCardEvent.Send -> actions.send(draft, asNew = false)
                         SpiralDraftCardEvent.PublishAsNew -> actions.send(draft, asNew = true)
                         SpiralDraftCardEvent.RetryCheck -> actions.check(draft)
+                        SpiralDraftCardEvent.RetryRead -> fileReads++
                     }
                 }
             },
@@ -163,6 +193,7 @@ internal fun SpiralDraftActions.preview(draft: SpiralDraft, sendable: SpiralDraf
     runtime = sendable.packed.post.runtime,
     senderId = draft.sender,
     title = draft.title,
+    cameInClear = draft.cameInClear,
 )
 
 @BindingContainer

@@ -9,7 +9,6 @@ package io.element.android.features.agents.impl.detail
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import io.element.android.features.agents.impl.common.AgentStatus
 import io.element.android.libraries.agents.api.model.AgentRoomTool
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.rules.AgentRoomTitle
 import io.element.android.libraries.agents.api.tools.AudienceScope
 import io.element.android.libraries.agents.api.tools.RoomToolKind
@@ -37,8 +36,6 @@ internal class AgentDetailStatePreviewParam : PreviewParameterProvider<AgentDeta
         ),
         anAgentDetailState(),
         anAgentDetailState(hero = aHero(isPersonalAssistant = false), showsCalls = false),
-        anAgentDetailState(verifications = VerificationBanner(count = 1, first = VerificationId.of("v1"))),
-        anAgentDetailState(verifications = VerificationBanner(count = 3, first = VerificationId.of("v1"))),
         anAgentDetailState(chats = AgentChatsState.Empty),
         anAgentDetailState(chats = AgentChatsState.Failed, waiting = CountSlot.Unknown, blocked = CountSlot.Unknown),
         anAgentDetailState(hero = aHero(status = AgentStatus.Paused), pause = PauseSwitch(isOn = true, isEnabled = true)),
@@ -46,6 +43,7 @@ internal class AgentDetailStatePreviewParam : PreviewParameterProvider<AgentDeta
         anAgentDetailState(hero = aHero(name = "An assistant whose name is long enough to need a second line in the hero")),
         anAgentDetailState(addToChat = AddToChatState.InProgress),
         anAgentDetailState(addToChat = AddToChatState.NothingToPick),
+        anAgentDetailState(addToChat = AddToChatState.NoneMayInvite),
         anAgentDetailState(addToChat = AddToChatState.AlreadyInChat),
         anAgentDetailState(addToChat = AddToChatState.Failed),
         // The person left their chat with it (iOS 1.0.4)
@@ -68,7 +66,6 @@ internal fun aHero(
 internal fun anAgentDetailState(
     hero: AgentHero? = aHero(),
     isOwnerDmUnreachable: Boolean = false,
-    verifications: VerificationBanner? = null,
     chats: AgentChatsState = AgentChatsState.Rows(
         persistentListOf(
             AgentChatRow(RoomId("!dm:spiral.md"), AgentRoomTitle.OwnerDm, isDm = true, tools = persistentListOf()),
@@ -98,7 +95,6 @@ internal fun anAgentDetailState(
 ) = AgentDetailState(
     hero = hero,
     isOwnerDmUnreachable = isOwnerDmUnreachable,
-    verifications = verifications,
     chats = chats,
     showsCalls = showsCalls,
     pause = pause,

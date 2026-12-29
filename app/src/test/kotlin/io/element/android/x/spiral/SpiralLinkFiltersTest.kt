@@ -51,6 +51,8 @@ class SpiralLinkFiltersTest : RobolectricTest() {
             // I7c: a template of the catalogue, the site's QR
             "https://$host/catalog/poll",
             "https://$host/catalog/sea-battle",
+            // ADR-0100: the way back of the page that confirms a phone number
+            "https://$host/phone/linked#code=Zk3&nonce=Q2",
             "spiral:///@alice",
             "spiral://join/Qz8Hf72Kd91",
             "spiral:///catalog/poll",
@@ -62,6 +64,14 @@ class SpiralLinkFiltersTest : RobolectricTest() {
     }
 
     @Test
+    fun `the app has one card and one launcher entry, the main activity, which a call's service tells a swipe by`() {
+        val launchers = manifest.getElementsByTagName("intent-filter").elements()
+            .filter { filter -> filter.children("category").any { it.android("name") == Intent.CATEGORY_LAUNCHER } }
+            .map { (it.parentNode as Element).android("name") }
+        assertThat(launchers).containsExactly(".MainActivity")
+    }
+
+    @Test
     fun `the site's own pages stay in the browser`() {
         val pages = listOf(
             "https://$host/",
@@ -69,6 +79,8 @@ class SpiralLinkFiltersTest : RobolectricTest() {
             "https://$host/catalog/",
             "https://$host/feed/",
             "https://$host/auth/x",
+            "https://$host/phone/link?ticket=Hc",
+            "https://$host/phone/linked/x",
             "https://$host/oidc/login",
             "https://$host/play/",
             "https://$host/brand/x",

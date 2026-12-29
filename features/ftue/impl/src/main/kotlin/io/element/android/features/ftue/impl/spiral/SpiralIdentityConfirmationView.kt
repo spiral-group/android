@@ -18,6 +18,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,17 +64,22 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.compound.tokens.spiral.generated.SpiralRadius
 import io.element.android.features.ftue.impl.sessionverification.choosemode.ChooseSelfVerificationModeState
 import io.element.android.features.ftue.impl.sessionverification.choosemode.ChooseSelfVerificationModeStatePreviewParam
+import io.element.android.features.ftue.impl.sessionverification.choosemode.aButtonsState
+import io.element.android.features.ftue.impl.sessionverification.choosemode.aChooseSelfVerificationModeState
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.designsystem.components.dialogs.ConfirmationDialog
+import io.element.android.libraries.designsystem.components.dialogs.ErrorDialog
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.spiral.spiralReadableWidth
+import io.element.android.libraries.designsystem.theme.components.CircularProgressIndicator
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Scaffold
@@ -81,6 +87,10 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.theme.placeholderBackground
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException
+import io.element.android.libraries.matrix.ui.components.accountinfo.AccountInfoCard
+import io.element.android.libraries.matrix.ui.components.accountinfo.AccountInfoCardMode
+import io.element.android.libraries.matrix.ui.components.accountinfo.AccountInfoCardState
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
@@ -151,7 +161,10 @@ internal fun SpiralIdentityConfirmationView(
                     .spiralReadableWidth(),
             ) {
                 Header(hasMethods = methods == null || methods.hasConfirmationOptions, onLearnMore = onLearnMore)
-                // At least 32 dp between the header and the methods, also when the page scrolls (a large font, a short or landscape phone)
+                // The account being confirmed, as Element's page names it, with one account on the phone too (1.0.5, iOS Q9 «Завжди»)
+                Spacer(modifier = Modifier.height(24.dp))
+                AccountInfoCard(AccountInfoCardState(matrixUser = state.currentUser, mode = AccountInfoCardMode.Simple))
+                // At least 32 dp between the account and the methods, also when the page scrolls (a large font, a short or landscape phone)
                 Spacer(modifier = Modifier.height(32.dp))
                 Spacer(modifier = Modifier.weight(1f))
                 if (methods != null) {
@@ -166,6 +179,23 @@ internal fun SpiralIdentityConfirmationView(
                 }
             }
         }
+    }
+    // The key's own page was left before its recovery failed: what it would have said is said here
+    if (state.recoveryFailure != null) {
+        val isKeyRefused = state.recoveryFailure is RecoveryKeyException.KeyRefused
+        ErrorDialog(
+            title = stringResource(
+                if (isKeyRefused) SpiralStrings.screen_recovery_key_confirm_error_title_spiral else CommonStrings.common_something_went_wrong
+            ),
+            content = stringResource(
+                if (isKeyRefused) {
+                    SpiralStrings.screen_recovery_key_confirm_error_content_spiral
+                } else {
+                    SpiralStrings.screen_recovery_key_unknown_description_spiral
+                }
+            ),
+            onSubmit = state.onRecoveryFailureSaid,
+        )
     }
     if (isAskingToSignOut) {
         ConfirmationDialog(
@@ -250,6 +280,7 @@ private fun Methods(
                         title = stringResource(SpiralStrings.screen_identity_confirmation_use_recovery_key_spiral),
                         icon = CompoundIcons.Key(),
                         onClick = onUseRecoveryKey,
+                        isBusy = methods.isUsingRecoveryKey,
                     )
                 }
             }
@@ -310,13 +341,15 @@ private fun MethodsCard(content: @Composable () -> Unit) {
 
 /**
  * A method: the icon in the accent, the title and a chevron (iOS's `MethodRow`); at least 64 dp high. With no [onClick] it is its own
- * placeholder: the same layout, the icon and chevron grey and the title's words hidden under a bar.
+ * placeholder: the same layout, the icon and chevron grey and the title's words hidden under a bar. A busy one can't be tapped and has a
+ * spinner in the chevron's place.
  */
 @Composable
 private fun MethodRow(
     title: String,
     icon: ImageVector,
     onClick: (() -> Unit)?,
+    isBusy: Boolean = false,
 ) {
     val isPlaceholder = onClick == null
     // The canvas's placeholder grey is the card's own: on the card, the quietest icon grey (iOS's redacted greys)
@@ -325,7 +358,7 @@ private fun MethodRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(enabled = !isBusy, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -348,11 +381,19 @@ private fun MethodRow(
                 .then(if (isPlaceholder) Modifier.hiddenUnderBar(placeholder) else Modifier),
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Icon(
-            imageVector = CompoundIcons.ChevronRight(),
-            contentDescription = null,
-            tint = if (isPlaceholder) placeholder else ElementTheme.colors.iconTertiary,
-        )
+        if (isBusy) {
+            val loading = stringResource(CommonStrings.common_loading)
+            // Cleared, as a progress of its own is an element of its own to a screen reader
+            Box(modifier = Modifier.clearAndSetSemantics { contentDescription = loading }.padding(2.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ElementTheme.colors.iconSecondary, strokeWidth = 2.dp)
+            }
+        } else {
+            Icon(
+                imageVector = CompoundIcons.ChevronRight(),
+                contentDescription = null,
+                tint = if (isPlaceholder) placeholder else ElementTheme.colors.iconTertiary,
+            )
+        }
     }
 }
 
@@ -433,10 +474,15 @@ internal fun shimmerAlpha(): State<Float> {
     )
 }
 
+internal class SpiralChooseSelfVerificationModeStatePreviewParam : PreviewParameterProvider<ChooseSelfVerificationModeState> {
+    override val values = ChooseSelfVerificationModeStatePreviewParam().values +
+        aChooseSelfVerificationModeState(buttonsState = AsyncData.Success(aButtonsState(isUsingRecoveryKey = true)))
+}
+
 @PreviewsDayNight
 @Composable
 internal fun SpiralIdentityConfirmationViewPreview(
-    @PreviewParameter(ChooseSelfVerificationModeStatePreviewParam::class) state: ChooseSelfVerificationModeState
+    @PreviewParameter(SpiralChooseSelfVerificationModeStatePreviewParam::class) state: ChooseSelfVerificationModeState
 ) = ElementPreview {
     SpiralIdentityConfirmationView(
         state = state,

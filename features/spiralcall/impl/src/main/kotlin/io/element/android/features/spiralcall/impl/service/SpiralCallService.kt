@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
+import io.element.android.features.spiralcall.impl.telecom.CallTelecom
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.push.api.notifications.ForegroundServiceType
@@ -28,17 +29,20 @@ import timber.log.Timber
 interface SpiralCallBindings {
     fun callForeground(): CallForeground
     fun ongoingCallNotification(): OngoingCallNotification
+    fun callTelecom(): CallTelecom
 }
 
 /**
- * The calls' foreground service (K1–K3 § 6.5): types `microphone`, and `camera` while the camera is on with its permission;
- * never the phone-call or media-projection types. `startForeground` comes first thing, as Android asks of
+ * The calls' foreground service (K1–K3 § 6.5): types `microphone`, `camera` while the camera is on with its permission, and
+ * `phoneCall` while Telecom has the call (Android 1.0.1 T1, § 2: Telecom asks it of the service hosting a call); never the
+ * media-projection type. `startForeground` comes first thing, as Android asks of
  * a service started with `startForegroundService`. A restarted service has no call ([START_NOT_STICKY]). Swiping the app
- * away doesn't stop it (`stopWithTask=false`): the registry hangs up there (W7 § 10.4, K3-5).
+ * away doesn't stop it (`stopWithTask=false`): the registry hangs up there (W7 § 10.4, K3-5), see [onTaskRemoved].
  */
 class SpiralCallService : Service() {
     private lateinit var foreground: CallForeground
     private lateinit var notification: OngoingCallNotification
+    private lateinit var telecom: CallTelecom
 
     /** Android refused the camera's type while the camera is on; asked again once it has been off or the app is in front. */
     private var isCameraTypeRefused = false
@@ -48,6 +52,7 @@ class SpiralCallService : Service() {
         val bindings = bindings<SpiralCallBindings>()
         foreground = bindings.callForeground()
         notification = bindings.ongoingCallNotification()
+        telecom = bindings.callTelecom()
         foreground.service = this
     }
 
@@ -105,15 +110,23 @@ class SpiralCallService : Service() {
     private fun typesFor(call: OngoingCall): Int {
         val camera = call.isCameraOn && !isCameraTypeRefused &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        return microphoneType() or if (camera) cameraType() else 0
+        val phoneCall = if (telecom.holds(call.callId)) phoneCallType() else 0
+        return microphoneType() or (if (camera) cameraType() else 0) or phoneCall
     }
+
+    private fun phoneCallType() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
 
     private fun microphoneType() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
 
     private fun cameraType() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0
 
+    /**
+     * Only the app's own card, the task of the launcher's activity, is a person closing the app. The call's window (and the ring's, and
+     * the question before a second call) is in a task without a card, which Android removes by itself once the person opens another app.
+     */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        foreground.onTaskRemoved()
+        val main = packageManager.getLaunchIntentForPackage(packageName)?.component
+        if (main != null && rootIntent?.component == main) foreground.onTaskRemoved()
         super.onTaskRemoved(rootIntent)
     }
 

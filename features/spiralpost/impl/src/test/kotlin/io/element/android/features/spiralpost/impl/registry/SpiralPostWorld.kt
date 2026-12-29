@@ -202,6 +202,11 @@ class FakeSpiralPostRow(
         placing = null
     }
 
+    /** Whether a field keeps its place above the keyboard here; false: a room in landscape, whose list keeps no room for it. */
+    var fitsAboveKeyboard = true
+
+    override fun fitsAboveKeyboard(field: SpiralPostField) = fitsAboveKeyboard
+
     /** How many times the app's window was given the input for a screen reader's double-tap into a field. */
     var inputsTaken = 0
         private set

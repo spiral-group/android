@@ -81,8 +81,10 @@ class DefaultSpiralNotificationChannelsTest : RobolectricTest() {
             assertThat(group).isEqualTo(SpiralChannels.CALLS_GROUP)
         }
         with(channel(SpiralChannels.ONGOING_CALL)) {
-            assertThat(importance).isEqualTo(NotificationManager.IMPORTANCE_LOW)
+            // Android hides silent channels on the lock screen, and with them the only Hang up there
+            assertThat(importance).isEqualTo(NotificationManager.IMPORTANCE_DEFAULT)
             assertThat(sound).isNull()
+            assertThat(shouldVibrate()).isFalse()
             assertThat(canShowBadge()).isFalse()
             assertThat(group).isEqualTo(SpiralChannels.CALLS_GROUP)
         }
@@ -123,12 +125,20 @@ class DefaultSpiralNotificationChannelsTest : RobolectricTest() {
     fun `the names are in the app's language`() = runTest {
         createChannels()
 
-        assertThat(channel(SpiralChannels.APPROVALS).name.toString()).isEqualTo("Схвалення та верифікації")
+        assertThat(channel(SpiralChannels.APPROVALS).name.toString()).isEqualTo("Схвалення")
         assertThat(channel(SpiralChannels.YOUR_MOVE).name.toString()).isEqualTo("Ваш хід")
         assertThat(channel(SpiralChannels.FEED).name.toString()).isEqualTo("Стрічка")
         assertThat(channel(SpiralChannels.CALL_WAITING).name.toString()).isEqualTo("Другий дзвінок")
         assertThat(channel(SpiralChannels.ONGOING_CALL).name.toString()).isEqualTo("Поточний дзвінок")
         assertThat(system.getNotificationChannelGroup(SpiralChannels.CALLS_GROUP).name.toString()).isEqualTo("Дзвінки")
+    }
+
+    @Test
+    fun `an update from 1_0_0 leaves one ongoing-call channel in the settings`() = runTest {
+        system.createNotificationChannel(NotificationChannel("call_foreground_service_channel", "Ongoing call", NotificationManager.IMPORTANCE_LOW))
+        spiralChannels().create()
+        assertThat(system.getNotificationChannel("call_foreground_service_channel")).isNull()
+        assertThat(system.notificationChannels).hasSize(8)
     }
 
     @Test
@@ -159,7 +169,7 @@ class DefaultSpiralNotificationChannelsTest : RobolectricTest() {
         createChannels()
 
         assertThat(channel(SpiralChannels.APPROVALS).importance).isEqualTo(NotificationManager.IMPORTANCE_NONE)
-        assertThat(channel(SpiralChannels.APPROVALS).name.toString()).isEqualTo("Approvals and verifications")
+        assertThat(channel(SpiralChannels.APPROVALS).name.toString()).isEqualTo("Approvals")
         assertThat(channel(messages).importance).isEqualTo(NotificationManager.IMPORTANCE_NONE)
     }
 
@@ -210,18 +220,30 @@ class DefaultSpiralNotificationChannelsTest : RobolectricTest() {
         io.shutdown()
     }
 
+    // D9: a ring refused in the background is said where Element says a missed call, Messages, which shows a banner
+    @Test
+    fun `a call notice goes where Element posts a missed call, Messages with its banner`() = runTest {
+        createChannels()
+        val id = DefaultMissedCallChannel(upstreamChannels()).id()
+        assertThat(id).isEqualTo(messages)
+        assertThat(channel(id).importance).isEqualTo(NotificationManager.IMPORTANCE_HIGH)
+    }
+
     private fun channel(id: String): NotificationChannel = checkNotNull(system.getNotificationChannel(id)) { "no channel $id" }
 
     private suspend fun createChannels() = spiralChannels().create()
 
+    private fun upstreamChannels() = DefaultNotificationChannels(
+        notificationManager = NotificationManagerCompat.from(context),
+        stringProvider = AndroidStringProvider(context.resources),
+        context = context,
+        enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
+        appPreferencesStore = InMemoryAppPreferencesStore(),
+        coroutineDispatchers = CoroutineDispatchers.Default, // AGENT-PLATFORM
+    )
+
     private fun spiralChannels(
-        upstream: NotificationChannels = DefaultNotificationChannels(
-            notificationManager = NotificationManagerCompat.from(context),
-            stringProvider = AndroidStringProvider(context.resources),
-            context = context,
-            enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
-            appPreferencesStore = InMemoryAppPreferencesStore(),
-        ),
+        upstream: NotificationChannels = upstreamChannels(),
         io: CoroutineDispatcher = Dispatchers.IO,
     ) = DefaultSpiralNotificationChannels(
         notificationManager = NotificationManagerCompat.from(context),

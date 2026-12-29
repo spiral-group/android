@@ -12,6 +12,12 @@ import org.matrix.rustcomponents.sdk.NoHandle
 import org.matrix.rustcomponents.sdk.SessionVerificationController
 import org.matrix.rustcomponents.sdk.SessionVerificationControllerDelegate
 
-class FakeFfiSessionVerificationController : SessionVerificationController(NoHandle) {
-    override fun setDelegate(delegate: SessionVerificationControllerDelegate?) {}
+class FakeFfiSessionVerificationController(
+    private val setDelegateResult: (SessionVerificationControllerDelegate?) -> Unit = {},
+    private val destroyResult: () -> Unit = {},
+    private val requestUserVerificationResult: (String) -> Unit = {}, // AGENT-PLATFORM: its typed refusal
+) : SessionVerificationController(NoHandle) {
+    override fun setDelegate(delegate: SessionVerificationControllerDelegate?) = setDelegateResult(delegate)
+    override fun destroy() = destroyResult()
+    override suspend fun requestUserVerification(userId: String) = requestUserVerificationResult(userId) // AGENT-PLATFORM: as above
 }

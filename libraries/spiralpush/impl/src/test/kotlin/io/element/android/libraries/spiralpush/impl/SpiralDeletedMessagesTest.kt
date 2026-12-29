@@ -77,7 +77,7 @@ class SpiralDeletedMessagesTest {
         val thrown = try {
             throwing()
             false
-        } catch (e: IllegalStateException) {
+        } catch (expected: IllegalStateException) {
             true
         }
         assertThat(thrown).isTrue()

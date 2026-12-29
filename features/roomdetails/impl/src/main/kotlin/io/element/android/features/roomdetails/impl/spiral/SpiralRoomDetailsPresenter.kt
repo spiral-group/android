@@ -9,6 +9,7 @@ package io.element.android.features.roomdetails.impl.spiral
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -17,6 +18,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.element.android.features.call.api.CurrentCallService
+import io.element.android.features.call.api.isIn
 import io.element.android.features.roomdetails.impl.RoomDetailsNavigator
 import io.element.android.features.roomdetails.impl.RoomDetailsPresenter
 import io.element.android.libraries.agents.api.AgentsResource
@@ -33,6 +36,9 @@ import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.matrix.api.room.join.JoinRule
 import io.element.android.libraries.matrix.api.room.powerlevels.canCall
 import io.element.android.libraries.matrix.api.room.powerlevels.permissionsFlow
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallRules
+import io.element.android.libraries.matrix.api.spiral.calls.isCallShown
 import io.element.android.libraries.matrix.ui.room.rememberPeopleCount
 import io.element.android.libraries.matrix.ui.spiral.PeoplePresence
 import io.element.android.libraries.matrix.ui.spiral.collectPerson
@@ -57,6 +63,8 @@ class SpiralRoomDetailsPresenter(
     private val agentsStore: AgentsStore,
     private val buildMeta: BuildMeta,
     private val peoplePresence: PeoplePresence,
+    private val callRules: SpiralCallRules,
+    private val currentCallService: CurrentCallService,
 ) : Presenter<SpiralRoomDetailsState> {
     @AssistedFactory
     fun interface Factory {
@@ -77,6 +85,11 @@ class SpiralRoomDetailsPresenter(
         val holdExpired by produceState(false) {
             delay(SHAPE_HOLD)
             value = true
+        }
+        // As the call's state will say it, so the places kept are the buttons that come
+        val currentCall by currentCallService.currentCall.collectAsState()
+        val isCallShown by remember {
+            derivedStateOf { callRules.isCallShown(roomInfo, room.sessionId, isThisDeviceInCall = currentCall.isIn(room.roomId)) }
         }
         val isEmptyDm = roomInfo.isDm && roomInfo.joinedMembersCount <= 1
         val awaitsCallPresenter = awaitsCallPresenter(details.roomCallState, canCall, isEmptyDm)
@@ -125,7 +138,7 @@ class SpiralRoomDetailsPresenter(
                 isMuted = notificationSettings?.let { it.mode == RoomNotificationMode.MUTE },
                 // Until the right to call and whether calls are on are read, a chat keeps its call slots (a group's too, K4)
                 isCallStateKnown = isCallStateKnown(callState = callState, canCall = canCall, isEmptyDm = isEmptyDm),
-                hasRoomCall = roomInfo.hasRoomCall,
+                isCallShown = isCallShown,
             ).toImmutableList(),
             isNotificationModeKnown = notificationSettings != null,
             securityFacts = securityFacts(
@@ -146,6 +159,7 @@ class SpiralRoomDetailsPresenter(
             agentsCount = agentsCount,
             peopleCount = peopleCount.takeUnless { details.isDm },
             presence = presence,
+            hasPresenceLine = other != null && client.spiral.accountKind(other.value) != SpiralAccountKind.BRIDGE,
         )
     }
 

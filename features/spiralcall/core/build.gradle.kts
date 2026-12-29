@@ -10,8 +10,8 @@ plugins {
 }
 
 dependencies {
-    implementation(libs.serialization.json)
     implementation(projects.libraries.spiralrules)
+    testImplementation(libs.serialization.json)
     testImplementation(libs.test.junit)
     testImplementation(libs.test.truth)
 }

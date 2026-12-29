@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -57,6 +58,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.theme.components.rememberSpiralTextFieldState
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
@@ -169,10 +171,9 @@ private fun What(state: ToolFormState, form: ToolForm) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                value = form.instruction,
-                onValueChange = { state.eventSink(ToolFormEvent.SetInstruction(it)) },
+                state = rememberSpiralTextFieldState(form.instruction) { state.eventSink(ToolFormEvent.SetInstruction(it)) },
                 label = stringResource(SpiralStrings.screen_arm_tool_instruction_label),
-                minLines = 3,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
             )
             ListSupportingText(text = stringResource(SpiralStrings.screen_arm_tool_instruction_footer))
         }

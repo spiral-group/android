@@ -10,12 +10,14 @@ package io.element.android.features.messages.impl.pinned.list
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.UserEventPermissions
 import io.element.android.features.messages.impl.actionlist.ActionListState
 import io.element.android.features.messages.impl.link.LinkState
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralSendFailuresState
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.components.customreaction.CustomReactionState
 import io.element.android.features.messages.impl.timeline.components.reactionsummary.ReactionSummaryState
@@ -38,18 +40,24 @@ sealed interface PinnedMessagesListState {
         val customReactionState: CustomReactionState,
         val reactionSummaryState: ReactionSummaryState,
         val displayThreadSummaries: Boolean,
+        val timelineFontScale: Float,
+        val useNewTimelineEventRenderer: Boolean,
+        val spiralSendFailures: SpiralSendFailuresState, // AGENT-PLATFORM (1.0.5): its failed marks answer as the room's do
         val eventSink: (PinnedMessagesListEvent) -> Unit,
     ) : PinnedMessagesListState {
         val loadedPinnedMessagesCount = timelineItems.count { timelineItem -> timelineItem is TimelineItem.Event }
     }
 
     @Composable
+    @ReadOnlyComposable
     fun title(): String {
         return when (this) {
             is Filled -> {
                 pluralStringResource(id = R.plurals.screen_pinned_timeline_screen_title, loadedPinnedMessagesCount, loadedPinnedMessagesCount)
             }
-            else -> stringResource(id = R.string.screen_pinned_timeline_screen_title_empty)
+            Failed,
+            Loading,
+            Empty -> stringResource(id = R.string.screen_pinned_timeline_screen_title_empty)
         }
     }
 }

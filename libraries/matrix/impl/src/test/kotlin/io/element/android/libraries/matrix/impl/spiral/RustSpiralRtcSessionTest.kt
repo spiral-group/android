@@ -8,6 +8,8 @@ package io.element.android.libraries.matrix.impl.spiral
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.matrix.api.core.DeviceId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.notification.RtcNotificationType
@@ -49,6 +51,7 @@ import org.matrix.rustcomponents.sdk.MatrixRtcMembership
 import org.matrix.rustcomponents.sdk.MatrixRtcNotificationType
 import org.matrix.rustcomponents.sdk.MatrixRtcSessionUpdate
 import org.matrix.rustcomponents.sdk.MatrixRtcTransportCredentials
+import org.matrix.rustcomponents.sdk.SpiralVerifiedUserProblem
 import kotlin.time.Duration.Companion.seconds
 import org.matrix.rustcomponents.sdk.ClientException as RustClientException
 
@@ -251,6 +254,21 @@ class RustSpiralRtcSessionTest {
 
         assertThat(failure(MatrixRtcJoinException.MembersUnavailable())).isInstanceOf(SpiralRtcJoinException.MembersUnavailable::class.java)
         assertThat(failure(MatrixRtcJoinException.TimedOut())).isInstanceOf(SpiralRtcJoinException.TimedOut::class.java)
+        assertThat(failure(MatrixRtcJoinException.RingKeyShareFailed())).isInstanceOf(SpiralRtcJoinException.RingKeysNotShared::class.java)
+        // The SDK names one person: a changed identity, or that person's unsigned devices
+        val identity = SpiralVerifiedUserProblem(changedIdentityUsers = listOf("@ann:spiral.md"), unsignedDevices = emptyMap())
+        val reset = failure(MatrixRtcJoinException.RingRefused(identity)) as SpiralRtcJoinException.RingRefused
+        assertThat(reset.userId).isEqualTo(UserId("@ann:spiral.md"))
+        assertThat(reset.insecureDevices).isNull()
+        assertThat(reset.toString()).doesNotContain("spiral.md")
+        val device = SpiralVerifiedUserProblem(changedIdentityUsers = emptyList(), unsignedDevices = mapOf("@zoe:spiral.md" to listOf("NEW", "TWO")))
+        val unsigned = failure(MatrixRtcJoinException.RingRefused(device)) as SpiralRtcJoinException.RingRefused
+        assertThat(unsigned.userId).isEqualTo(UserId("@zoe:spiral.md"))
+        assertThat(unsigned.insecureDevices).containsExactly(DeviceId("NEW"), DeviceId("TWO")).inOrder()
+        assertThat(unsigned.toString()).doesNotContain("spiral.md")
+        // A refusal that names nobody has nothing to decide
+        val nobody = SpiralVerifiedUserProblem(changedIdentityUsers = emptyList(), unsignedDevices = emptyMap())
+        assertThat(failure(MatrixRtcJoinException.RingRefused(nobody))).isInstanceOf(SpiralRtcJoinException.RingKeysNotShared::class.java)
         val client = failure(MatrixRtcJoinException.Client(RustClientException.Generic("rejected", null)))
         assertThat(client).isInstanceOf(ClientException.Generic::class.java)
         assertThat(failure(RustClientException.Generic("offline", null))).isInstanceOf(ClientException.Generic::class.java)

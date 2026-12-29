@@ -49,6 +49,11 @@ class BubbleInkTest {
             // What is pressed is white with the blue in it
             expect.withMessage("$theme on solid").that(solid.textOnSolidPrimary).isEqualTo(fill)
             expect.withMessage("$theme strong fill").that(solid.bgActionPrimaryRest).isEqualTo(solid.textPrimary)
+            // A poll answer's radio button: its ring and its dot, white as the poll's icons were (v26.12.3)
+            expect.withMessage("$theme radio ring").that(solid.borderInteractivePrimary).isEqualTo(solid.textPrimary)
+            expect.withMessage("$theme radio dot").that(solid.bgAccentRest).isEqualTo(solid.textPrimary)
+            // A multiple choice answer's checked box is that white too; its tick (Checkbox's checkmark) is the blue on it
+            expect.withMessage("$theme tick on the checked box").that(contrast(solid.textOnSolidPrimary, solid.bgAccentRest)).isAtLeast(3.0)
         }
     }
 

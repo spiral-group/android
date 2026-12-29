@@ -171,10 +171,10 @@ class SpiralNoticeFlowNode(
         )
         is NavTarget.Account -> accountNode(navTarget.sessionId, SpiralNoticeAccountFlowNode.NavTarget.Page(navTarget.page), buildContext)
         is NavTarget.SecureBackup -> accountNode(navTarget.sessionId, SpiralNoticeAccountFlowNode.NavTarget.SecureBackup, buildContext)
-        is NavTarget.SignedOut -> signedOutEntryPoint.createNode(
+        is NavTarget.SignedOut -> signedOutEntryPoint.createSessionNode(
             parentNode = this,
             buildContext = buildContext,
-            params = SignedOutEntryPoint.Params(sessionId = navTarget.sessionId),
+            sessionId = navTarget.sessionId,
         )
         NavTarget.DeveloperSettings -> preferencesEntryPoint.createAppDeveloperSettingsNode(
             parentNode = this,

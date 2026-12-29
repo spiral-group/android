@@ -10,6 +10,7 @@ package io.element.android.features.lockscreen.impl
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.impl.biometric.BiometricAuthenticatorManager
 import io.element.android.features.lockscreen.impl.biometric.FakeBiometricAuthenticatorManager
 import io.element.android.features.lockscreen.impl.fixtures.aLockScreenConfig
@@ -25,6 +26,7 @@ import io.element.android.libraries.sessionstorage.test.observer.FakeSessionObse
 import io.element.android.services.appnavstate.api.AppForegroundStateService
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -76,6 +78,30 @@ class DefaultLockScreenServiceTest {
             sessionObserver.onSessionDeleted("userId", wasLastSession = true)
             assertThat(awaitItem()).isFalse()
         }
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `a process with a pin says it is unlocked until it has looked, and that this isn't known`() = runTest {
+        val store = InMemoryLockScreenStore()
+        val pinCodeManager = createDefaultPinCodeManager(lockScreenStore = store, secretKeyRepository = SimpleSecretKeyRepository())
+        pinCodeManager.createPinCode("1234")
+        val sut = createDefaultLockScreenService(lockScreenStore = store, pinCodeManager = pinCodeManager)
+        assertThat(sut.lockState.value).isEqualTo(LockScreenLockState.Unlocked)
+        assertThat(sut.isLockStateKnown.value).isFalse()
+        runCurrent()
+        assertThat(sut.isLockStateKnown.value).isTrue()
+        assertThat(sut.lockState.value).isEqualTo(LockScreenLockState.Locked)
+    }
+
+    // AGENT-PLATFORM
+    @Test
+    fun `a process without a pin is known to be unlocked once it has looked`() = runTest {
+        val sut = createDefaultLockScreenService()
+        assertThat(sut.isLockStateKnown.value).isFalse()
+        runCurrent()
+        assertThat(sut.isLockStateKnown.value).isTrue()
+        assertThat(sut.lockState.value).isEqualTo(LockScreenLockState.Unlocked)
     }
 }
 

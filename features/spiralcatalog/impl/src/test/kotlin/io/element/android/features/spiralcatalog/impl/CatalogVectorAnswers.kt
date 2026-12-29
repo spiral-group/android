@@ -14,6 +14,7 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralCatalogStill
 // P4's answers, copied from W9-post-artifact-vectors.json (SDK c5a8bf86b, sha256 d081818e…), case «today's catalogue, read in English»:
 // twelve of its 51 items verbatim, and its shelves for an unknown count and for a room of two cut to those twelve (shelves left with none
 // dropped). A presenter test hands these to the fake as the SDK's answers; nothing here is a rule.
+// The catalogue's sections are unchanged in the vectors of SDK 05b75e4e1 (sha256 e67f80b4…).
 
 val whoWheel = SpiralCatalogItem(
     id = "who-wheel",

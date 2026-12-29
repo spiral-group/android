@@ -78,6 +78,7 @@ class SpiralNotificationContentTest {
             ),
             dispatchers = testCoroutineDispatchers(),
             clock = FakeSystemClock(),
+            roomName = { _, info -> info.displayName },
         )
         val content = service.getNotifications(mapOf(A_ROOM_ID to listOf(AN_EVENT_ID))).getOrThrow()[AN_EVENT_ID]!!.getOrThrow().content
         assertThat((content as NotificationContent.MessageLike.SpiralAction).rawEvent).isEqualTo(raw)

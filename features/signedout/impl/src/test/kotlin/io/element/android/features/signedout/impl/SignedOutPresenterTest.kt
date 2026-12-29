@@ -14,6 +14,7 @@ import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.spiralaccount.api.PendingAccountDeletions
 import io.element.android.features.spiralaccount.test.FakePendingAccountDeletions
+import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.A_SESSION_ID
@@ -21,11 +22,13 @@ import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.sessionstorage.test.aSessionData
 import io.element.android.tests.testutils.WarmUpRule
+import io.element.android.tests.testutils.lambda.lambdaRecorder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 class SignedOutPresenterTest {
     @get:Rule
@@ -78,13 +81,40 @@ class SignedOutPresenterTest {
             assertThat(initialState.signedOutMatrixUser).isEqualTo(MatrixUser(userId = A_SESSION_ID, displayName = "Alice"))
             assertThat(sessionStore.getAllSessions()).isNotEmpty()
             assertThat(sessionStore.numberOfSessions()).isEqualTo(1)
+            assertThat(initialState.submitAction).isEqualTo(AsyncAction.Uninitialized)
             initialState.eventSink(SignedOutEvent.Submit)
+            val loadingState = awaitItem()
+            assertThat(loadingState.submitAction).isEqualTo(AsyncAction.Loading)
             runCurrent()
             assertThat(sessionStore.getAllSessions()).isEmpty()
             assertThat(sessionStore.numberOfSessions()).isEqualTo(0)
-            // The removal of the session must not change the rendered data
+            // The removal of the session must not change the rendered data, and the screen stays in the loading state until it is closed
             expectNoEvents()
         }
+    }
+
+    @Test
+    fun `present - submit while the session is being removed is ignored`() = runTest {
+        val removeSessionResult = lambdaRecorder<String, Unit> { }
+        val sessionStore = InMemorySessionStore(
+            initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value)),
+            removeSessionResult = removeSessionResult,
+        )
+        val presenter = createSignedOutPresenter(sessionStore = sessionStore)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            val initialState = awaitItem()
+            initialState.eventSink(SignedOutEvent.Submit)
+            // AGENT-PLATFORM: the session's user and the account deletion's mark (A16-5) may come first, each a state of its own
+            var loadingState = awaitItem()
+            while (loadingState.submitAction == AsyncAction.Uninitialized) loadingState = awaitItem()
+            assertThat(loadingState.submitAction).isEqualTo(AsyncAction.Loading)
+            loadingState.eventSink(SignedOutEvent.Submit)
+            initialState.eventSink(SignedOutEvent.Submit)
+            cancelAndIgnoreRemainingEvents()
+        }
+        removeSessionResult.assertions().isCalledOnce()
     }
 }
 
@@ -124,6 +154,45 @@ class SpiralSignedOutPresenterTest {
         val presenter = createSignedOutPresenter(
             sessionStore = InMemorySessionStore(initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value))),
             pendingDeletions = FakePendingAccountDeletions("@someone-else:server.org"),
+        )
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            var state = awaitItem()
+            while (state.isAccountDeletion == null) state = awaitItem()
+            assertThat(state.isAccountDeletion).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a mark that can't be cleared never keeps the person on the page, the session goes anyway`() = runTest {
+        val store = InMemorySessionStore(initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value)))
+        val presenter = createSignedOutPresenter(
+            sessionStore = store,
+            pendingDeletions = object : PendingAccountDeletions by FakePendingAccountDeletions(A_SESSION_ID.value) {
+                override suspend fun clear(userId: String) = throw IOException("disk full")
+            },
+        )
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            var state = awaitItem()
+            while (state.isAccountDeletion == null) state = awaitItem()
+            state.eventSink(SignedOutEvent.Submit)
+            runCurrent()
+            assertThat(store.getAllSessions()).isEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a deletion mark that can't be read is the plain signed-out page, not a crash or an endless wait`() = runTest {
+        val presenter = createSignedOutPresenter(
+            sessionStore = InMemorySessionStore(initialList = listOf(aSessionData(sessionId = A_SESSION_ID.value))),
+            pendingDeletions = object : PendingAccountDeletions by FakePendingAccountDeletions() {
+                override suspend fun isPending(userId: String): Boolean = throw IOException("disk")
+            },
         )
         moleculeFlow(RecompositionMode.Immediate) {
             presenter.present()

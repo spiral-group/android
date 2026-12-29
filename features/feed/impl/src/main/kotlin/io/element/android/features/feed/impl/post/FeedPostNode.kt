@@ -61,6 +61,7 @@ class FeedPostNode(
     spiralOnScreen: SpiralOnScreen,
     spiralNotificationCleaner: SpiralNotificationCleaner,
     deletes: FeedPostDeletes,
+    commentDrafts: FeedCommentDraftsMemory,
 ) : Node(buildContext, plugins = plugins) {
     private val target = inputs<FeedTarget.Post>()
 
@@ -82,6 +83,7 @@ class FeedPostNode(
         engagement = engagement,
         snackbarDispatcher = snackbarDispatcher,
         deletes = deletes,
+        drafts = commentDrafts.of(matrixClient),
         restored = FeedPostSavedState.restore(buildContext.savedStateMap),
         onClose = ::close,
     )

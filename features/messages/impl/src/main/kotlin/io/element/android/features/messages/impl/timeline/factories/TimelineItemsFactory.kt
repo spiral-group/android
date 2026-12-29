@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map // AGENT-PLATFORM
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -101,7 +102,7 @@ class TimelineItemsFactory(
     private val notTranslatedFacts = NotTranslatedFacts(sessionId)
     private var joinedMembers: Set<String>? = null
     private val mutableHasSkipMarkers = MutableStateFlow(false)
-    private val _timelineItems = MutableSharedFlow<ImmutableList<TimelineItem>>(replay = 1)
+    private val _rows = MutableSharedFlow<BuiltRows>(replay = 1) // AGENT-PLATFORM: upstream's _timelineItems, with whose they are
     private val lock = Mutex()
     private val diffCache = MutableListDiffCache<TimelineItem>()
     private val diffCacheUpdater = DiffCacheUpdater<MatrixTimelineItem, TimelineItem>(
@@ -113,14 +114,22 @@ class TimelineItemsFactory(
             when (old) {
                 is MatrixTimelineItem.Event if new is MatrixTimelineItem.Event -> old.uniqueId == new.uniqueId
                 is MatrixTimelineItem.Virtual if new is MatrixTimelineItem.Virtual -> old.uniqueId == new.uniqueId
-                else -> false
+                is MatrixTimelineItem.Event,
+                is MatrixTimelineItem.Virtual,
+                MatrixTimelineItem.Other,
+                null -> false
             }
         },
         // AGENT-PLATFORM: a row is made again only for what it shows; with receipts not computed, it shows none (A15 § 10.2)
         areContentsTheSame = { old, new -> old == new || !config.computeReadReceipts && old.equalsButReceipts(new) },
     )
 
-    val timelineItems: Flow<ImmutableList<TimelineItem>> = _timelineItems.distinctUntilChanged()
+    // AGENT-PLATFORM
+    val rows: Flow<BuiltRows> = _rows.distinctUntilChanged()
+    val timelineItems: Flow<ImmutableList<TimelineItem>> = _rows.map { it.items }.distinctUntilChanged()
+
+    /** AGENT-PLATFORM: rows and whether they are the live timeline's: a row's place in one timeline is another row's in the other. */
+    data class BuiltRows(val items: ImmutableList<TimelineItem>, val isLive: Boolean)
 
     // AGENT-PLATFORM: whether the items are the live timeline's
     suspend fun replaceWith(timelineItems: List<MatrixTimelineItem>, isLive: Boolean = true) = withContext(dispatchers.computation) {
@@ -220,7 +229,7 @@ class TimelineItemsFactory(
             .withoutReadMarkerAtTheBottom()
             .let { rows -> rowsPass.process(rows) { seenPass?.process(it, isLiveBuild, lastLatestEventId) ?: it } }
             .toImmutableList()
-        this._timelineItems.emit(result)
+        _rows.emit(BuiltRows(items = result, isLive = isLiveBuild)) // AGENT-PLATFORM
     }
 
     /**
@@ -298,6 +307,6 @@ private fun List<MatrixTimelineItem>.progressEvents(): List<ProgressEvent> = map
     )
 }
 
-/** AGENT-PLATFORM: the newest event the server has, rows or not. */
-private fun List<MatrixTimelineItem>.latestEventId(): String? =
+/** AGENT-PLATFORM: the newest event the server has among the timeline's items, rows or not. */
+internal fun List<MatrixTimelineItem>.latestEventId(): String? =
     asReversed().firstNotNullOfOrNull { (it as? MatrixTimelineItem.Event)?.event?.eventId?.value }

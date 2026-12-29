@@ -75,9 +75,9 @@ class SpiralNotificationPresenterTest : RobolectricTest() {
     }
 
     @Test
-    fun `an approval and a verification are in no group and give no summary`() {
+    fun `approvals are in no group and give no summary`() {
         show(ALICE, "approval", "a1")
-        show(ALICE, "verification", "v1")
+        show(ALICE, "approval", "a2")
         assertThat(system.activeNotifications.map { it.notification.group }).containsExactly(null, null)
         assertThat(tags()).doesNotContain(aliceSummary)
     }
@@ -263,9 +263,9 @@ class SpiralNotificationPresenterTest : RobolectricTest() {
     }
 
     @Test
-    fun `an approval and a verification carry no delete intent, they are in no group`() {
+    fun `approvals carry no delete intent, they are in no group`() {
         show(ALICE, "approval", "a1")
-        show(ALICE, "verification", "v1")
+        show(ALICE, "approval", "a2")
         assertThat(system.activeNotifications.map { it.notification.deleteIntent }).containsExactly(null, null)
     }
 

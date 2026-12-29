@@ -9,6 +9,9 @@ package io.element.android.features.spiralcall.impl.service
 import android.Manifest
 import android.app.Application
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -20,6 +23,7 @@ import io.element.android.features.spiralcall.core.CallScope
 import io.element.android.features.spiralcall.core.CallTone
 import io.element.android.features.spiralcall.core.FreshCall
 import io.element.android.features.spiralcall.core.TransportParticipant
+import io.element.android.features.spiralcall.impl.registry.FakeCallTelecom
 import io.element.android.features.spiralcall.impl.session.CallConfig
 import io.element.android.features.spiralcall.impl.session.CallLog
 import io.element.android.features.spiralcall.impl.session.CallSession
@@ -31,9 +35,11 @@ import io.element.android.features.spiralcall.impl.session.PEER_IDENTITY
 import io.element.android.features.spiralcall.impl.session.PEER_MEMBERSHIP
 import io.element.android.features.spiralcall.impl.transport.TransportEvent
 import io.element.android.features.spiralcall.impl.transport.TransportException
+import io.element.android.features.spiralcall.impl.ui.EndCurrentCallActivity
 import io.element.android.features.spiralcall.impl.ui.SpiralCallActivity
 import io.element.android.libraries.di.DependencyInjectionGraphOwner
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcUpdate
+import io.element.android.libraries.matrix.test.spiral.calls.FakeSpiralCallTranslation
 import io.element.android.libraries.spiralpush.api.SpiralChannels
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +85,20 @@ class SpiralCallServiceTest {
         assertThat(notification.flags and Notification.FLAG_ONGOING_EVENT).isNotEqualTo(0)
         // Mute, besides the call style's own Hang up
         assertThat(notification.actions.map { it.title.toString() }).contains("Mute microphone")
+    }
+
+    @Test
+    fun `a call Telecom has runs the service as a phone call too (T1), one it doesn't as before`() {
+        app.telecom.held += CALL.callId
+        foreground.start(CALL)
+        val service = runService()
+        assertThat(service.get().foregroundServiceType)
+            .isEqualTo(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+
+        // Telecom has lost it: the next drawing is a microphone service again
+        app.telecom.held.clear()
+        foreground.update(CALL.copy(status = "Connected"))
+        assertThat(service.get().foregroundServiceType).isEqualTo(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
     }
 
     @Test
@@ -314,7 +334,7 @@ class SpiralCallServiceTest {
         val transport = FakeCallTransport(log)
         val session = CallSession(
             id = CALL.callId,
-            config = CallConfig(CallScope.DIRECT, CallMedia.AUDIO, isRoomEncrypted = false, notification = FreshCall.RING, freshCall = FreshCall.RING),
+            config = CallConfig(CallScope.DIRECT, CallMedia.AUDIO, isRoomEncrypted = false, hasRoomCall = false, freshCall = FreshCall.RING),
             rtc = rtc,
             transportFactory = { _, _, _ -> transport },
             declines = { MutableSharedFlow() },
@@ -322,6 +342,10 @@ class SpiralCallServiceTest {
             dispatcher = dispatcher,
             scope = scope,
             elapsedRealtime = { testScheduler.currentTime },
+            isMediaUnencrypted = { _, _ -> false },
+            startRings = { isAnswer, _ -> !isAnswer },
+            translation = FakeSpiralCallTranslation(),
+            appLanguage = { "en" },
         )
         assertThat(foreground.start(CALL)).isTrue()
         runService()
@@ -378,6 +402,34 @@ class SpiralCallServiceTest {
         assertThat(actions).contains("Unmute microphone")
     }
 
+    @Test
+    fun `only the app's own card swiped away is the person's leave, never a hidden window Android took away`() = runTest {
+        val app = this@SpiralCallServiceTest.app
+        val main = ComponentName(app, "io.element.android.x.MainActivity")
+        shadowOf(app.packageManager).apply {
+            addActivityIfNotPresent(main)
+            addIntentFilterForActivity(main, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        }
+        var removed = 0
+        backgroundScope.launch { foreground.taskRemoved.collect { removed++ } }
+        runCurrent()
+        foreground.start(CALL)
+        val service = runService().get()
+
+        // The person opened another app: Android drops the call's window, which has no card among the recent apps
+        service.onTaskRemoved(Intent(app, SpiralCallActivity::class.java))
+        // The question before a second call, answered; and a task Android doesn't name
+        service.onTaskRemoved(Intent(app, EndCurrentCallActivity::class.java))
+        service.onTaskRemoved(null)
+        runCurrent()
+        assertThat(removed).isEqualTo(0)
+
+        // The card, whatever the app was opened from last
+        service.onTaskRemoved(Intent(Intent.ACTION_VIEW).setComponent(main))
+        runCurrent()
+        assertThat(removed).isEqualTo(1)
+    }
+
     private fun kotlinx.coroutines.test.TestScope.followedCall(): FollowedCall {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -386,7 +438,7 @@ class SpiralCallServiceTest {
         val transport = FakeCallTransport(log)
         val session = CallSession(
             id = CALL.callId,
-            config = CallConfig(CallScope.DIRECT, CallMedia.AUDIO, isRoomEncrypted = false, notification = null, freshCall = FreshCall.RING),
+            config = CallConfig(CallScope.DIRECT, CallMedia.AUDIO, isRoomEncrypted = false, hasRoomCall = true, freshCall = FreshCall.RING),
             rtc = rtc,
             transportFactory = { _, _, _ -> transport },
             declines = { MutableSharedFlow() },
@@ -394,6 +446,10 @@ class SpiralCallServiceTest {
             dispatcher = dispatcher,
             scope = scope,
             elapsedRealtime = { testScheduler.currentTime },
+            isMediaUnencrypted = { _, _ -> false },
+            startRings = { isAnswer, _ -> !isAnswer },
+            translation = FakeSpiralCallTranslation(),
+            appLanguage = { "en" },
         )
         assertThat(foreground.start(CALL)).isTrue()
         foreground.follow(session, CALL.title, app.resources, scope)
@@ -422,10 +478,12 @@ class SpiralCallServiceTest {
     class App : Application(), DependencyInjectionGraphOwner {
         val appState = FakeAppForegroundStateService()
         val foreground by lazy { CallForeground(this, appState) }
+        val telecom = FakeCallTelecom()
         override val graph: Any by lazy {
             object : SpiralCallBindings {
                 override fun callForeground() = foreground
                 override fun ongoingCallNotification() = OngoingCallNotification(this@App)
+                override fun callTelecom() = telecom
             }
         }
     }

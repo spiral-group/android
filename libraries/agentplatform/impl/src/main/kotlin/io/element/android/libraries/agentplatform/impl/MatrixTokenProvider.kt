@@ -43,7 +43,7 @@ internal class MatrixTokenProvider(
         val token = withTimeoutOrNull(refreshTimeout) {
             try {
                 refresh.await()
-            } catch (e: CancellationException) {
+            } catch (ignored: CancellationException) {
                 // The refresh's own cancellation, by a sign-out; the caller's goes on.
                 currentCoroutineContext().ensureActive()
                 null

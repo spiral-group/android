@@ -56,7 +56,8 @@ class SecureBackupSetupPresenterTest {
 
     @Test
     fun `present - create recovery key and save it`() = runTest {
-        val encryptionService = FakeEncryptionService()
+        // AGENT-PLATFORM: the key is the one the call returns
+        val encryptionService = FakeEncryptionService(enableRecoveryLambda = { _, _ -> Result.success(A_RECOVERY_KEY) })
         val presenter = createSecureBackupSetupPresenter(
             encryptionService = encryptionService
         )
@@ -75,7 +76,6 @@ class SecureBackupSetupPresenterTest {
                     inProgress = true,
                 )
             )
-            encryptionService.emitEnableRecoveryProgress(EnableRecoveryProgress.Done(A_RECOVERY_KEY))
             val createdState = awaitItem()
             assertThat(createdState.setupState).isEqualTo(SetupState.Created(A_RECOVERY_KEY))
             assertThat(createdState.recoveryKeyViewState).isEqualTo(
@@ -95,6 +95,23 @@ class SecureBackupSetupPresenterTest {
             doneState.eventSink.invoke(SecureBackupSetupEvent.DismissDialog)
             val doneStateCancelled = awaitItem()
             assertThat(doneStateCancelled.showSaveConfirmationDialog).isFalse()
+        }
+    }
+
+    // AGENT-PLATFORM: ours
+    @Test
+    fun `present - a second setup never shows the key of an earlier one`() = runTest {
+        // AGENT-PLATFORM: the key is the one the call returns
+        val encryptionService = FakeEncryptionService(enableRecoveryLambda = { _, _ -> Result.success(A_RECOVERY_KEY) })
+        // The service's flow lives as long as the session, and still holds the first setup's end
+        encryptionService.emitEnableRecoveryProgress(EnableRecoveryProgress.Done("an earlier key"))
+        val presenter = createSecureBackupSetupPresenter(encryptionService = encryptionService)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            awaitItem().eventSink.invoke(SecureBackupSetupEvent.CreateRecoveryKey)
+            assertThat(awaitItem().setupState).isEqualTo(SetupState.Creating)
+            assertThat(awaitItem().setupState).isEqualTo(SetupState.Created(A_RECOVERY_KEY))
         }
     }
 
@@ -226,7 +243,8 @@ class SecureBackupSetupPresenterTest {
 
     @Test
     fun `present - copy recovery key on old device shows a toast`() = runTest {
-        val encryptionService = FakeEncryptionService()
+        // AGENT-PLATFORM: the key is the one the call returns
+        val encryptionService = FakeEncryptionService(enableRecoveryLambda = { _, _ -> Result.success(A_RECOVERY_KEY) })
         val clipboardHelper = FakeClipboardHelper(isOldDevice = true)
         val toastHelper = FakeToastHelper()
         val presenter = createSecureBackupSetupPresenter(
@@ -239,7 +257,6 @@ class SecureBackupSetupPresenterTest {
         }.test {
             awaitItem().eventSink.invoke(SecureBackupSetupEvent.CreateRecoveryKey)
             skipItems(1)
-            encryptionService.emitEnableRecoveryProgress(EnableRecoveryProgress.Done(A_RECOVERY_KEY))
             val createdState = awaitItem()
             createdState.eventSink.invoke(SecureBackupSetupEvent.CopyRecoveryKey)
             assertThat(clipboardHelper.clipboardContents).isEqualTo(A_RECOVERY_KEY)
@@ -251,7 +268,8 @@ class SecureBackupSetupPresenterTest {
 
     @Test
     fun `present - copy recovery key on new device does not show a toast`() = runTest {
-        val encryptionService = FakeEncryptionService()
+        // AGENT-PLATFORM: the key is the one the call returns
+        val encryptionService = FakeEncryptionService(enableRecoveryLambda = { _, _ -> Result.success(A_RECOVERY_KEY) })
         val clipboardHelper = FakeClipboardHelper(isOldDevice = false)
         val toastHelper = FakeToastHelper()
         val presenter = createSecureBackupSetupPresenter(
@@ -264,7 +282,6 @@ class SecureBackupSetupPresenterTest {
         }.test {
             awaitItem().eventSink.invoke(SecureBackupSetupEvent.CreateRecoveryKey)
             skipItems(1)
-            encryptionService.emitEnableRecoveryProgress(EnableRecoveryProgress.Done(A_RECOVERY_KEY))
             val createdState = awaitItem()
             createdState.eventSink.invoke(SecureBackupSetupEvent.CopyRecoveryKey)
             assertThat(clipboardHelper.clipboardContents).isEqualTo(A_RECOVERY_KEY)

@@ -18,6 +18,7 @@ import io.element.android.features.messages.impl.fixtures.aMessageEvent
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
 import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
 import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
+import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralToolRowContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
@@ -37,6 +38,7 @@ import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.UnableToDecryptContent
@@ -48,6 +50,7 @@ import io.element.android.libraries.matrix.test.A_TRANSACTION_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.test
@@ -100,6 +103,47 @@ class ActionListPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM: rings-and-clear-posts-1.0.5 § B3a
+    @Test
+    fun `present - my own post offers Change only while Rust says it opens with the room's encryption`() = runTest {
+        val asked = mutableListOf<Pair<Boolean, Boolean?>>()
+        var opening = SpiralPostOpening.SentInClear
+        val room = FakeBaseRoom(initialRoomInfo = aRoomInfo(isEncrypted = true))
+        val rules = FakeSpiralPostArtifacts(openingResult = { cameInClear, isEncrypted -> opening.also { asked += cameInClear to isEncrypted } })
+        val presenter = createActionListPresenter(isDeveloperModeEnabled = false, room = room, postRules = rules)
+        presenter.test {
+            val initialState = awaitItem()
+            val post =
+                SpiralPostContent("Poll", "tpl-poll", 1.0, "1", true, "Poll", AN_EVENT_ID, senderId = A_USER_ID, artifactSha256 = "aa", cameInClear = true)
+            val event = aMessageEvent(isMine = true, isEditable = false, content = post)
+            val permissions = aUserEventPermissions(canSendMessage = true)
+            initialState.eventSink(ActionListEvent.ComputeForMessage(event = event, userEventPermissions = permissions, hasReaders = false))
+            assertThat((awaitItem().target as ActionListState.Target.Success).actions).doesNotContain(TimelineItemAction.SpiralChangePost)
+            assertThat(asked.last()).isEqualTo(true to true)
+            opening = SpiralPostOpening.Opens
+            initialState.eventSink(ActionListEvent.ComputeForMessage(event = event, userEventPermissions = permissions, hasReaders = true))
+            assertThat((awaitItem().target as ActionListState.Target.Success).actions).contains(TimelineItemAction.SpiralChangePost)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: rings-and-clear-posts-1.0.5 § B3a
+    @Test
+    fun `present - a failure of the SDK's answer offers no Change`() = runTest {
+        val rules = FakeSpiralPostArtifacts(openingResult = { _, _ -> error("panicked") })
+        val presenter = createActionListPresenter(isDeveloperModeEnabled = false, postRules = rules)
+        presenter.test {
+            val initialState = awaitItem()
+            val post = SpiralPostContent("Poll", "tpl-poll", 1.0, "1", true, "Poll", AN_EVENT_ID, senderId = A_USER_ID, artifactSha256 = "aa")
+            val event = aMessageEvent(isMine = true, isEditable = false, content = post)
+            initialState.eventSink(
+                ActionListEvent.ComputeForMessage(event = event, userEventPermissions = aUserEventPermissions(canSendMessage = true), hasReaders = false)
+            )
+            assertThat((awaitItem().target as ActionListState.Target.Success).actions).doesNotContain(TimelineItemAction.SpiralChangePost)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     // AGENT-PLATFORM: W3 § 15.1, § 6.2.1
     @Test
     fun `present - a message that failed to send offers no reactions and only copy, edit, remove`() = runTest {
@@ -111,7 +155,7 @@ class ActionListPresenterTest {
                 transactionId = A_TRANSACTION_ID,
                 isMine = true,
                 canBeRepliedTo = false,
-                sendState = LocalEventSendState.Failed.Unknown("error"),
+                sendState = LocalEventSendState.Failed.Unknown("error", isRecoverable = false),
             )
             initialState.eventSink(ActionListEvent.ComputeForMessage(event = messageEvent, userEventPermissions = aUserEventPermissions(), hasReaders = true))
             val target = awaitItem().target as ActionListState.Target.Success
@@ -1402,7 +1446,7 @@ class ActionListPresenterTest {
         presenter.test {
             val initialState = awaitItem()
             val messageEvent = aMessageEvent(
-                sendState = LocalEventSendState.Failed.VerifiedUserChangedIdentity(users = listOf(A_USER_ID)),
+                sendState = LocalEventSendState.Failed.VerifiedUserChangedIdentity(users = listOf(A_USER_ID), isRecoverable = false),
             )
             initialState.eventSink.invoke(
                 ActionListEvent.ComputeForMessage(
@@ -1413,6 +1457,30 @@ class ActionListPresenterTest {
             skipItems(1)
             val successState = awaitItem()
             val target = successState.target as ActionListState.Target.Success
+            assertThat(target.verifiedUserSendFailure).isEqualTo(VerifiedUserSendFailure.ChangedIdentity(userDisplayName = "Alice"))
+        }
+    }
+
+    // AGENT-PLATFORM (1.0.5): a sent message's refused edit says why, as its own refused send does, and opens the same sheet
+    @Test
+    fun `present - compute for a verified user refusal of an edit`() = runTest {
+        val room = FakeBaseRoom(
+            userDisplayNameResult = { Result.success("Alice") }
+        )
+        val presenter = createActionListPresenter(isDeveloperModeEnabled = false, room = room)
+        presenter.test {
+            val initialState = awaitItem()
+            val messageEvent = aMessageEvent(sendState = null).copy(
+                editSendState = LocalEventSendState.Failed.VerifiedUserChangedIdentity(users = listOf(A_USER_ID), isRecoverable = false),
+            )
+            initialState.eventSink.invoke(
+                ActionListEvent.ComputeForMessage(
+                    event = messageEvent,
+                    userEventPermissions = aUserEventPermissions(),
+                )
+            )
+            skipItems(1)
+            val target = awaitItem().target as ActionListState.Target.Success
             assertThat(target.verifiedUserSendFailure).isEqualTo(VerifiedUserSendFailure.ChangedIdentity(userDisplayName = "Alice"))
         }
     }
@@ -1671,6 +1739,7 @@ private fun createActionListPresenter(
     timelineMode: Timeline.Mode = Timeline.Mode.Live,
     featureFlagService: FakeFeatureFlagService = FakeFeatureFlagService(),
     recentEmojis: GetRecentEmojis = GetRecentEmojis { Result.success(persistentListOf()) },
+    postRules: FakeSpiralPostArtifacts = FakeSpiralPostArtifacts(), // AGENT-PLATFORM
 ): ActionListPresenter {
     val preferencesStore = InMemoryAppPreferencesStore(isDeveloperModeEnabled = isDeveloperModeEnabled)
     return DefaultActionListPresenter(
@@ -1682,5 +1751,6 @@ private fun createActionListPresenter(
         timelineMode = timelineMode,
         featureFlagService = featureFlagService,
         getRecentEmojis = recentEmojis,
+        postRules = postRules, // AGENT-PLATFORM
     )
 }

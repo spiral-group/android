@@ -51,5 +51,10 @@ fun createFormatter(currentDate: String): DefaultDateFormatter {
             localDateTimeProvider = localDateTimeProvider,
             dateFormatters = dateFormatters,
         ),
+        // AGENT-PLATFORM: the Calls tab's days
+        dateFormatterShortDay = DateFormatterShortDay(
+            localDateTimeProvider = localDateTimeProvider,
+            dateFormatters = dateFormatters,
+        ),
     )
 }

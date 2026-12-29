@@ -8,6 +8,7 @@ package io.element.android.features.spiralpost.impl.surface
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
@@ -20,6 +21,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import android.view.inspector.WindowInspector
@@ -27,6 +29,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
 import androidx.annotation.VisibleForTesting
+import io.element.android.features.spiralpost.api.SpiralPostListPlace
 import io.element.android.features.spiralpost.host.ipc.SpiralPostField
 import io.element.android.features.spiralpost.host.ipc.SpiralPostHover
 import io.element.android.features.spiralpost.host.ipc.SpiralPostSurface
@@ -37,6 +40,7 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralHapticStrength
 import io.element.android.libraries.spiralrules.posts.SpiralPostPlay
 import timber.log.Timber
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * A post's row in the list (W9 § 8.9, I1b § 3): a `SurfaceView` below its window, into which the registry puts a slot's surface package
@@ -109,6 +113,8 @@ class SpiralPostRowView(context: Context) : FrameLayout(context), SpiralPostRow 
     // Read at each frame: the keyboard's insets reach the window as it lays out and draws for them
     private val watchKeyboard = ViewTreeObserver.OnPreDrawListener {
         tellKeyboardOver()
+        // Every keyboard over the room teaches what the next will be, the composer's too: a post's field asks before its own opens
+        keyboardMemory.seen(keyboardHeight(), rootView.height)
         true
     }
 
@@ -310,7 +316,7 @@ class SpiralPostRowView(context: Context) : FrameLayout(context), SpiralPostRow 
         placedField = Rect(field.left, field.top, field.right, field.bottom)
         awaitsMove = !isViewer
         if (!isViewer) {
-            val room = if (keyboardHeight() > 0) 0 else keyboardMemory.expected(rootView.height)
+            val room = if (keyboardHeight() > 0) 0 else expectedKeyboard()
             requestRectangleOnScreen(Rect(field.left, field.top - room, field.right, field.bottom), true)
         }
         placing = placed
@@ -320,6 +326,44 @@ class SpiralPostRowView(context: Context) : FrameLayout(context), SpiralPostRow 
         hasMoved = false
         postOnAnimation(watchPlace)
     }
+
+    /**
+     * Whether [field] can stay in sight in the list once the keyboard is open, from the space measured now: the list's place in the window
+     * ([listPlace]), the keyboard's height now or as expected ([expectedKeyboard]) and the navigation bar's. A viewer always can, and so
+     * can a row outside a room's timeline (no list place), which is placed as it always was, and any row on a phone held upright
+     * ([isPortraitDisplay]): there a row is placed as before whatever its field (a tall text area, the app in split screen).
+     */
+    override fun fitsAboveKeyboard(field: SpiralPostField): Boolean {
+        if (isViewer || isPortraitDisplay()) return true
+        val list = listPlace?.takeIf { it.isKnown } ?: return true
+        val now = keyboardHeight()
+        return fieldFitsAboveKeyboard(
+            fieldHeight = field.bottom - field.top,
+            listTop = list.top,
+            listBottom = list.bottom,
+            keyboardNow = now,
+            keyboardExpected = if (now > 0) now else expectedKeyboard(),
+            navigationBar = navigationBarHeight(),
+        )
+    }
+
+    /** Where the timeline's list shows in the window, its layout's word; none outside a room's timeline. */
+    var listPlace: SpiralPostListPlace? = null
+
+    /** Whether the display stands upright now, whatever part of it the app's window has (split screen); a test's own. */
+    @VisibleForTesting
+    internal var isPortraitDisplay: () -> Boolean = {
+        val display = context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
+        if (display != null) display.height() > display.width() else resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+    }
+
+    /** The navigation bar's part of the window's bottom now, in pixels; a test's own. */
+    @VisibleForTesting
+    internal var navigationBarHeight: () -> Int = { rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0 }
+
+    // The keyboard this window's height last saw, else as much as a phone keyboard takes at least
+    private fun expectedKeyboard(): Int =
+        keyboardMemory.expected(rootView.height, atLeast = (KEYBOARD_AT_LEAST_DP * resources.displayMetrics.density).roundToInt())
 
     override fun bringIntoSight(place: SpiralPostField) {
         // A viewer shows all of its post
@@ -516,6 +560,12 @@ fun interface SpiralPostHoverSink {
 
 // The row keeps nothing in sight
 private const val NOT_KEPT = -1
+
+/**
+ * What a phone keyboard takes at least, with its row of suggestions, before one was seen in a window of this height: two fifths of a
+ * landscape window fall short of it (measured on the emulator: 686 of 1,080 pixels, 261 dp).
+ */
+private const val KEYBOARD_AT_LEAST_DP = 240f
 
 /** How long a finger held still on a post opens the message's actions (iOS `SpiralAppSurface`: 0.5 s), and how far it may move (10 dp). */
 internal const val HOLD_MILLIS = 500L

@@ -43,11 +43,13 @@ internal data class SpiralFtueInputs(
 
 /** The page to show, `null` when there is none. The first row that holds decides. */
 internal fun SpiralFtueInputs.nextStep(): SpiralFtueStep? = when {
+    // Whatever is read meanwhile, the page the person confirms on isn't closed under them: the status and the gate made from it arrive one
+    // after the other, and «verified» itself comes while the recovery still fetches the backup's key, which closing the page would cut
+    hasOwnConfirmationOpen -> SpiralFtueStep.IdentityConfirmation
     verification == SessionVerifiedStatus.Unknown -> SpiralFtueStep.Waiting
-    // «Trusted» with «not verified» doesn't come from the service, which starts the gate again on every «not verified»: it waits too
+    // «Trusted» with «not verified» comes for a moment only, before the status that made it: it waits too
     verification == SessionVerifiedStatus.NotVerified && identity != IdentityGate.Confirmable -> SpiralFtueStep.Waiting
     verification == SessionVerifiedStatus.NotVerified -> SpiralFtueStep.IdentityConfirmation
-    verification == SessionVerifiedStatus.Verified && hasOwnConfirmationOpen -> SpiralFtueStep.IdentityConfirmation
     consent == AiConsentRequirement.Unknown && holdsForConsent -> SpiralFtueStep.Waiting
     consent == AiConsentRequirement.Required -> SpiralFtueStep.AiConsent
     asksNotifications -> SpiralFtueStep.Notifications

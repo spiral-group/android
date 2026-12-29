@@ -20,12 +20,15 @@ import io.element.android.libraries.matrix.api.encryption.BackupUploadState
 import io.element.android.libraries.matrix.api.encryption.EnableRecoveryProgress
 import io.element.android.libraries.matrix.api.encryption.EncryptionService
 import io.element.android.libraries.matrix.api.encryption.IdentityResetHandle
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.encryption.RecoveryState
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.matrix.impl.exception.mapClientException
 import io.element.android.libraries.matrix.impl.sync.RustSyncService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable // AGENT-PLATFORM
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -35,21 +38,28 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first // AGENT-PLATFORM
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex // AGENT-PLATFORM
+import kotlinx.coroutines.sync.withLock // AGENT-PLATFORM
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.matrix.rustcomponents.sdk.BackupSteadyStateListener
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.EnableRecoveryProgressListener
 import org.matrix.rustcomponents.sdk.Encryption
 import org.matrix.rustcomponents.sdk.SecretStorageKey
 import org.matrix.rustcomponents.sdk.UserIdentity
+import org.matrix.rustcomponents.sdk.VerificationState // AGENT-PLATFORM
 import timber.log.Timber
+import kotlin.time.Duration.Companion.seconds // AGENT-PLATFORM
 import org.matrix.rustcomponents.sdk.BackupUploadState as RustBackupUploadState
 import org.matrix.rustcomponents.sdk.EnableRecoveryProgress as RustEnableRecoveryProgress
-import org.matrix.rustcomponents.sdk.RecoveryException as RustRecoveryException
 import org.matrix.rustcomponents.sdk.SteadyStateException as RustSteadyStateException
+
+private val RECOVERED_STATE_WAIT = 1.seconds // AGENT-PLATFORM
 
 class RustEncryptionService(
     client: Client,
@@ -105,6 +115,9 @@ class RustEncryptionService(
     }
         .stateIn(sessionCoroutineScope, SharingStarted.Eagerly, false)
 
+    // AGENT-PLATFORM: a sign-out waits for the check below, and the server came back between two of its turns
+    private val devicesCheckAsked = Channel<Unit>(Channel.CONFLATED)
+
     /**
      * Check if the user has any devices available to verify against every 5 seconds.
      * TODO This is a temporary workaround, when we will have a way to observe
@@ -120,12 +133,18 @@ class RustEncryptionService(
                 .onFailure {
                     Timber.e(it, "Failed to get hasDevicesToVerifyAgainst, retrying in 5s...")
                 }
-            delay(5_000)
+            withTimeoutOrNull(5_000) { devicesCheckAsked.receive() } // AGENT-PLATFORM: or as soon as it is asked for
         }
     }
         .stateIn(sessionCoroutineScope, SharingStarted.Eagerly, AsyncData.Uninitialized)
 
-    override suspend fun enableBackups(): Result<Unit> = withContext(dispatchers.io) {
+    // AGENT-PLATFORM
+    override fun checkDevicesToVerifyAgainstNow() {
+        devicesCheckAsked.trySend(Unit)
+    }
+
+    // AGENT-PLATFORM: afterRecovery
+    override suspend fun enableBackups(): Result<Unit> = afterRecovery {
         runCatchingExceptions {
             service.enableBackups()
         }.mapFailure {
@@ -133,10 +152,11 @@ class RustEncryptionService(
         }
     }
 
+    // AGENT-PLATFORM: afterRecovery
     override suspend fun enableRecovery(
         waitForBackupsToUpload: Boolean,
         passphrase: String?,
-    ): Result<String> = withContext(dispatchers.io) {
+    ): Result<String> = afterRecovery {
         runCatchingExceptions {
             // The key arrives as the suspend return value (like resetRecoveryKey), avoiding a
             // flow/return-value race; the listener only feeds sub-progress.
@@ -174,9 +194,10 @@ class RustEncryptionService(
         return formattedKey
     }
 
-    override suspend fun activateRecoveryKey(): Result<Unit> = withContext(dispatchers.io) {
+    // AGENT-PLATFORM: afterRecovery
+    override suspend fun activateRecoveryKey(): Result<Unit> = afterRecovery {
         val key = synchronized(pendingRecoveryKeyLock) { pendingRecoveryKey }
-            ?: return@withContext Result.failure(IllegalStateException("There is no recovery key to activate"))
+            ?: return@afterRecovery Result.failure(IllegalStateException("There is no recovery key to activate"))
         runCatchingExceptions {
             enableRecoveryProgressStateFlow.value = EnableRecoveryProgress.Starting
             service.enableRecovery(
@@ -230,7 +251,8 @@ class RustEncryptionService(
         }
     }
 
-    override suspend fun disableRecovery(): Result<Unit> = withContext(dispatchers.io) {
+    // AGENT-PLATFORM: afterRecovery
+    override suspend fun disableRecovery(): Result<Unit> = afterRecovery {
         runCatchingExceptions {
             service.disableRecovery()
         }.mapFailure {
@@ -254,7 +276,8 @@ class RustEncryptionService(
         }
     }
 
-    override suspend fun resetRecoveryKey(): Result<String> = withContext(dispatchers.io) {
+    // AGENT-PLATFORM: afterRecovery
+    override suspend fun resetRecoveryKey(): Result<String> = afterRecovery {
         runCatchingExceptions {
             service.resetRecoveryKey()
         }.mapFailure {
@@ -262,14 +285,58 @@ class RustEncryptionService(
         }
     }
 
-    override suspend fun recover(recoveryKey: String): Result<Unit> = withContext(dispatchers.io) {
-        runCatchingExceptions {
-            service.recoverAndFixBackup(recoveryKey)
-        }.recoverCatching {
-            when (it) {
-                // We ignore import errors because the user will be notified about them via the "Key storage out of sync" detection.
-                is RustRecoveryException.Import -> Unit
-                else -> throw it.mapRecoveryException()
+    // AGENT-PLATFORM: to its end though the screen leaves, as with a verification: cut before its last step, the backup's key, it left the
+    // device verified, old messages without their keys, and the recovery key asked for again
+    override suspend fun recover(recoveryKey: String): Result<Unit> {
+        recoveryFailureSaid()
+        val asking = currentCoroutineContext()
+        return useRecoveryKey(
+            onFailure = { if (!asking.isActive) unsaidRecoveryFailure.value = it as? RecoveryKeyException },
+        ) {
+            service.spiralRecoverAndFixBackup(recoveryKey)
+        }
+    }
+
+    // AGENT-PLATFORM
+    override val unsaidRecoveryFailure = MutableStateFlow<RecoveryKeyException?>(null)
+
+    // AGENT-PLATFORM
+    override fun recoveryFailureSaid() {
+        unsaidRecoveryFailure.value = null
+    }
+
+    // AGENT-PLATFORM: whoever only checks a key has nothing replaced, the backup neither
+    override suspend fun checkRecoveryKey(recoveryKey: String): Result<Unit> = useRecoveryKey {
+        service.spiralRecover(recoveryKey)
+    }
+
+    // AGENT-PLATFORM
+    override val isRecovering = MutableStateFlow(false)
+    private val recoveryLock = Mutex()
+
+    // AGENT-PLATFORM: counts the keys that verified this device, though the recovery wasn't done to its end, or were right on a verified one
+    @Volatile private var keysThatOpened = 0
+
+    // AGENT-PLATFORM: whatever replaces the key or the backup waits for a running recovery, and a recovery for it
+    private suspend fun <T> afterRecovery(block: suspend () -> T): T = withContext(dispatchers.io) { recoveryLock.withLock { block() } }
+
+    // AGENT-PLATFORM: one at a time. The recovery's new state comes a moment after its end: that is waited for too, or Chats would ask for the
+    // key it has just been given. Not for long, as it may end well and leave the state as it was (a secret that wasn't imported)
+    private suspend fun useRecoveryKey(
+        onFailure: (Throwable) -> Unit = {},
+        use: suspend () -> Unit,
+    ): Result<Unit> = withContext(NonCancellable + dispatchers.io) {
+        recoveryLock.withLock {
+            val wasVerified = service.verificationState() == VerificationState.VERIFIED
+            isRecovering.value = true
+            try {
+                runCatchingExceptions { use() }
+                    .recoverCatching { error -> error.mapRecoveryKeyException()?.let { throw it } ?: Unit }
+                    .onSuccess { withTimeoutOrNull(RECOVERED_STATE_WAIT) { recoveryStateStateFlow.first { it != RecoveryState.INCOMPLETE } } }
+                    .onFailure(onFailure)
+                    .also { if (service.verificationState() == VerificationState.VERIFIED && (it.isSuccess || !wasVerified)) keysThatOpened++ }
+            } finally {
+                isRecovering.value = false
             }
         }
     }
@@ -282,11 +349,16 @@ class RustEncryptionService(
         runCatchingExceptions { service.ed25519Key() }.getOrNull()
     }
 
-    override suspend fun startIdentityReset(): Result<IdentityResetHandle?> = withContext(dispatchers.io) {
-        runCatchingExceptions {
-            service.resetIdentity()
-        }.flatMap { handle ->
-            RustIdentityResetHandleFactory.create(sessionId, handle, dispatchers.io)
+    override suspend fun startIdentityReset(): Result<IdentityResetHandle?> {
+        val keysThatOpened = keysThatOpened // AGENT-PLATFORM
+        return afterRecovery {
+            runCatchingExceptions {
+                // AGENT-PLATFORM: a reset would lose what the key opened while it waited
+                check(keysThatOpened == this.keysThatOpened) { "The recovery key confirmed this device meanwhile" }
+                service.resetIdentity()
+            }.flatMap { handle ->
+                RustIdentityResetHandleFactory.create(sessionId, handle, dispatchers.io)
+            }
         }
     }
 

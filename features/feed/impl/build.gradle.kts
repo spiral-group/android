@@ -30,6 +30,7 @@ dependencies {
     implementation(projects.features.startchat.api)
     // Element's words for unblocking a person
     implementation(projects.features.userprofile.shared)
+    implementation(projects.libraries.dateformatter.api)
     implementation(projects.libraries.feed.api)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)

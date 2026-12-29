@@ -149,7 +149,7 @@ private fun Long.toFfiSeq(min: Long): UInt =
 internal inline fun <T> refusing(block: () -> T): T = try {
     block()
 } catch (e: RustSpiralWriteRefusal) {
-    throw SpiralWriteRefusedException(e.map())
+    throw SpiralWriteRefusedException(e.map(), e)
 }
 
 internal fun RustSpiralWriteRefusal.map() = when (this) {

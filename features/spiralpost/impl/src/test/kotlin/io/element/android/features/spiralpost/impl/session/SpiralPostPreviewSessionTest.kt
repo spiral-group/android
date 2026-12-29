@@ -14,6 +14,7 @@ import io.element.android.features.spiralpost.api.SpiralPostCode
 import io.element.android.features.spiralpost.api.SpiralPostShared
 import io.element.android.features.spiralpost.test.FakeSpiralPostInstance
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.ProgressCallback
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -134,9 +135,15 @@ class SpiralPostPreviewSessionTest {
         }
 
         private val loader = object : MatrixMediaLoader {
-            override suspend fun loadMediaContent(source: MediaSource) = error("not here")
+            override suspend fun loadMediaContent(source: MediaSource, progressCallback: ProgressCallback?) = error("not here")
             override suspend fun loadMediaThumbnail(source: MediaSource, width: Long, height: Long): Result<ByteArray> = error("not here")
-            override suspend fun downloadMediaFile(source: MediaSource, mimeType: String?, filename: String?, useCache: Boolean): Result<MediaFile> =
+            override suspend fun downloadMediaFile(
+                source: MediaSource,
+                mimeType: String?,
+                filename: String?,
+                useCache: Boolean,
+                progressCallback: ProgressCallback?,
+            ): Result<MediaFile> =
                 error("not here")
         }
 

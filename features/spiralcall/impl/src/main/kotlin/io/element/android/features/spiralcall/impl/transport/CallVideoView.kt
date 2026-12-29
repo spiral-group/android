@@ -7,11 +7,15 @@
 package io.element.android.features.spiralcall.impl.transport
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import io.livekit.android.renderer.SurfaceViewRenderer
 import io.livekit.android.renderer.TextureViewRenderer
+import kotlinx.coroutines.CompletableDeferred
 import livekit.org.webrtc.RendererCommon
 import livekit.org.webrtc.VideoSink
 
@@ -26,7 +30,15 @@ import livekit.org.webrtc.VideoSink
  * its place (LiveKit keeps every sink it is given, so adding it at each update drew the track once more each time).
  */
 @Composable
-fun CallVideoView(video: CallVideo, mirror: Boolean, fill: Boolean, modifier: Modifier = Modifier, isOverlay: Boolean = false) {
+fun CallVideoView(
+    video: CallVideo,
+    mirror: Boolean,
+    fill: Boolean,
+    modifier: Modifier = Modifier,
+    isOverlay: Boolean = false,
+    onFirstFrame: (() -> Unit)? = null,
+) {
+    onFirstFrame?.let { FirstFrame(video, it) }
     val scaling = if (fill) RendererCommon.ScalingType.SCALE_ASPECT_FILL else RendererCommon.ScalingType.SCALE_ASPECT_FIT
     key(video, isOverlay) {
         if (isOverlay) {
@@ -61,6 +73,23 @@ fun CallVideoView(video: CallVideo, mirror: Boolean, fill: Boolean, modifier: Mo
                 modifier = modifier,
             )
         }
+    }
+}
+
+/** A track can be there with no picture yet: its camera still starts, or its key is on the way. Listened to until the first frame only. */
+@Composable
+private fun FirstFrame(video: CallVideo, onFirstFrame: () -> Unit) {
+    val tell by rememberUpdatedState(onFirstFrame)
+    LaunchedEffect(video) {
+        val frame = CompletableDeferred<Unit>()
+        val sink = VideoSink { frame.complete(Unit) }
+        video.addSink(sink)
+        try {
+            frame.await()
+        } finally {
+            video.removeSink(sink)
+        }
+        tell()
     }
 }
 

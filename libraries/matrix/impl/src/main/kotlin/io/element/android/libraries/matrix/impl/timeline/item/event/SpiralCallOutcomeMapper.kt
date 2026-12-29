@@ -17,4 +17,5 @@ internal fun RtcCallOutcome.map() = SpiralCallOutcome(
     firstJoinedTimestamp = firstJoinedTsMillis?.toLong(),
     ownUserJoined = ownUserJoined,
     endedTimestamp = endedTsMillis?.toLong(),
+    agentsAnswer = agentsAnswer,
 )

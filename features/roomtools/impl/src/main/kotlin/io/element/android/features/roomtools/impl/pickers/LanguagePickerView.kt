@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.theme.components.rememberSpiralTextFieldState
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.spiraltools.language.LanguageCodes
@@ -181,10 +183,9 @@ fun LanguagePickerView(state: LanguagePickerState, onBackClick: () -> Unit, modi
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TextField(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                value = state.query,
-                onValueChange = { state.eventSink(LanguagePickerEvent.Search(it)) },
+                state = rememberSpiralTextFieldState(state.query) { state.eventSink(LanguagePickerEvent.Search(it)) },
                 placeholder = stringResource(CommonStrings.action_search),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
             )
             if (state.suggested.isEmpty() && state.all.isEmpty()) {
                 Text(

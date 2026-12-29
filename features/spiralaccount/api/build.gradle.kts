@@ -14,4 +14,7 @@ android {
 
 dependencies {
     implementation(projects.libraries.architecture)
+    implementation(projects.libraries.spiralStrings)
+    implementation(projects.libraries.spiralcontacts.api)
+    implementation(projects.libraries.uiStrings)
 }

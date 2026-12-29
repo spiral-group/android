@@ -8,12 +8,12 @@ package io.element.android.libraries.feed.api.rules
 
 import io.element.android.libraries.feed.api.model.FeedActivityKind
 
-/** The feed rules built into this app: the rules sheet's text. It must equal the server's `FEED_RULES_VERSION`. */
+/** The feed rules built into this app: the rules sheet's text, `~/Projects/docs/legal/feed-rules.md` § 2. The server has to take it. */
 object FeedRules {
-    const val VERSION = "2026-10-27"
+    const val VERSION = "2026-12-20"
 
     /**
-     * The server's rules are newer than the ones this app shows: accepting ours would be refused, so the person is asked to update.
+     * The oldest rules the server takes are newer than the ones this app shows: accepting ours would be refused, so the person is asked to update.
      * Versions are ISO dates, so they compare as strings.
      */
     fun isOutdated(serverVersion: String?): Boolean = serverVersion != null && VERSION < serverVersion

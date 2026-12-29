@@ -18,6 +18,7 @@ import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.spiral.events.SpiralRawSendException
 import io.element.android.libraries.matrix.api.spiral.events.SpiralRelationType
+import io.element.android.libraries.matrix.api.spiral.events.sendLogDescription
 import io.element.android.libraries.matrix.api.spiral.posts.SPIRAL_ACTION_EVENT_TYPE
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPendingWrite
 import kotlinx.coroutines.CancellationException
@@ -321,12 +322,12 @@ class SpiralPostWritesOnTheWay(
                     return Resent.Done
                 }
                 if (it.isEncryptionRefusal()) {
-                    Timber.i("A post's resent write was refused for encryption; it is let go, not sent again")
+                    Timber.i("A post's resent write was refused for encryption (${it.sendLogDescription}); it is let go, not sent again")
                     // A lost write's resend is known not to count, and is said so; a write that may have been sent may have counted
                     letGoOf(post, write, isTold = !mayHaveSent)
                     refused(post, it as SpiralRawSendException)
                 } else {
-                    Timber.w("A post's write couldn't be sent again: ${it.javaClass.simpleName}")
+                    Timber.w("A post's write couldn't be sent again: ${it.sendLogDescription}")
                     letGoOf(post, write, isTold = true)
                 }
             },

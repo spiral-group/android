@@ -43,6 +43,7 @@ import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.model.LatestEvent
 import io.element.android.features.home.impl.model.aRoomListRoomSummary
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.api.user.UserStatus
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -103,6 +104,56 @@ class ChatRowTest : RobolectricTest() {
     fun `a message that is on its way, and a room that moved`() = runAndroidComposeUiTest<ComponentActivity> {
         setRow(aChatRowState(aRoomListRoomSummary(name = "Room", latestEvent = LatestEvent.Sending("Hello"), timestamp = null)))
         assertThat(description()).isEqualTo("Room, " + activity!!.getString(CommonStrings.common_sending) + ", Hello")
+    }
+
+    // AGENT-PLATFORM (1.0.5): my own ring still sending reads as the call, as it is drawn, with no clock
+    @Test
+    fun `a call's line says the call's words, my own sending ring too`() = runAndroidComposeUiTest<ComponentActivity> {
+        val outgoing = SpiralCall(
+            outcome = SpiralCall.Outcome.Running(startedMillis = null, isGroup = false, isCallerAlone = true, isOwnInCall = true, canJoin = false),
+            kind = SpiralCall.Kind.Voice,
+            direction = SpiralCall.Direction.Outgoing,
+            isMissed = false,
+            ringsUntilMillis = null,
+        )
+        setRow(
+            aChatRowState(
+                aRoomListRoomSummary(name = "Room", latestEvent = LatestEvent.Sending("Outgoing call"), timestamp = null, latestCall = outgoing)
+            )
+        )
+        assertThat(description()).isEqualTo("Room, Outgoing call")
+    }
+
+    // Review: the visual badge hides when the line is the live call; the spoken one does too, or TalkBack says the call twice
+    @Test
+    fun `a call's length is said in full words, as long as it is written`() = runAndroidComposeUiTest<ComponentActivity> {
+        val call = SpiralCall(SpiralCall.Outcome.Answered(299), SpiralCall.Kind.Voice, SpiralCall.Direction.Incoming, isMissed = false, ringsUntilMillis = null)
+        val summary = aRoomListRoomSummary(name = "Room", latestEvent = LatestEvent.Synced("Incoming call · 4m"), timestamp = null, latestCall = call)
+        setRow(aChatRowState(summary))
+        assertThat(description()).isEqualTo("Room, Incoming call, 4 minutes")
+    }
+
+    @Test
+    fun `a live call's line isn't preceded by an ongoing call`() = runAndroidComposeUiTest<ComponentActivity> {
+        val live = SpiralCall(
+            outcome = SpiralCall.Outcome.Running(startedMillis = 1_000, isGroup = false, isCallerAlone = false, isOwnInCall = false, canJoin = true),
+            kind = SpiralCall.Kind.Voice,
+            direction = SpiralCall.Direction.Incoming,
+            isMissed = false,
+            ringsUntilMillis = null,
+        )
+        setRow(
+            aChatRowState(
+                aRoomListRoomSummary(
+                    name = "Room",
+                    latestEvent = LatestEvent.Synced("Call in progress"),
+                    timestamp = null,
+                    hasRoomCall = true,
+                    latestCall = live,
+                )
+            )
+        )
+        assertThat(description()).isEqualTo("Room, Call in progress")
     }
 
     @Test

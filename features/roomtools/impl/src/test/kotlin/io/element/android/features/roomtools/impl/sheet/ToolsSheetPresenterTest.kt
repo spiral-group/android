@@ -112,7 +112,7 @@ class ToolsSheetPresenterTest {
     }
 
     @Test
-    fun `an own agent without tools offers the SDK's quick kinds of its catalogue, never call translation`() = runTest {
+    fun `an own agent without tools offers the SDK's quick kinds of its whole catalogue`() = runTest {
         val offered = mutableListOf<List<String>>()
         rules = FakeRoomToolsRules(offerResult = { available ->
             offered += available
@@ -123,8 +123,7 @@ class ToolsSheetPresenterTest {
         onScreen.test(presenter()) { screen ->
             val group = (screen.awaitLast(this).content as SheetContent.Loaded).yours.single()
             assertThat(group.add).isEqualTo(AddRows.Quick(persistentListOf(RoomToolKind.Translate, RoomToolKind.CallSummary), hasMore = true))
-            // Call translation isn't in this version (AD38): the rules never see it offered
-            assertThat(offered.last()).containsExactly("simplify", "call_summary", "translate", "teleport").inOrder()
+            assertThat(offered.last()).containsExactly("live_translate", "simplify", "call_summary", "translate", "teleport").inOrder()
         }
     }
 
@@ -193,7 +192,7 @@ class ToolsSheetPresenterTest {
     }
 
     @Test
-    fun `a call translation armed on another device is listed, opens no form, and can be turned off`() = runTest {
+    fun `my call translation is listed, and opens its own page, never a dialog`() = runTest {
         val live = anOwnTool("live", ToolParams.LiveTranslate("uk"), ToolTrigger.OnVoiceCall(AudienceScope.Anyone))
         rules = FakeRoomToolsRules(toolTapResult = { _, _, _ -> ToolRowTap.CallTranslation })
         store.givenLoaded(tools, aRead(anAgent(tools = listOf(live))))
@@ -202,12 +201,9 @@ class ToolsSheetPresenterTest {
             val state = screen.awaitLast(this)
             assertThat((state.content as SheetContent.Loaded).yours.single().tools.single().kind).isEqualTo(RoomToolKind.LiveTranslate)
             state.eventSink(ToolsSheetEvent.OpenTool(AN_AGENT, "live"))
-            val asking = screen.awaitLast(this)
-            assertThat(asking.dialog).isEqualTo(SheetDialog.CallTranslationLater(AN_AGENT, "live"))
-            asking.eventSink(ToolsSheetEvent.TurnOff)
-            screen.awaitLast(this)
-            assertThat(writer.turnOffs).containsExactly("live")
-            assertThat(opened).isEmpty()
+            assertThat(screen.awaitLast(this).dialog).isNull()
+            assertThat(opened).containsExactly("form live_translate live")
+            assertThat(writer.turnOffs).isEmpty()
         }
     }
 

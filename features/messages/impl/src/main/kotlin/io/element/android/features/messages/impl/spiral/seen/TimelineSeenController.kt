@@ -7,6 +7,7 @@
 package io.element.android.features.messages.impl.spiral.seen
 
 import io.element.android.features.messages.impl.timeline.TimelineController
+import io.element.android.features.messages.impl.timeline.factories.latestEventId
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.SpiralToolRowContent
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemReadMarkerModel
@@ -23,8 +24,10 @@ import io.element.android.libraries.spiral.timeline.SeenRows
 import io.element.android.services.appnavstate.api.AppForegroundStateService
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +89,10 @@ class TimelineSeenController(
         val pageBuildWait: Duration = 1.seconds,
         /** How long the opening waits to learn when m.fully_read's event was sent; then it counts as failed. */
         val lookupLimit: Duration = 2.seconds,
+        /** How long the chat has to be in front for what the timeline doesn't show to count as watched. */
+        val watchedAfter: Duration = 1.seconds,
+        /** How long a message's item may come after the SDK's latest event tells of it. */
+        val itemWait: Duration = 500.milliseconds,
     )
 
     val isTracking: Boolean = timelineController.mainTimelineMode() == Timeline.Mode.Live
@@ -111,8 +118,13 @@ class TimelineSeenController(
     /** The newest event, rows or not, of the items the rows were last built from; builds stop while another screen covers the chat. */
     private var builtLatestEventId: String? = null
 
-    // Where m.fully_read stands (W3 § 3.5)
-    private var fullyReadEventId: String? = room.info().fullyReadEventId?.value
+    /** The SDK's latest event when the chat last stopped being in front after a stay: what came by then was watched. */
+    private var latestWhenPaused: Deferred<String?>? = null
+
+    // Where m.fully_read stands (W3 § 3.5). The live timeline gives it as soon as it is collected; until then nothing is decided or sent
+    // that depends on it
+    private var isFullyReadKnown = false
+    private var fullyReadEventId: String? = null
     private var fullyReadDate: Long? = null
     private var hasLookupFailed = false
     private var lookupEventId: String? = null
@@ -176,8 +188,9 @@ class TimelineSeenController(
             if (isInForeground) synchronized(lock) { cameBackAt = clock.epochMillis() } else intents.trySend(Intent.EndVisit)
         }.launchIn(scope)
         // A new m.fully_read starts over, its date and failure unknown
-        listeners += room.roomInfoFlow.map { it.fullyReadEventId?.value }.distinctUntilChanged().drop(1).onEach { eventId ->
+        listeners += room.liveTimeline.fullyReadEventIdFlow.map { it?.value }.distinctUntilChanged().onEach { eventId ->
             synchronized(lock) {
+                isFullyReadKnown = true
                 fullyReadEventId = eventId
                 fullyReadDate = null
                 hasLookupFailed = false
@@ -249,6 +262,7 @@ class TimelineSeenController(
     private fun isNewShowing() = markerId != null || isUnreadAboveRows()
 
     private fun isMarkerAboveRows(): Boolean {
+        if (!isFullyReadKnown) return true
         val eventId = fullyReadEventId ?: return false
         return !isFullyReadWithoutRow && seenRows.hasRows && !seenRows.hasRow(eventId)
     }
@@ -261,6 +275,7 @@ class TimelineSeenController(
 
     /** m.fully_read stands on an event with no row, isn't placed by its date, and nothing allows passing what may lie above. */
     private fun isFullyReadHeld(): Boolean {
+        if (!isFullyReadKnown) return true
         val eventId = fullyReadEventId ?: return false
         return !isFullyReadWithoutRow && !mayPassUnloadedRows && seenRows.hasRows && !seenRows.hasRow(eventId)
     }
@@ -324,9 +339,9 @@ class TimelineSeenController(
 
     private fun updateOpening() {
         when (state.value.opening) {
-            SeenOpening.Undecided -> if (seenRows.hasRows && !isLookupRunning) decideOpening()
+            SeenOpening.Undecided -> if (seenRows.hasRows && !isLookupRunning && isFullyReadKnown) decideOpening()
             SeenOpening.LoadingRows -> decideOpening()
-            else -> Unit
+            SeenOpening.Abandoned, is SeenOpening.AtRow, SeenOpening.Settled -> Unit
         }
     }
 
@@ -407,7 +422,12 @@ class TimelineSeenController(
     }
 
     fun onNodePaused() {
-        synchronized(lock) { isNodeResumed = false }
+        if (!isTracking) return
+        synchronized(lock) {
+            // A link to another chat brings this one in front for a moment, on its way there: nobody watched it
+            if (hasStayedInFront()) latestWhenPaused = scope.async { sdkLatestEventId() }
+            isNodeResumed = false
+        }
     }
 
     /** A push, a link or a tap on a quote: it comes first and settles the opening. */
@@ -501,13 +521,36 @@ class TimelineSeenController(
     }
 
     /**
-     * `markAsRead` receipts the SDK's latest event, whatever came after the last build: only when [row] is the newest row and nothing
-     * arrived since that build, which stops while the chat is covered (iOS `readsToTheEnd` checks the current items). Never "the latest".
+     * `markAsRead` receipts the SDK's latest event, whatever came after the last build: only when [row] is the newest row and the
+     * timeline has no newer item than that build, which stops while the chat is covered (iOS `readsToTheEnd` checks the current items
+     * too). An event with no item, a game's move, is only in the SDK's latest: it is read when it was watched. A message looks
+     * the same until its item comes, hence the wait.
      */
     private suspend fun readsToTheEnd(row: SeenRow): Boolean {
         val built = synchronized(lock) { builtLatestEventId.takeIf { seenRows.isNewestRow(row.id) } } ?: return false
-        return room.liveTimeline.getLatestEventId().getOrNull()?.value == built
+        if (!isNewestItem(built)) return false
+        val latest = sdkLatestEventId() ?: return false
+        if (latest == built) return true
+        if (!wasWatched(latest)) return false
+        delay(timing.itemWait)
+        return isNewestItem(built) && sdkLatestEventId() == latest
     }
+
+    // Current under another screen too: the room itself follows its live timeline for the members' changes
+    private suspend fun isNewestItem(eventId: String) = room.liveTimeline.timelineItems.first().latestEventId() == eventId
+
+    /** Whether the chat was in front, for longer than a moment, when [latest] was the SDK's latest event. */
+    private suspend fun wasWatched(latest: String): Boolean {
+        val whenPaused = synchronized(lock) {
+            if (hasStayedInFront()) return true
+            latestWhenPaused
+        }
+        return latest == whenPaused?.await()
+    }
+
+    private fun hasStayedInFront() = isNodeResumed && clock.epochMillis() - cameBackAt >= timing.watchedAfter.inWholeMilliseconds
+
+    private suspend fun sdkLatestEventId(): String? = room.liveTimeline.getLatestEventId().getOrNull()?.value
 
     /** What was seen goes with leaving and with the end of a visit: by event, never "the latest", and nothing when nothing new was seen. */
     private suspend fun markSeenRowsAsRead() {
@@ -575,7 +618,7 @@ private class SeenItems(
         when (item) {
             is SeenRows.Item.Event -> listOf(item.row)
             is SeenRows.Item.Fold -> item.rows
-            else -> emptyList()
+            SeenRows.Item.Marker, is SeenRows.Item.Virtual -> emptyList()
         }
     }
 

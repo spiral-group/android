@@ -155,6 +155,7 @@ object TestTags {
     val spiralSettingsUserStatus = TestTag("spiral_settings-user_status") // AGENT-PLATFORM: as above
     val spiralSettingsUserStatusPlaceholder = TestTag("spiral_settings-user_status_placeholder") // AGENT-PLATFORM: as above
     val spiralSettingsAppearance = TestTag("spiral_settings-appearance") // AGENT-PLATFORM: as above
+    val spiralSettingsReportProblem = TestTag("spiral_settings-report_problem") // AGENT-PLATFORM: as above
     val spiralSettingsInvite = TestTag("spiral_settings-invite") // AGENT-PLATFORM: as above
     val spiralInviteWelcomeMessage = TestTag("spiral_invite_welcome-message") // AGENT-PLATFORM: as above
     val spiralInviteWelcomeLater = TestTag("spiral_invite_welcome-later") // AGENT-PLATFORM: as above
@@ -164,6 +165,15 @@ object TestTags {
     val spiralInviteCopy = TestTag("spiral_invite-copy") // AGENT-PLATFORM: as above
     val spiralInviteShare = TestTag("spiral_invite-share") // AGENT-PLATFORM: as above
     val spiralChatsRow = TestTag("spiral_chats-row") // AGENT-PLATFORM: as above
+    val spiralCallsList = TestTag("spiral_calls-list") // AGENT-PLATFORM: as above
+    val spiralCallsResults = TestTag("spiral_calls-results") // AGENT-PLATFORM: as above
+    val spiralCallsRow = TestTag("spiral_calls-row") // AGENT-PLATFORM: as above
+    val spiralCallsRowOutgoing = TestTag("spiral_calls-row-outgoing") // AGENT-PLATFORM: as above
+    val spiralContactsList = TestTag("spiral_contacts-list") // AGENT-PLATFORM: as above
+    val spiralContactsPlaceholder = TestTag("spiral_contacts-placeholder") // AGENT-PLATFORM: as above
+    val spiralPhoneNumberKept = TestTag("spiral_phone-number-kept") // AGENT-PLATFORM: as above
+    val spiralContactsRow = TestTag("spiral_contacts-row") // AGENT-PLATFORM: as above
+    val spiralSettingsPhoneNumber = TestTag("spiral_settings-phone_number") // AGENT-PLATFORM: as above
     val spiralFeedPost = TestTag("spiral_feed-post") // AGENT-PLATFORM: as above
     val spiralFeedPostMenu = TestTag("spiral_feed-post_menu") // AGENT-PLATFORM: as above
     val spiralFeedLike = TestTag("spiral_feed-like") // AGENT-PLATFORM: as above
@@ -231,6 +241,7 @@ object TestTags {
     val spiralRoomToolsTurnOff = TestTag("spiral_room_tools-turn_off") // AGENT-PLATFORM: as above
     val spiralRoomToolsBanner = TestTag("spiral_room_tools-banner") // AGENT-PLATFORM: as above
     val spiralRoomToolsAgentRow = TestTag("spiral_room_tools-agent_row") // AGENT-PLATFORM: as above
+    val spiralCallTranslationRows = TestTag("spiral_call_translation-rows") // AGENT-PLATFORM: the chat's call translation, what its page holds
     val spiralRoomToolsAgentJoining = TestTag("spiral_room_tools-agent_joining") // AGENT-PLATFORM: as above
     val spiralAgentUsageCard = TestTag("spiral_agent_usage-card") // AGENT-PLATFORM: as above
     val spiralHubNeedsActionRow = TestTag("spiral_hub-needs_action_row") // AGENT-PLATFORM: as above

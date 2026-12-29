@@ -25,6 +25,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParse
 import io.element.android.libraries.matrix.api.timeline.item.event.FileMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftCode
 import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.InteractivePostMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
@@ -152,6 +153,18 @@ class DefaultPinnedMessagesBannerFormatterTest : RobolectricTest() {
         assertThat(formatter.format(theirs).toString()).isEqualTo("fallback")
     }
 
+    // AGENT-PLATFORM (1.0.5): a pin shows the title only, never the body
+    @Test
+    @Config(qualifiers = "en")
+    fun `a pinned notice that the agent acted but couldn't reply is its title`() {
+        val type = OtherMessageType("com.spiral.notice", "fallback", """{"com.spiral.notice":{"kind":"action_done_reply_failed"}}""")
+        val ours = anEventTimelineItem(
+            sender = UserId("@assistant-alice:${A_SESSION_ID.domainName}"),
+            content = MessageContent("fallback", null, false, null, type),
+        )
+        assertThat(formatter.format(ours).toString()).isEqualTo("Done, no reply")
+    }
+
     @Test
     @Config(qualifiers = "en")
     fun `Message contents`() {
@@ -175,7 +188,7 @@ class DefaultPinnedMessagesBannerFormatterTest : RobolectricTest() {
             OtherMessageType(msgType = "a_type", body = body),
             // AGENT-PLATFORM
             InteractivePostMessageType(body, "tpl-a", "1", "Title", "1:1", "matrix", "sha256", MediaSource("url")),
-            InteractiveDraftMessageType(body, "Title", "1:1", "{}", "code", "sha256", 1, null, null),
+            InteractiveDraftMessageType(body, "Title", "1:1", InteractiveDraftCode.Inline("{}", "code"), "sha256", 1, null, null),
         )
         val results = mutableListOf<Pair<MessageType, CharSequence?>>()
 

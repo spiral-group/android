@@ -18,6 +18,7 @@ import io.livekit.android.room.track.VideoQuality
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import livekit.LivekitModels
 
 /** LiveKit's objects can't be made off a device (their constructors want an engine): mocks that keep the state we read. */
 internal val anyRoom: Room = mockk(relaxed = true)
@@ -37,6 +38,9 @@ internal class TestPublication(
     var isAllowed = true
     var isMuted = false
 
+    /** What its publisher declared: encrypted, as in every call of ours. */
+    var encryption: LivekitModels.Encryption.Type = LivekitModels.Encryption.Type.GCM
+
     /** The subscribed track, when a test needs one: its stream state is what the SFU says. */
     var track: Track? = null
     val subscribeCalls = mutableListOf<Boolean>()
@@ -48,6 +52,7 @@ internal class TestPublication(
         every { kind } answers { this@TestPublication.kind }
         every { source } answers { this@TestPublication.source }
         every { muted } answers { isMuted }
+        every { encryptionType } answers { encryption }
         every { track } answers { this@TestPublication.track }
         every { isDesired } answers { this@TestPublication.isDesired }
         every { subscriptionAllowed } answers { isAllowed }

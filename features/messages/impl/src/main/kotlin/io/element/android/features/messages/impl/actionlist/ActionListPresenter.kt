@@ -26,7 +26,9 @@ import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUser
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailureFactory
 import io.element.android.features.messages.impl.spiral.actions.SpiralActionRules
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent
 import io.element.android.libraries.architecture.Presenter
+import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.dateformatter.api.DateFormatter
 import io.element.android.libraries.dateformatter.api.DateFormatterMode
 import io.element.android.libraries.di.RoomScope
@@ -35,6 +37,8 @@ import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import kotlinx.collections.immutable.ImmutableList
@@ -67,6 +71,7 @@ class DefaultActionListPresenter(
     private val dateFormatter: DateFormatter,
     private val featureFlagService: FeatureFlagService,
     private val getRecentEmojis: GetRecentEmojis,
+    private val postRules: SpiralPostArtifacts, // AGENT-PLATFORM: whether a post opens, for «Change» (rings-and-clear-posts-1.0.5 § B3a)
 ) : ActionListPresenter {
     @AssistedFactory
     @ContributesBinding(RoomScope::class)
@@ -138,12 +143,13 @@ class DefaultActionListPresenter(
             hasReaders = hasReaders, // AGENT-PLATFORM
         )
 
-        val verifiedUserSendFailure = userSendFailureFactory.create(timelineItem.localSendState)
+        // AGENT-PLATFORM (1.0.5): also an edit's, removal's or reaction's refusal, which the banner opens the same sheet for (was localSendState)
+        val verifiedUserSendFailure = userSendFailureFactory.create(timelineItem.pendingSend()?.second)
         // AGENT-PLATFORM: none on a failed message, in the pinned list or on media screens (W3 § 15.1)
         val displayEmojiReactions = SpiralActionRules.canReact(
             item = timelineItem,
             permissions = usersEventPermissions,
-            flags = actionFlags(isDeveloperModeEnabled, pinnedEventIds.contains(timelineItem.eventId), isThreadsEnabled),
+            flags = actionFlags(isDeveloperModeEnabled, pinnedEventIds.contains(timelineItem.eventId), isThreadsEnabled, postOpens(timelineItem)),
         )
 
         if (actions.isNotEmpty() || displayEmojiReactions || verifiedUserSendFailure != VerifiedUserSendFailure.None) {
@@ -177,15 +183,24 @@ class DefaultActionListPresenter(
         hasReaders: Boolean, // AGENT-PLATFORM
     ): List<TimelineItemAction> {
         // AGENT-PLATFORM: the menu's rules are Spiral's, in one place (W3 § 15.1, A15 § 9.1)
-        return SpiralActionRules.actions(timelineItem, usersEventPermissions, actionFlags(isDeveloperModeEnabled, isEventPinned, isThreadsEnabled), hasReaders)
+        val flags = actionFlags(isDeveloperModeEnabled, isEventPinned, isThreadsEnabled, postOpens(timelineItem))
+        return SpiralActionRules.actions(timelineItem, usersEventPermissions, flags, hasReaders)
             .let(postProcessor::process)
     }
 
+    // AGENT-PLATFORM: Rust's answer for a post with the room's encryption now; a failure of the SDK is no «opens»
+    private fun postOpens(item: TimelineItem.Event): Boolean {
+        val post = item.content as? SpiralPostContent ?: return true
+        return runCatchingExceptions { postRules.opening(post.cameInClear, room.roomInfoFlow.value.isEncrypted) }.getOrNull() == SpiralPostOpening.Opens
+    }
+
     // AGENT-PLATFORM
-    private fun actionFlags(isDeveloperModeEnabled: Boolean, isEventPinned: Boolean, isThreadsEnabled: Boolean) = SpiralActionRules.Flags(
-        timelineMode = timelineMode,
-        isThreadsEnabled = isThreadsEnabled,
-        isDeveloperModeEnabled = isDeveloperModeEnabled,
-        isEventPinned = isEventPinned,
-    )
+    private fun actionFlags(isDeveloperModeEnabled: Boolean, isEventPinned: Boolean, isThreadsEnabled: Boolean, postOpens: Boolean) =
+        SpiralActionRules.Flags(
+            timelineMode = timelineMode,
+            isThreadsEnabled = isThreadsEnabled,
+            isDeveloperModeEnabled = isDeveloperModeEnabled,
+            isEventPinned = isEventPinned,
+            postOpens = postOpens,
+        )
 }

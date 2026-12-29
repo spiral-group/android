@@ -31,6 +31,7 @@ import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
+import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftCode
 import io.element.android.libraries.matrix.api.timeline.item.event.InteractiveDraftMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.InteractivePostMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
@@ -82,6 +83,12 @@ class SpiralContentFactoryTest {
     }
 
     @Test
+    fun `an agent's notice that it acted but couldn't reply is its own card`() {
+        val result = create(notice("""{"kind":"action_done_reply_failed"}"""), agent)
+        assertThat(result).isEqualTo(Result.Row(SpiralNoticeContent(SpiralNotice.ActionDoneReplyFailed, plainBody = "fallback")))
+    }
+
+    @Test
     fun `another server's agent's notice is its body (AD66)`() {
         assertThat(create(notice("""{"kind":"reply_failed"}"""), foreignAgent)).isEqualTo(Result.Upstream)
         assertThat(create(notice(SUMMARY), foreignAgent)).isEqualTo(Result.Upstream)
@@ -119,10 +126,10 @@ class SpiralContentFactoryTest {
     @Test
     fun `only this server's agent's generating marker is the row (AD66)`() {
         val marker = message(OtherMessageType("com.spiral.app.generating", "Making a poll", "{}"))
-        assertThat(factory.create(marker, null, agent, "Bob", 42, null))
+        assertThat(factory.create(marker, null, agent, "Bob", 42, rawJson = null))
             .isEqualTo(Result.Row(SpiralGeneratingContent(body = "Making a poll", sinceMillis = 42)))
-        assertThat(factory.create(marker, null, person, "Mallory", 42, null)).isEqualTo(Result.Upstream)
-        assertThat(factory.create(marker, null, foreignAgent, "Bob", 42, null)).isEqualTo(Result.Upstream)
+        assertThat(factory.create(marker, null, person, "Mallory", 42, rawJson = null)).isEqualTo(Result.Upstream)
+        assertThat(factory.create(marker, null, foreignAgent, "Bob", 42, rawJson = null)).isEqualTo(Result.Upstream)
     }
 
     @Test
@@ -151,7 +158,7 @@ class SpiralContentFactoryTest {
             )
         )
         // The event, whose actions the card reads
-        val sent = factory.create(message(aPost()), EventId("\$post"), person, "Name", 0, null) as Result.Row
+        val sent = factory.create(message(aPost()), EventId("\$post"), person, "Name", 0, rawJson = null) as Result.Row
         assertThat((sent.content as SpiralPostContent).eventId).isEqualTo(EventId("\$post"))
     }
 
@@ -169,7 +176,7 @@ class SpiralContentFactoryTest {
             isRuntimeSupportedResult = { error("panicked") },
         )
         val factory = SpiralContentFactory(me, FakeRoomToolsRules(), failing, SpiralTemplateTitles.None)
-        val post = (factory.create(message(aPost()), null, person, "Name", 0, null) as Result.Row).content as SpiralPostContent
+        val post = (factory.create(message(aPost()), null, person, "Name", 0, rawJson = null) as Result.Row).content as SpiralPostContent
         assertThat(post.displayAspect).isEqualTo(1.0)
         assertThat(post.isRuntimeSupported).isFalse()
     }
@@ -190,10 +197,22 @@ class SpiralContentFactoryTest {
     }
 
     @Test
+    fun `a post or a draft that came in the clear says so, and one that came encrypted doesn't`() {
+        val post = factory.create(message(aPost()), EventId("\$post"), person, "Name", 0, cameInClear = true, rawJson = null) as Result.Row
+        assertThat((post.content as SpiralPostContent).cameInClear).isTrue()
+        assertThat(((create(message(aPost()), person) as Result.Row).content as SpiralPostContent).cameInClear).isFalse()
+
+        val inThread = message(aDraft()).copy(threadInfo = EventThreadInfo.ThreadResponse(ThreadId("\$root")))
+        val draft = (factory.create(inThread, EventId("\$draft"), agent, "Name", 0, cameInClear = true, rawJson = null) as Result.Row).content
+        assertThat((draft as SpiralDraftContent).cameInClear).isTrue()
+        assertThat(draft.draft?.cameInClear).isTrue()
+    }
+
+    @Test
     fun `a draft on the server carries what Send needs, its thread's root included`() {
         val inThread = message(aDraft()).copy(threadInfo = EventThreadInfo.ThreadResponse(ThreadId("\$root")))
 
-        val row = factory.create(inThread, EventId("\$draft"), agent, "Name", 0, null) as Result.Row
+        val row = factory.create(inThread, EventId("\$draft"), agent, "Name", 0, rawJson = null) as Result.Row
 
         assertThat((row.content as SpiralDraftContent).draft).isEqualTo(
             SpiralDraft(
@@ -202,8 +221,7 @@ class SpiralContentFactoryTest {
                 sender = agent,
                 title = "Poll",
                 aspect = "4:3",
-                manifestJson = "{}",
-                source = "code",
+                code = InteractiveDraftCode.Inline(manifestJson = "{}", source = "code"),
                 sha256 = "abc",
                 targetRoomId = "!group:server",
                 version = 2,
@@ -216,8 +234,9 @@ class SpiralContentFactoryTest {
         assertThat(create(message(TextMessageType("Hi", null)), agent)).isEqualTo(Result.Upstream)
     }
 
+    // 1.0.5: the tile keeps the event as the SDK maps it, for Rust to read with its timestamp and whether its send was given up
     @Test
-    fun `a call is a tile with what came of it`() {
+    fun `a call is a tile with the event, who rang, when and whether its send failed`() {
         val content = CallNotifyContent(
             callIntent = CallIntent.AUDIO,
             declinedBy = emptyList(),
@@ -225,22 +244,18 @@ class SpiralContentFactoryTest {
             isJoined = false,
             callStartTsMillis = null,
             notificationType = "ring",
-            outcome = SpiralCallOutcome(listOf(agent), 10, listOf(agent), 11, ownUserJoined = true, endedTimestamp = 20),
+            outcome = SpiralCallOutcome(listOf(agent), 10, listOf(agent), 11, ownUserJoined = true, endedTimestamp = 20, agentsAnswer = false),
         )
-        val facts = ((create(content, person) as Result.Row).content as SpiralCallTileContent).facts
-        assertThat(facts.isVoice).isTrue()
-        assertThat(facts.answeredBy).containsExactly(agent.value)
-        assertThat(facts.answeredTs).isEqualTo(10)
-        assertThat(facts.firstJoinedTs).isEqualTo(11)
-        assertThat(facts.ownJoined).isTrue()
-        assertThat(facts.endedTs).isEqualTo(20)
-        assertThat(facts.sender).isEqualTo(person.value)
+        val sent = factory.create(content, null, person, "Name", timestamp = 1_234, rawJson = null)
+        assertThat(sent).isEqualTo(Result.Row(SpiralCallTileContent(content, person, ringTsMillis = 1_234, sendFailed = false)))
+        val failed = factory.create(content, null, me, "Name", timestamp = 5_678, rawJson = null, sendFailed = true)
+        assertThat(failed).isEqualTo(Result.Row(SpiralCallTileContent(content, me, ringTsMillis = 5_678, sendFailed = true)))
     }
 
     @Test
     fun `a tools state event is the SDK's row, foldable, with the sender's name for its lines`() {
         val json = toolsState(sender = agent.value, stateKey = agent.value, changes = """[{"action":"armed","tool":"call_recording","actor":"owner"}]""")
-        val result = factory.create(StateContent(agent.value, OtherState.Custom("com.spiral.tools")), null, agent, "Bob", 0) { json }
+        val result = factory.create(StateContent(agent.value, OtherState.Custom("com.spiral.tools")), null, agent, "Bob", 0, rawJson = { json })
         assertThat((result as Result.Row).content).isEqualTo(SpiralToolRowContent(aRow, agentName = "Bob", isState = true))
         assertThat(asked.single()).containsExactly("state", json, agent.value, agent.value, me.value).inOrder()
     }
@@ -248,33 +263,39 @@ class SpiralContentFactoryTest {
     @Test
     fun `a tools state event the SDK gives no row has none`() {
         val empty = toolsState(sender = agent.value, stateKey = agent.value, changes = "[]")
-        assertThat(factory.create(StateContent(agent.value, OtherState.Custom("com.spiral.tools")), null, agent, "Bob", 0) { empty }).isEqualTo(Result.Hidden)
+        assertThat(
+            factory.create(StateContent(agent.value, OtherState.Custom("com.spiral.tools")), null, agent, "Bob", 0, rawJson = { empty })
+        ).isEqualTo(Result.Hidden)
         // Without the event's JSON the SDK still decides (one of this server's agents keyed by itself is "updated")
-        factory.create(StateContent(agent.value, OtherState.Custom("com.spiral.tools")), null, agent, "Bob", 0, null)
+        factory.create(StateContent(agent.value, OtherState.Custom("com.spiral.tools")), null, agent, "Bob", 0, rawJson = null)
         assertThat(asked.last()).containsExactly("state", null, agent.value, agent.value, me.value).inOrder()
     }
 
     @Test
     fun `another custom state event has no row, a known one is upstream's`() {
-        assertThat(factory.create(StateContent("", OtherState.Custom("org.example.x")), null, person, "Mallory", 0) { null }).isEqualTo(Result.Hidden)
-        assertThat(factory.create(StateContent("", OtherState.RoomTopic("t")), null, person, "Mallory", 0) { null }).isEqualTo(Result.Upstream)
+        assertThat(
+            factory.create(StateContent("", OtherState.Custom("org.example.x")), null, person, "Mallory", 0, rawJson = { null })
+        ).isEqualTo(Result.Hidden)
+        assertThat(factory.create(StateContent("", OtherState.RoomTopic("t")), null, person, "Mallory", 0, rawJson = { null })).isEqualTo(Result.Upstream)
     }
 
     @Test
     fun `the tools' stand-in message is a row that doesn't fold, every other unknown event none`() {
         val fallback = """{"type":"com.spiral.tools.changed","sender":"${agent.value}","content":{"by":"${me.value}","tools":[],
             |"changes":[{"action":"armed","tool":"call_recording","actor":"owner"}]}}""".trimMargin()
-        val row = (factory.create(UnknownContent, null, agent, "Bob", 0) { fallback } as Result.Row).content as SpiralToolRowContent
+        val row = (factory.create(UnknownContent, null, agent, "Bob", 0, rawJson = { fallback }) as Result.Row).content as SpiralToolRowContent
         assertThat(row).isEqualTo(SpiralToolRowContent(aRow, agentName = "Bob", isState = false))
-        assertThat(factory.create(UnknownContent, null, agent, "Bob", 0) { """{"type":"org.example.thing","content":{}}""" }).isEqualTo(Result.Hidden)
+        assertThat(
+            factory.create(UnknownContent, null, agent, "Bob", 0, rawJson = { """{"type":"org.example.thing","content":{}}""" })
+        ).isEqualTo(Result.Hidden)
     }
 
     @Test
     fun `without the event's JSON, as in a thread's latest reply, an unknown event is upstream's`() {
-        assertThat(factory.create(UnknownContent, null, agent, "Bob", 0, null)).isEqualTo(Result.Upstream)
+        assertThat(factory.create(UnknownContent, null, agent, "Bob", 0, rawJson = null)).isEqualTo(Result.Upstream)
     }
 
-    private fun create(content: EventContent, sender: UserId) = factory.create(content, null, sender, "Name", 0, null)
+    private fun create(content: EventContent, sender: UserId) = factory.create(content, null, sender, "Name", 0, rawJson = null)
 
     private fun notice(facts: String) = message(OtherMessageType(SpiralNotice.MSGTYPE, "fallback", """{"com.spiral.notice":$facts}"""))
 
@@ -298,8 +319,7 @@ class SpiralContentFactoryTest {
         body = "Draft body",
         title = "Poll",
         aspect = "4:3",
-        manifestJson = "{}",
-        source = "code",
+        code = InteractiveDraftCode.Inline(manifestJson = "{}", source = "code"),
         sha256 = "abc",
         version = 2,
         generatedByAgentId = null,

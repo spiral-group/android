@@ -43,4 +43,5 @@ object BuildTimeConfig {
     val PUSHER_APP_ID_NIGHTLY: String? = PUSHER_APP_ID_RELEASE
 
     // AGENT-PLATFORM: no ELEMENT_LINKS_ENABLED or ELEMENT_MOBILE_LINK_PATH: Element's web and mobile links are not ours (W2, § 7).
+    const val MATRIX_SCHEME_LINKS_ENABLED: Boolean = false
 }

@@ -24,6 +24,7 @@ import io.element.android.features.logout.impl.LogoutState
 import io.element.android.features.logout.impl.R
 import io.element.android.features.logout.impl.aLogoutState
 import io.element.android.libraries.architecture.AsyncAction
+import io.element.android.libraries.matrix.api.spiral.SignOutUnreachableException
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -104,6 +105,38 @@ class SpiralLogoutViewTest : RobolectricTest() {
     }
 
     @Test
+    fun `the server can't be reached - says so, and Sign out anyway leaves without it`() = runAndroidComposeUiTest {
+        val events = EventsRecorder<LogoutEvent>()
+        setView(aLogoutState(logoutAction = AsyncAction.Failure(SignOutUnreachableException()), eventSink = events))
+
+        onNodeWithText(text(SpiralStrings.screen_signout_server_unreachable_title_spiral)).assertExists()
+        onNodeWithText(text(SpiralStrings.screen_signout_server_unreachable_content_spiral)).assertExists()
+        onNodeWithText(text(CommonStrings.error_unknown)).assertDoesNotExist()
+        clickOn(SpiralStrings.screen_signout_server_unreachable_submit_spiral, inDialog = true)
+
+        events.assertSingle(LogoutEvent.Logout(ignoreSdkError = true))
+    }
+
+    @Test
+    fun `the server can't be reached - Cancel leaves the sign-out, not the account`() = runAndroidComposeUiTest {
+        ensureCalledOnce { onDismiss ->
+            setView(
+                aLogoutState(logoutAction = AsyncAction.Failure(SignOutUnreachableException()), eventSink = EventsRecorder(expectEvents = false)),
+                onDismiss = onDismiss,
+            )
+            clickOn(CommonStrings.action_cancel, inDialog = true)
+        }
+    }
+
+    @Test
+    fun `the server refused - Element's words, as it was reached`() = runAndroidComposeUiTest {
+        setView(aLogoutState(logoutAction = AsyncAction.Failure(Exception("no")), eventSink = EventsRecorder(expectEvents = false)))
+
+        onNodeWithText(text(CommonStrings.error_unknown)).assertExists()
+        onNodeWithText(text(SpiralStrings.screen_signout_server_unreachable_title_spiral)).assertDoesNotExist()
+    }
+
+    @Test
     fun `not known yet - nothing for a moment, then the question's shape with Sign out off`() = runAndroidComposeUiTest {
         mainClock.autoAdvance = false
         setView(aLogoutState(confirmation = LogoutConfirmation.Loading, eventSink = EventsRecorder(expectEvents = false)))
@@ -117,21 +150,24 @@ class SpiralLogoutViewTest : RobolectricTest() {
     }
 
     @Test
-    fun `not known after 10 seconds - says it couldn't, and OK leaves`() = runAndroidComposeUiTest {
+    fun `the server answers and the app still can't tell - says it couldn't, and OK leaves`() = runAndroidComposeUiTest {
         ensureCalledOnce { onDismiss ->
-            mainClock.autoAdvance = false
             setView(
                 aLogoutState(confirmation = LogoutConfirmation.Loading, eventSink = EventsRecorder(expectEvents = false)),
                 onDismiss = onDismiss,
+                unknown = SignOutWait.Failed,
             )
-            mainClock.advanceTimeBy(9_000)
-            onNodeWithText(text(CommonStrings.error_unknown)).assertDoesNotExist()
-
-            mainClock.advanceTimeBy(1_500)
-
             onNodeWithText(text(CommonStrings.error_unknown)).assertExists()
             clickOn(CommonStrings.action_ok, inDialog = true)
         }
+    }
+
+    @Test
+    fun `the server can't be reached while the devices are known - without the sentence about the only one`() = runAndroidComposeUiTest {
+        setView(aLogoutState(logoutAction = AsyncAction.Failure(SignOutUnreachableException()), eventSink = EventsRecorder(expectEvents = false)))
+
+        onNodeWithText(text(SpiralStrings.screen_signout_server_unreachable_content_spiral)).assertExists()
+        onNodeWithText(text(SpiralStrings.screen_signout_server_unreachable_only_device_spiral), substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -164,6 +200,7 @@ class SpiralLogoutViewTest : RobolectricTest() {
         state: LogoutState,
         onDismiss: () -> Unit = EnsureNeverCalled(),
         onOpenSettingsClick: () -> Unit = EnsureNeverCalled(),
+        unknown: SignOutWait = SignOutWait.Confirmation,
     ) {
         setContent {
             SpiralLogoutView(
@@ -173,6 +210,7 @@ class SpiralLogoutViewTest : RobolectricTest() {
                 onCheckRecoveryKeyClick = EnsureNeverCalled(),
                 onOpenSettingsClick = onOpenSettingsClick,
                 onLearnMoreClick = EnsureNeverCalled(),
+                unknown = SignOutWaitState(unknown, onSignOutAnyway = EnsureNeverCalled(), onSignOutWarned = EnsureNeverCalled()),
             )
         }
     }

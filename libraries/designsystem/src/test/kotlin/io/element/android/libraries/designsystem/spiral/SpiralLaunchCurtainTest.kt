@@ -20,9 +20,12 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -203,6 +206,49 @@ class SpiralLaunchCurtainTest : RobolectricTest() {
             onAllNodesWithContentDescription(loading).assertCountEquals(0)
             onAllNodesWithText("beneath").assertCountEquals(1)
         }
+
+    // 1.0.5 (operator 2026-12-13): TalkBack hears nothing of a screen hidden under the curtain, so a slow start says so, once
+    @Test
+    fun `a slow start says Loading once, from the wait mark until its screen comes, and the screen is there after`() =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val beneath = mutableStateOf(Beneath.TextWaiting)
+            show(beneath)
+            val loading = activity!!.getString(CommonStrings.common_loading)
+            val saying = hasContentDescription(loading) and SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+            mainClock.advanceTimeBy(2_800)
+            onAllNodes(saying).assertCountEquals(0)
+            mainClock.advanceTimeBy(400)
+            onAllNodes(saying).assertCountEquals(1)
+            // Said once: it stays the same while the wait goes on
+            mainClock.advanceTimeBy(5_000)
+            onAllNodes(saying).assertCountEquals(1)
+            beneath.set(Beneath.TextReady)
+            mainClock.advanceTimeByFrame()
+            mainClock.advanceTimeByFrame()
+            // Silent as soon as the screen is there, before the logo has gone
+            assertThat(curtain!!.isOnScreen).isTrue()
+            onAllNodes(saying).assertCountEquals(0)
+            onAllNodesWithContentDescription(loading).assertCountEquals(0)
+            afterHandOff()
+            onAllNodes(saying).assertCountEquals(0)
+            onAllNodesWithText("beneath").assertCountEquals(1)
+        }
+
+    @Test
+    fun `a start whose screen comes before the wait mark says nothing`() = runAndroidComposeUiTest<ComponentActivity> {
+        val beneath = mutableStateOf(Beneath.TextWaiting)
+        show(beneath)
+        val loading = activity!!.getString(CommonStrings.common_loading)
+        mainClock.advanceTimeBy(2_900)
+        beneath.set(Beneath.TextReady)
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy(200)
+        // Past the mark, the logo still leaving
+        assertThat(curtain!!.isOnScreen).isTrue()
+        onAllNodesWithContentDescription(loading).assertCountEquals(0)
+        afterHandOff()
+        onAllNodesWithContentDescription(loading).assertCountEquals(0)
+    }
 
     @Test
     fun `no launch, no curtain`() = runAndroidComposeUiTest<ComponentActivity> {

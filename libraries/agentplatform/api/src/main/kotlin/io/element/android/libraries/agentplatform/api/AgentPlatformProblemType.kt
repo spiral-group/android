@@ -225,6 +225,50 @@ sealed interface AgentPlatformProblemType {
         override val uri = "/errors/push-key-owners-cap-reached"
     }
 
+    /** A contact lookup by an account with no number of its own (or one deactivated): offer «Add your number». */
+    data object PhoneNumberRequired : AgentPlatformProblemType {
+        override val uri = "/errors/phone-number-required"
+    }
+
+    /** A service account or an agent: phone numbers are not for it, on every phone route. */
+    data object PhoneNotForThisAccount : AgentPlatformProblemType {
+        override val uri = "/errors/phone-not-for-this-account"
+    }
+
+    /** `POST /me/phone/complete`: another account started the link. Nothing was added to anyone, and the link is dead. */
+    data object PhoneLinkOtherAccount : AgentPlatformProblemType {
+        override val uri = "/errors/phone-link-other-account"
+    }
+
+    /** `POST /me/phone/complete`: no number waits behind this code: unknown, past its ten minutes, or refused before. */
+    data object PhoneLinkExpired : AgentPlatformProblemType {
+        override val uri = "/errors/phone-link-expired"
+    }
+
+    /** `PATCH /me/phone` with no number on the account. */
+    data object PhoneNotFound : AgentPlatformProblemType {
+        override val uri = "/errors/phone-not-found"
+    }
+
+    /** More than [ProblemDetails.maxBatch][io.element.android.libraries.agentplatform.api.model.ProblemDetails.maxBatch] hashes; nothing counted. */
+    data object LookupBatchTooLarge : AgentPlatformProblemType {
+        override val uri = "/errors/lookup-batch-too-large"
+    }
+
+    /**
+     * The batch is more than what is left of the day, and nothing was counted: send
+     * [ProblemDetails.remaining][io.element.android.libraries.agentplatform.api.model.ProblemDetails.remaining] hashes, the rest after
+     * [ProblemDetails.resetsAt][io.element.android.libraries.agentplatform.api.model.ProblemDetails.resetsAt].
+     */
+    data object LookupQuotaReached : AgentPlatformProblemType {
+        override val uri = "/errors/lookup-quota-reached"
+    }
+
+    /** Phone numbers are not configured on this server: hide the feature. */
+    data object PhoneLinkUnavailable : AgentPlatformProblemType {
+        override val uri = "/errors/phone-link-unavailable"
+    }
+
     data object Internal : AgentPlatformProblemType {
         override val uri = "/errors/internal"
     }
@@ -282,6 +326,14 @@ sealed interface AgentPlatformProblemType {
                 PushAppendTakerMismatch,
                 PushClientSecretTaken,
                 PushKeyOwnersCapReached,
+                PhoneNumberRequired,
+                PhoneNotForThisAccount,
+                PhoneLinkOtherAccount,
+                PhoneLinkExpired,
+                PhoneNotFound,
+                LookupBatchTooLarge,
+                LookupQuotaReached,
+                PhoneLinkUnavailable,
                 Internal,
             ).associateBy { it.uri }
         }

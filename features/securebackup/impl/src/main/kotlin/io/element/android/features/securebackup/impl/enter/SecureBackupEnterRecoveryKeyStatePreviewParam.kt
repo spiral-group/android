@@ -8,11 +8,15 @@
 
 package io.element.android.features.securebackup.impl.enter
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.element.android.features.securebackup.impl.setup.views.A_FORMATTED_RECOVERY_KEY
 import io.element.android.features.securebackup.impl.setup.views.RecoveryKeyUserStory
 import io.element.android.features.securebackup.impl.setup.views.RecoveryKeyViewState
-import io.element.android.features.securebackup.impl.setup.views.aFormattedRecoveryKey
+import io.element.android.features.securebackup.impl.tools.RecoveryKeyInputTransformation
+import io.element.android.features.securebackup.impl.tools.RecoveryKeyTools
 import io.element.android.libraries.architecture.AsyncAction
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException // AGENT-PLATFORM
 
 open class SecureBackupEnterRecoveryKeyStatePreviewParam : PreviewParameterProvider<SecureBackupEnterRecoveryKeyState> {
     override val values: Sequence<SecureBackupEnterRecoveryKeyState>
@@ -20,18 +24,20 @@ open class SecureBackupEnterRecoveryKeyStatePreviewParam : PreviewParameterProvi
             aSecureBackupEnterRecoveryKeyState(recoveryKey = ""),
             aSecureBackupEnterRecoveryKeyState(),
             aSecureBackupEnterRecoveryKeyState(submitAction = AsyncAction.Loading),
-            aSecureBackupEnterRecoveryKeyState(submitAction = AsyncAction.Failure(Exception("A Failure"))),
+            aSecureBackupEnterRecoveryKeyState(submitAction = AsyncAction.Failure(RecoveryKeyException.KeyRefused())), // AGENT-PLATFORM
             aSecureBackupEnterRecoveryKeyState(displayTextFieldContents = false),
         )
 }
 
 fun aSecureBackupEnterRecoveryKeyState(
-    recoveryKey: String = aFormattedRecoveryKey(),
+    recoveryKey: String = A_FORMATTED_RECOVERY_KEY,
     isSubmitEnabled: Boolean = recoveryKey.isNotEmpty(),
     displayTextFieldContents: Boolean = true,
     submitAction: AsyncAction<Unit> = AsyncAction.Uninitialized,
     eventSink: (SecureBackupEnterRecoveryKeyEvent) -> Unit = {},
 ) = SecureBackupEnterRecoveryKeyState(
+    recoveryKey = TextFieldState(recoveryKey),
+    recoveryKeyInputTransformation = RecoveryKeyInputTransformation(RecoveryKeyTools()),
     recoveryKeyViewState = RecoveryKeyViewState(
         recoveryKeyUserStory = RecoveryKeyUserStory.Enter,
         formattedRecoveryKey = recoveryKey,

@@ -182,11 +182,10 @@ class DefaultSpiralPushReceiver(
     }
 }
 
-/** What a screen shows, as the rule compares it with what a push is about. The activity hides nothing: it only clears. */
+/** What a screen shows, as the rule compares it with what a push is about. The activity hides nothing: it only clears; no push is of an agent. */
 private fun SpiralTarget.toRoute(): SpiralPushRoute? = when (this) {
     is SpiralTarget.Approval -> SpiralPushRoute.Approval(id)
-    is SpiralTarget.Verification -> SpiralPushRoute.Verification(id)
     is SpiralTarget.Post -> SpiralPushRoute.Post(id)
     SpiralTarget.Notices -> SpiralPushRoute.Notices
-    SpiralTarget.Activity -> null
+    SpiralTarget.Activity, is SpiralTarget.Agent, is SpiralTarget.AgentLimit -> null
 }

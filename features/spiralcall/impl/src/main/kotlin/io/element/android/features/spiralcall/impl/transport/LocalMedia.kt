@@ -17,8 +17,11 @@ import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -83,6 +86,12 @@ internal class LocalMedia(
     private val captureLock = Any()
     private var cameraTrack: LocalVideoTrack? = null
 
+    /** The camera's latest ask, set before any lock: an "on" that waited its turn doesn't start the capture behind an "off". */
+    private var latestCameraAsk: Boolean? = null
+
+    /** Our publications that went, as LiveKit reports them: its republish may take one of ours late ([startConverges]). */
+    private val unpublished = MutableSharedFlow<Track.Source>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
     /** We stopped the camera's capture ourselves: an "on" afterwards starts it again. */
     private var isCaptureStopped = false
     private var isReleased = false
@@ -126,6 +135,7 @@ internal class LocalMedia(
     }
 
     suspend fun setCamera(enabled: Boolean) {
+        latestCameraAsk = enabled
         // Nothing is sent from a camera that doesn't capture, whatever is under way or LiveKit republishes
         if (!enabled) cameraTrack?.let { track -> runCatchingExceptions { track.stopCapture() }.onSuccess { isCaptureStopped = true } }
         set(Track.Source.CAMERA, enabled) { applyCamera(enabled) }
@@ -185,7 +195,10 @@ internal class LocalMedia(
                 published.remove(it)
             }
             // The server took it, or muted it: what we knew of it is void
-            is RoomEvent.TrackUnpublished -> published.remove(event.publication.source)
+            is RoomEvent.TrackUnpublished -> {
+                published.remove(event.publication.source)
+                unpublished.tryEmit(event.publication.source)
+            }
             is RoomEvent.TrackMuted -> if (event.publication.source in published) published[event.publication.source] = false
             is RoomEvent.TrackUnmuted -> if (event.publication.source in published) published[event.publication.source] = true
             else -> Unit
@@ -239,6 +252,9 @@ internal class LocalMedia(
      * What LiveKit republishes converges on its own report; what it skips waits for the whole republish, whose loop unpublishes
      * the skipped tracks on its way. LiveKit doesn't report every republish (a track it skips, one already published, a failure
      * posted while not connected), so past its ICE wait and its add-track wait for each track in turn, the wait gives up.
+     *
+     * With only a muted microphone there is nothing to wait for, and ours is published at once; LiveKit's loop, up to its ICE
+     * wait later, takes that very track away again. So until then a publication that goes is brought back as it goes.
      */
     private fun startConverges() {
         if (isReleased) return
@@ -255,6 +271,11 @@ internal class LocalMedia(
                 if (withTimeoutOrNull(deadline) { republishing.first(isDone) } == null) {
                     Timber.w("LiveKit reported no republish of %s", republishing.value)
                     republishing.value = emptySet()
+                }
+                launch {
+                    withTimeoutOrNull(REPUBLISH_ICE_WAIT + REPUBLISH_MARGIN) {
+                        unpublished.filter { it == source }.collect { locks.getValue(source).withLock { applyWish(source) } }
+                    }
                 }
                 for (wait in LOOKS) {
                     delay(wait)
@@ -319,8 +340,9 @@ internal class LocalMedia(
             val track = participant.getOrCreateDefaultAudioTrack()
             microphoneTrack = track
             track.prewarm()
-            capture(track, enabled)
+            // LiveKit's start turns the track on: decided after it, or a muted microphone would be heard until its publish lands
             track.start()
+            capture(track, enabled)
             participant.publishAudioTrack(track, AudioTrackPublishOptions(name = MICROPHONE_NAME, base = room.audioTrackPublishDefaults))
         }.getOrElse { failMicrophone(it.javaClass.simpleName) }
         if (!isPublished) failMicrophone("publish")
@@ -336,13 +358,20 @@ internal class LocalMedia(
 
     /** The caller holds the camera's lock. */
     private suspend fun applyCamera(enabled: Boolean) {
+        // Turned off again while it waited: the "off" behind it does the rest
+        if (enabled && latestCameraAsk == false) return
         val participant = room.localParticipant
         // LiveKit may have set it aside since we looked: then the wish waits
         if (publication(Track.Source.CAMERA) == null && isSetAside(Track.Source.CAMERA)) return
-        // LiveKit takes the capture options only when it makes the track (W7 § 5.3): before the first start, and a rejoin's
-        if (enabled && publication(Track.Source.CAMERA) == null) room.videoTrackCaptureDefaults = spiralCameraCapture(isPowerSaveMode())
-        val isSet = runCatchingExceptions { participant.setCameraEnabled(enabled) }
-            .getOrElse { failCamera(it.javaClass.simpleName) }
+        val isSet = runCatchingExceptions {
+            if (enabled && publication(Track.Source.CAMERA) == null) {
+                // LiveKit takes the capture options only when it makes the track (W7 § 5.3): before the first start, and a rejoin's
+                room.videoTrackCaptureDefaults = spiralCameraCapture(isPowerSaveMode())
+                // The one LiveKit starts and publishes: known before that, so that an "off" meanwhile stops its capture at once
+                cameraTrack = participant.getOrCreateDefaultVideoTrack()
+            }
+            participant.setCameraEnabled(enabled)
+        }.getOrElse { failCamera(it.javaClass.simpleName) }
         if (!isSet) failCamera("set_enabled")
         val publication = publication(Track.Source.CAMERA)
         (publication?.track as? LocalVideoTrack)?.let { cameraTrack = it }

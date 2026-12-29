@@ -6,8 +6,11 @@
 
 package io.element.android.features.messages.impl.spiral.content
 
+import android.net.Uri
 import androidx.core.text.HtmlCompat
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import io.element.android.features.messages.impl.link.SpiralLinkChecker
 import io.element.android.features.messages.impl.spiral.ui.linksIn
 import io.element.android.features.messages.impl.timeline.factories.event.TimelineItemContentMessageFactory
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextContent
@@ -18,6 +21,7 @@ import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.htmlrenderer.api.DocumentNode
 import io.element.android.libraries.htmlrenderer.test.FakeHtmlMessageParser
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.timeline.item.event.FormattedBody
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageFormat
@@ -35,6 +39,7 @@ import org.junit.Test
 class AgentMarkdownMessageTest : RobolectricTest() {
     private val agent = UserId("@assistant-bob:spiral.test")
     private val person = UserId("@bob:spiral.test")
+    private val permalinkParser = FakePermalinkParser(result = { PermalinkData.FallbackLink(Uri.EMPTY) })
 
     @Test
     fun `an agent's plain body is drawn as Markdown, its body kept`() = runTest {
@@ -68,13 +73,23 @@ class AgentMarkdownMessageTest : RobolectricTest() {
         }
     }
 
+    @Test
+    fun `a help line in an assistant's list is a link that isn't questioned`() = runTest {
+        val content = create(agent, TextMessageType("Free lines:\n- Ukraine: **0 800 21 01 60**\n- US: **988** 24/7\n- others: findahelpline.com", null))
+        assertThat(content.htmlDocument?.body()?.html()).contains("""US: <strong><a href="tel:988">988</a></strong> 24/7""")
+        val links = linksIn(content)
+        assertThat(links.map { it.url }).containsExactly("tel:0800210160", "tel:988", "http://findahelpline.com").inOrder()
+        val checker = SpiralLinkChecker(permalinkParser)
+        links.forEach { link -> assertWithMessage(link.url).that(checker.isSafe(link)).isTrue() }
+    }
+
     private suspend fun create(sender: UserId, type: TextMessageType) = TimelineItemContentMessageFactory(
         fileSizeFormatter = FakeFileSizeFormatter(),
         fileExtensionExtractor = FileExtensionExtractorWithoutValidation(),
         htmlConverterProvider = FakeHtmlConverterProvider(transformDom = { HtmlCompat.fromHtml(it.body().html(), HtmlCompat.FROM_HTML_MODE_LEGACY) }),
-        permalinkParser = FakePermalinkParser(),
+        permalinkParser = permalinkParser,
         textPillificator = FakeTextPillificator(),
-        htmlMessageParser = FakeHtmlMessageParser(parseResult = { DocumentNode(persistentListOf()) }),
+        htmlMessageParser = FakeHtmlMessageParser(parseResult = { DocumentNode(persistentListOf()) }, formatPlainTextResult = { null }),
         featureFlagService = FakeFeatureFlagService(),
     ).create(
         content = MessageContent(body = type.body, inReplyTo = null, isEdited = false, threadInfo = null, type = type),

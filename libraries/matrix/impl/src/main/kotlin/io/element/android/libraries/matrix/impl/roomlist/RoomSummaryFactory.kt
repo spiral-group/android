@@ -14,16 +14,19 @@ import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.matrix.api.roomlist.SpiralMoveLine
 import io.element.android.libraries.matrix.api.roomlist.SpiralMoveSender
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherState
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import io.element.android.libraries.matrix.impl.room.RoomInfoMapper
 import io.element.android.libraries.matrix.impl.spiral.SpiralStringsLanguage
+import io.element.android.libraries.matrix.impl.spiral.calls.map
 import io.element.android.libraries.matrix.impl.spiral.tools.toRow
 import io.element.android.libraries.matrix.impl.timeline.item.event.TimelineEventContentMapper
 import io.element.android.libraries.matrix.impl.timeline.item.event.map
 import org.matrix.rustcomponents.sdk.Room
+import org.matrix.rustcomponents.sdk.TimelineItemContent
 import org.matrix.rustcomponents.sdk.use
 import uniffi.matrix_sdk_ui.LatestEventValueLocalState
 import org.matrix.rustcomponents.sdk.LatestEventValue as RustLatestEventValue
@@ -31,11 +34,11 @@ import org.matrix.rustcomponents.sdk.LatestEventValue as RustLatestEventValue
 class RoomSummaryFactory(
     // AGENT-PLATFORM: the language a post's move line is worded in
     private val language: SpiralStringsLanguage,
+    private val roomInfoMapper: RoomInfoMapper, // AGENT-PLATFORM: the client's own, which words an empty chat's name
     private val contentMapper: TimelineEventContentMapper = TimelineEventContentMapper(),
-    private val roomInfoMapper: RoomInfoMapper = RoomInfoMapper(),
 ) {
     suspend fun create(room: Room): RoomSummary {
-        val roomInfo = room.roomInfo().let(roomInfoMapper::map)
+        val roomInfo = roomInfoMapper.map(room.roomInfo())
         val latestEvent = room.latestEvent().use { event ->
             when (event) {
                 is RustLatestEventValue.None -> LatestEventValue.None
@@ -47,6 +50,7 @@ class RoomSummaryFactory(
                         isSending = event.state == LatestEventValueLocalState.IS_SENDING,
                         senderId = UserId(event.sender),
                         senderProfile = event.profile.map(),
+                        spiralCall = room.spiralLatestCall(event.content), // AGENT-PLATFORM: my own ring, still sending (1.0.5)
                     )
                     // This is the same as a remote event, we just haven't received the local -> remote update yet
                     LatestEventValueLocalState.HAS_BEEN_SENT -> LatestEventValue.Remote(
@@ -55,6 +59,7 @@ class RoomSummaryFactory(
                         senderId = UserId(event.sender),
                         senderProfile = event.profile.map(),
                         isOwn = true,
+                        spiralCall = room.spiralLatestCall(event.content), // AGENT-PLATFORM: as a remote event's (1.0.5)
                     )
                 }
                 is RustLatestEventValue.Remote -> {
@@ -69,10 +74,12 @@ class RoomSummaryFactory(
                         spiralRow = room.spiralLatestToolsRow(content, event.timestamp, event.sender),
                         // AGENT-PLATFORM: a post's move reads as the SDK's line of it (spiral.19)
                         spiralMoveLine = room.spiralLatestMoveLine(content),
+                        // AGENT-PLATFORM: a call reads how it went (1.0.5). The SDK emits the room again when a decline, a join or a leave
+                        // changes Rust's answer, so the row reads it again here.
+                        spiralCall = room.spiralLatestCall(event.content),
                     )
                 }
                 is RustLatestEventValue.RemoteInvite -> LatestEventValue.RoomInvite(
-                    timestamp = event.timestamp.toLong(),
                     inviterId = event.inviter?.let(::UserId),
                     invitedProfile = event.inviterProfile.map(),
                 )
@@ -83,6 +90,11 @@ class RoomSummaryFactory(
             latestEvent = latestEvent,
         )
     }
+
+    // AGENT-PLATFORM: asked only for a call notification, as iOS asks. Null for any other latest event, and when the notification's facts
+    // aren't all on this device: the line stays «Call started» then
+    private suspend fun Room.spiralLatestCall(content: TimelineItemContent): SpiralCall? =
+        if (content is TimelineItemContent.RtcNotification) spiralLatestCall()?.map() else null
 
     // AGENT-PLATFORM: asked only for an event Element has no content for, as a post's action is; the SDK answers null for any other
     private suspend fun Room.spiralLatestMoveLine(content: EventContent): SpiralMoveLine? =

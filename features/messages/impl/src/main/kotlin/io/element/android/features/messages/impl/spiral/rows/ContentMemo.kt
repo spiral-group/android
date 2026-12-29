@@ -27,12 +27,14 @@ class ContentMemo {
         val senderProfile: ProfileDetails,
         val isEditable: Boolean,
         val eventId: EventId?,
+        // A post's or a draft's fact that it came in the clear decides whether it runs (rings-and-clear-posts-1.0.5 § B1)
+        val cameInClear: Boolean,
     )
 
     private val entries = HashMap<UniqueId, Pair<Key, TimelineItemEventContent>>()
 
     suspend fun get(id: UniqueId, event: EventTimelineItem, make: suspend () -> TimelineItemEventContent): TimelineItemEventContent {
-        val key = Key(event.content, event.sender, event.senderProfile, event.isEditable, event.eventId)
+        val key = Key(event.content, event.sender, event.senderProfile, event.isEditable, event.eventId, event.cameInClear)
         entries[id]?.let { (old, content) -> if (old == key) return content }
         return make().also { entries[id] = key to it }
     }

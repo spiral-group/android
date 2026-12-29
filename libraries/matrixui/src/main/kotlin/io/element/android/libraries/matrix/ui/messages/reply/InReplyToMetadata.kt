@@ -17,6 +17,7 @@ import io.element.android.libraries.eventformatter.api.SpiralPlainText
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.event.AudioMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
+import io.element.android.libraries.matrix.api.timeline.item.event.EmoteMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseMessageLikeContent
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseStateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.FileMessageType
@@ -28,6 +29,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.LiveLocationC
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
@@ -36,6 +38,8 @@ import io.element.android.libraries.matrix.api.timeline.item.event.RoomMembershi
 import io.element.android.libraries.matrix.api.timeline.item.event.SpiralMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerContent
+import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.UnableToDecryptContent
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
@@ -127,16 +131,26 @@ internal fun InReplyToDetails.Ready.metadata(hideImage: Boolean): InReplyToMetad
                 val thumbnailSource = when (firstMediaItem) {
                     is GalleryItemType.Image -> (firstMediaItem.content.info?.thumbnailSource ?: firstMediaItem.content.source).takeUnless { hideImage }
                     is GalleryItemType.Video -> firstMediaItem.content.info?.thumbnailSource?.takeUnless { hideImage }
-                    else -> null
+                    null,
+                    is GalleryItemType.Audio,
+                    is GalleryItemType.File,
+                    is GalleryItemType.Other -> null
                 }
                 val blurHash = when (firstMediaItem) {
                     is GalleryItemType.Image -> firstMediaItem.content.info?.blurhash
                     is GalleryItemType.Video -> firstMediaItem.content.info?.blurhash
-                    else -> null
+                    null,
+                    is GalleryItemType.Audio,
+                    is GalleryItemType.File,
+                    is GalleryItemType.Other -> null
                 }
                 val type = when (firstMediaItem) {
                     is GalleryItemType.Video -> AttachmentThumbnailType.Video
-                    else -> AttachmentThumbnailType.Image
+                    null,
+                    is GalleryItemType.Image,
+                    is GalleryItemType.Audio,
+                    is GalleryItemType.File,
+                    is GalleryItemType.Other -> AttachmentThumbnailType.Image
                 }
                 Thumbnail(
                     AttachmentThumbnailInfo(
@@ -160,9 +174,13 @@ internal fun InReplyToDetails.Ready.metadata(hideImage: Boolean): InReplyToMetad
                 )
             }
         }
-        // AGENT-PLATFORM: a notice, a post, a draft in their one line (W3 § 2.1)
+        // AGENT-PLATFORM: Spiral's own types in their one line (W3 § 2.1, SpiralPlainText): its notices, which the SDK knows as
+        // OtherMessageType, a post and a draft; Matrix's m.notice is NoticeMessageType below, its body as upstream has it
         is OtherMessageType, is SpiralMessageType -> Text(spiralLine(type, senderId, spiralOwnUserId) ?: textContent ?: eventContent.body)
-        else -> Text(textContent ?: eventContent.body)
+        is EmoteMessageType,
+        is NoticeMessageType,
+        is TextMessageType,
+        is StickerMessageType -> Text(textContent ?: eventContent.body)
     }
     is StickerContent -> Thumbnail(
         AttachmentThumbnailInfo(

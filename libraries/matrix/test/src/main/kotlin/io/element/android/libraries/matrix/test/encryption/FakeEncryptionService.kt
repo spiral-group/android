@@ -15,6 +15,7 @@ import io.element.android.libraries.matrix.api.encryption.BackupUploadState
 import io.element.android.libraries.matrix.api.encryption.EnableRecoveryProgress
 import io.element.android.libraries.matrix.api.encryption.EncryptionService
 import io.element.android.libraries.matrix.api.encryption.IdentityResetHandle
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.encryption.RecoveryState
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.tests.testutils.lambda.lambdaError
@@ -32,13 +33,24 @@ class FakeEncryptionService(
     private val resetRecoveryKeyLambda: () -> Result<String> = { Result.success(FAKE_RECOVERY_KEY) },
     private val generateRecoveryKeyLambda: () -> String = { FAKE_RECOVERY_KEY },
     private val activateRecoveryKeyLambda: () -> Result<Unit> = { Result.success(Unit) },
+    private val checkDevicesToVerifyAgainstNowLambda: () -> Unit = {}, // AGENT-PLATFORM
 ) : EncryptionService {
     private var disableRecoveryFailure: Exception? = null
     override val backupStateStateFlow: MutableStateFlow<BackupState> = MutableStateFlow(BackupState.UNKNOWN)
     override val recoveryStateStateFlow: MutableStateFlow<RecoveryState> = MutableStateFlow(RecoveryState.UNKNOWN)
     override val enableRecoveryProgressStateFlow: MutableStateFlow<EnableRecoveryProgress> = MutableStateFlow(EnableRecoveryProgress.Starting)
     override val isLastDevice: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    override val isRecovering: MutableStateFlow<Boolean> = MutableStateFlow(false) // AGENT-PLATFORM
+    override val unsaidRecoveryFailure: MutableStateFlow<RecoveryKeyException?> = MutableStateFlow(null) // AGENT-PLATFORM
     override val hasDevicesToVerifyAgainst: MutableStateFlow<AsyncData<Boolean>> = MutableStateFlow(AsyncData.Uninitialized)
+
+    // AGENT-PLATFORM
+    override fun recoveryFailureSaid() {
+        unsaidRecoveryFailure.value = null
+    }
+
+    // AGENT-PLATFORM
+    override fun checkDevicesToVerifyAgainstNow() = checkDevicesToVerifyAgainstNowLambda()
     private var waitForBackupUploadSteadyStateFlow: Flow<BackupUploadState> = flowOf()
 
     private var recoverFailure: Exception? = null
@@ -62,6 +74,13 @@ class FakeEncryptionService(
         disableRecoveryFailure = exception
     }
 
+    // AGENT-PLATFORM
+    private var checkRecoveryKeyFailure: Exception? = null
+
+    fun givenCheckRecoveryKeyFailure(exception: Exception?) {
+        checkRecoveryKeyFailure = exception
+    }
+
     fun givenRecoverFailure(exception: Exception?) {
         recoverFailure = exception
     }
@@ -81,6 +100,12 @@ class FakeEncryptionService(
 
     override suspend fun recover(recoveryKey: String): Result<Unit> = simulateLongTask {
         recoverFailure?.let { return Result.failure(it) }
+        return Result.success(Unit)
+    }
+
+    // AGENT-PLATFORM
+    override suspend fun checkRecoveryKey(recoveryKey: String): Result<Unit> = simulateLongTask {
+        checkRecoveryKeyFailure?.let { return Result.failure(it) }
         return Result.success(Unit)
     }
 

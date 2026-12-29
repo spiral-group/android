@@ -40,6 +40,11 @@ object SpiralActionRules {
         val isThreadsEnabled: Boolean,
         val isDeveloperModeEnabled: Boolean,
         val isEventPinned: Boolean,
+        /**
+         * A post's opening, Rust's answer with the room's encryption: «Change» only for one that opens (rings-and-clear-posts-1.0.5 § B3a).
+         * No default, so a caller that forgets it can't open a post sent in the clear; true for anything that isn't a post.
+         */
+        val postOpens: Boolean,
     )
 
     private val comparator = TimelineItemActionComparator()
@@ -154,7 +159,8 @@ object SpiralActionRules {
         // A draft's code, never Edit (I6 § 2.5.6); «Change» on my own post on the server, which happens in its thread (§ 2.8)
         if (content is SpiralDraftContent && content.draft != null) add(TimelineItemAction.SpiralCode)
         val isMineOnServer = item.isMine && item.isRemote
-        if (content is SpiralPostContent && isMineOnServer && permissions.canSendMessage) add(TimelineItemAction.SpiralChangePost)
+        val mayChange = isMineOnServer && permissions.canSendMessage && flags.postOpens
+        if (content is SpiralPostContent && mayChange) add(TimelineItemAction.SpiralChangePost)
         // Ending a poll needs the real power to remove, even for my own poll that hasn't gone yet
         if (item.hasRedactRight(permissions) && content is TimelineItemPollContent && !content.isEnded) add(TimelineItemAction.EndPoll)
         addPinOrUnpin(item, permissions, flags)

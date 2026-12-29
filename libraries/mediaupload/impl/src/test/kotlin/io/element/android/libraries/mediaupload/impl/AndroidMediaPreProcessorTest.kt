@@ -15,6 +15,8 @@ import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.androidutils.file.OutgoingFiles
+import io.element.android.libraries.androidutils.file.TempDirectory
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.libraries.matrix.api.media.AudioInfo
 import io.element.android.libraries.matrix.api.media.FileInfo
@@ -33,7 +35,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -41,6 +45,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class AndroidMediaPreProcessorTest : RobolectricTest() {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     @Test
     fun `orientedImageDimensions swaps width and height for 90 degree exif orientation`() {
         val (width, height) = orientedImageDimensions(
@@ -83,7 +90,6 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
         asset: Asset,
         mediaOptimizationConfig: MediaOptimizationConfig,
         sdkIntVersion: Int = Build.VERSION_CODES.P,
-        deleteOriginal: Boolean = false,
         mimeType: String = asset.mimeType,
         videoCompressor: VideoCompressor? = null, // AGENT-PLATFORM
         originalVideoReader: OriginalVideoReader = AndroidOriginalVideoReader(InstrumentationRegistry.getInstrumentation().context), // AGENT-PLATFORM
@@ -99,13 +105,11 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
         val result = sut.process(
             uri = file.toUri(),
             mimeType = mimeType,
-            deleteOriginal = deleteOriginal,
+            into = OutgoingFiles(temporaryFolder.root).newDirectory(),
             mediaOptimizationConfig = mediaOptimizationConfig,
         )
         val data = result.getOrThrow()
         assertThat(data.file.path).endsWith(asset.filename)
-        // AGENT-PLATFORM: the pre-processor never deletes its caller's temporary source; the output is in the job's own folder
-        assertThat(data.file.parentFile?.parentFile?.name).isEqualTo("uploads")
         return data
     }
 
@@ -239,7 +243,6 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
                 compressImages = false,
                 videoCompressionPreset = VideoCompressionPreset.STANDARD,
             ),
-            deleteOriginal = true,
         )
         val info = mediaUploadInfo as MediaUploadInfo.Image
         assertThat(info.thumbnailFile).isNotNull()
@@ -342,7 +345,6 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
                 compressImages = false,
                 videoCompressionPreset = VideoCompressionPreset.STANDARD,
             ),
-            deleteOriginal = true,
         )
         val info = mediaUploadInfo as MediaUploadInfo.Image
         assertThat(info.thumbnailFile).isNotNull()
@@ -540,7 +542,7 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
 
     // AGENT-PLATFORM
     private fun failingVideoCompressor() = object : VideoCompressor(InstrumentationRegistry.getInstrumentation().context) {
-        override fun compress(uri: Uri, videoCompressionPreset: VideoCompressionPreset, dir: File): Flow<VideoTranscodingEvent> =
+        override fun compress(uri: Uri, videoCompressionPreset: VideoCompressionPreset, into: TempDirectory): Flow<VideoTranscodingEvent> =
             flow { throw IllegalStateException("No decoder for this video") }
     }
 
@@ -620,7 +622,7 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
         val result = sut.process(
             uri = file.toUri(),
             mimeType = MimeTypes.PlainText,
-            deleteOriginal = false,
+            into = OutgoingFiles(temporaryFolder.root).newDirectory(),
             mediaOptimizationConfig = MediaOptimizationConfig(
                 compressImages = true,
                 videoCompressionPreset = VideoCompressionPreset.STANDARD,
@@ -640,7 +642,7 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
     ) = AndroidMediaPreProcessor(
         context = context,
         thumbnailFactory = ThumbnailFactory(context, FakeBuildVersionSdkIntProvider(sdkIntVersion)),
-        imageCompressor = ImageCompressor(context, testCoroutineDispatchers()),
+        imageCompressor = ImageCompressor(testCoroutineDispatchers()),
         videoCompressor = videoCompressor, // AGENT-PLATFORM
         coroutineDispatchers = testCoroutineDispatchers(),
         originalVideoReader = originalVideoReader, // AGENT-PLATFORM

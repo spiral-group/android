@@ -8,16 +8,20 @@ package io.element.android.features.spiralcall.impl.ui
 
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +51,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -58,11 +63,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.roundToIntRect
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.spiralcall.core.SeatNote
 import io.element.android.features.spiralcall.core.VideoSource
+import io.element.android.features.spiralcall.impl.ui.voice.CallTileEdge
+import io.element.android.features.spiralcall.impl.ui.voice.FaceInAura
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
@@ -88,6 +96,9 @@ private val TILE_CORNER = 16.dp // raw: iOS's call shapes
 // iOS's 80 pt gives four tiles on its usual phone; 76 dp keeps four on a 360 dp Android phone
 private val MIN_PICTURE_TILE = 76.dp
 private val MIN_FACE_TILE = 76.dp
+
+/** The gap between two pages, so that nothing of the next one stands in it. */
+private val VOICE_ROOM = TILE_SPACING
 private val STAGE_FACE = 120.dp
 private val STRIP_FACE = 64.dp
 
@@ -117,7 +128,7 @@ internal fun GroupFocusStage(
             AnimatedContent(
                 targetState = group.stage,
                 contentKey = { it?.userId },
-                transitionSpec = { fadeIn(tween(STAGE_FADE_MS)) togetherWith fadeOut(tween(STAGE_FADE_MS)) },
+                transitionSpec = { stageFade() },
                 label = "stage",
                 modifier = stageModifier.onGloballyPositioned { coordinates ->
                     val bounds = coordinates.boundsInWindow().roundToIntRect()
@@ -168,21 +179,40 @@ internal fun GroupFocusStage(
     }
 }
 
-/** Spotlight: the room's name and the call's status, the staged face large in the middle, the strip of the others' at the foot. */
+/**
+ * Spotlight: the room's name and the call's status, the staged face large in the middle, the strip of the others' at the foot. [overStage]
+ * stands over the faces, under the name.
+ */
 @Composable
-internal fun GroupSpotlight(group: GroupCallState, modifier: Modifier = Modifier, header: @Composable () -> Unit) {
+internal fun GroupSpotlight(
+    group: GroupCallState,
+    modifier: Modifier = Modifier,
+    overStage: @Composable BoxScope.() -> Unit = {},
+    header: @Composable () -> Unit,
+) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         header()
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Faces(group, Modifier.fillMaxSize())
+            overStage()
+        }
+    }
+}
+
+@Composable
+private fun Faces(group: GroupCallState, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             // A long name at large type scrolls rather than run under the strip
-            Box(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+            Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 AnimatedContent(
                     targetState = group.stage,
                     contentKey = { it?.userId },
-                    transitionSpec = { fadeIn(tween(STAGE_FADE_MS)) togetherWith fadeOut(tween(STAGE_FADE_MS)) },
+                    transitionSpec = { stageFade() },
                     label = "stage",
                 ) { seat ->
-                    if (seat != null) FaceSeat(seat, STAGE_FACE, isLarge = true, Modifier.padding(horizontal = 24.dp))
+                    // The scroll clips what it holds, and the fade while it runs: the Aura has its room in both
+                    if (seat != null) FaceSeat(seat, STAGE_FACE, isLarge = true, Modifier.padding(horizontal = 24.dp, vertical = 20.dp))
                 }
             }
         }
@@ -222,7 +252,13 @@ private fun SeatStrip(
         val arrangement = if (pages.size == 1) Arrangement.spacedBy(TILE_SPACING, Alignment.CenterHorizontally) else Arrangement.spacedBy(TILE_SPACING)
         if (isVertical) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                VerticalPager(state = pager, pageSpacing = TILE_SPACING, modifier = Modifier.weight(1f, fill = false), key = { it }) { index ->
+                VerticalPager(
+                    state = pager,
+                    contentPadding = PaddingValues(vertical = VOICE_ROOM),
+                    pageSpacing = TILE_SPACING,
+                    modifier = Modifier.weight(1f, fill = false).withVoiceRoom(isVertical = true),
+                    key = { it },
+                ) { index ->
                     Column(
                         verticalArrangement = if (pages.size ==
                             1) {
@@ -239,7 +275,13 @@ private fun SeatStrip(
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                HorizontalPager(state = pager, pageSpacing = TILE_SPACING, key = { it }) { index ->
+                HorizontalPager(
+                    state = pager,
+                    contentPadding = PaddingValues(horizontal = VOICE_ROOM),
+                    pageSpacing = TILE_SPACING,
+                    modifier = Modifier.withVoiceRoom(isVertical = false),
+                    key = { it },
+                ) { index ->
                     Row(horizontalArrangement = arrangement, verticalAlignment = Alignment.Top, modifier = Modifier.width(length)) {
                         pages[index].forEach { tile(it, tileLength) }
                     }
@@ -248,6 +290,16 @@ private fun SeatStrip(
             }
         }
     }
+}
+
+/** A pager clips its two ends, where the first and the last tile's voice is drawn past them: longer by [VOICE_ROOM] at each, in the same place. */
+private fun Modifier.withVoiceRoom(isVertical: Boolean): Modifier = layout { measurable, constraints ->
+    val room = VOICE_ROOM.roundToPx()
+    val wide = if (isVertical) constraints.offset(vertical = 2 * room) else constraints.offset(horizontal = 2 * room)
+    val placeable = measurable.measure(wide)
+    val x = if (isVertical) 0 else room
+    val y = if (isVertical) room else 0
+    layout(placeable.width - 2 * x, placeable.height - 2 * y) { placeable.place(-x, -y) }
 }
 
 /** One dot a page, the current one stronger. Only a mark: a swipe turns the page, and TalkBack swipes the strip itself. */
@@ -290,7 +342,8 @@ internal fun PausedVeil(isCompact: Boolean, modifier: Modifier = Modifier) {
 
 /**
  * A person's picture (iOS `NativeCallVideoTileView`): their camera filling the frame or their screen fitting it, ours mirrored;
- * with no picture their avatar. Their name on a label at the foot, the muted mark before it; a ring while they speak.
+ * with no picture their avatar. Their name on a label at the foot, the muted mark before it; over it all the tile's edge, which their voice
+ * bends, camera or not.
  */
 @Composable
 private fun PictureSeat(
@@ -307,54 +360,67 @@ private fun PictureSeat(
     val name = seatName(seat)
     val note = seat.note?.let { noteText(it) }
     // Over a picture the label says what the picture can't: a hold, a reconnect, or media that can't be decrypted yet
-    val caption = listOfNotNull(name, note.takeIf { seat.note != SeatNote.CONNECTING }).joinToString(" · ")
+    val caption = listOfNotNull(name, note.takeIf { seat.note != SeatNote.CONNECTING })
+        .joinToString(stringResource(SpiralStrings.common_call_length_separator))
     val description = listOfNotNull(
         name,
         note,
         stringResource(SpiralStrings.screen_native_call_camera_off).takeIf { seat.video == null },
         stringResource(SpiralStrings.screen_native_call_video_paused).takeIf { seat.isStreamPaused },
         stringResource(SpiralStrings.a11y_native_call_participant_muted).takeIf { seat.isMuted },
+        seat.heardIn?.let { heardInText(it) },
     ).joinToString(", ")
     val speaking = stringResource(SpiralStrings.a11y_native_call_participant_speaking)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(colors.control)
-            .clearAndSetSemantics {
-                contentDescription = description
-                if (seat.isSpeaking) stateDescription = speaking
-            },
-    ) {
-        val picture = seat.video
-        if (picture != null) {
-            video(picture, VideoLook(mirror = seat.isLocal && isOwnPictureMirrored, inFrame = true), Modifier.fillMaxSize())
-        } else {
-            SeatAvatar(seat, avatarSize, Modifier.align(Alignment.Center))
-        }
-        if (seat.isStreamPaused) PausedVeil(isCompact = isCompact, modifier = Modifier.fillMaxSize())
-        Row(
+    Box(modifier) {
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(if (isCompact) 4.dp else 8.dp)
-                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(percent = 50)) // raw: iOS's label over a picture
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .fillMaxSize()
+                .clip(shape)
+                .background(colors.control)
+                .clearAndSetSemantics {
+                    contentDescription = description
+                    if (seat.isSpeaking) stateDescription = speaking
+                },
         ) {
-            if (seat.isMuted) Icon(imageVector = CompoundIcons.MicOffSolid(), contentDescription = null, tint = colors.onSolid, modifier = Modifier.size(12.dp))
-            Text(
-                text = caption,
-                style = if (isCompact) ElementTheme.typography.fontBodyXsMedium else ElementTheme.typography.fontBodySmMedium,
-                color = colors.onSolid,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val picture = seat.video
+            if (picture != null) {
+                video(picture, VideoLook(mirror = seat.isLocal && isOwnPictureMirrored, inFrame = true), Modifier.fillMaxSize())
+            } else {
+                SeatAvatar(seat, avatarSize, Modifier.align(Alignment.Center))
+            }
+            if (seat.isStreamPaused) PausedVeil(isCompact = isCompact, modifier = Modifier.fillMaxSize())
+            seat.heardIn?.let { HeardInBadge(it, Modifier.align(Alignment.TopStart).padding(if (isCompact) 4.dp else 12.dp), isCompact) }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(if (isCompact) 4.dp else 8.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(percent = 50)) // raw: iOS's label over a picture
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (seat.isMuted) {
+                    Icon(
+                        imageVector = CompoundIcons.MicOffSolid(),
+                        contentDescription = null,
+                        tint = colors.onSolid,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Text(
+                    text = caption,
+                    style = if (isCompact) ElementTheme.typography.fontBodyXsMedium else ElementTheme.typography.fontBodySmMedium,
+                    color = colors.onSolid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        if (seat.isSpeaking) Box(Modifier.fillMaxSize().border(3.dp, colors.onSolid, shape))
+        CallTileEdge(seat.userId, corner, Modifier.matchParentSize(), callVoiceColor())
     }
 }
 
-/** A person's face (iOS `NativeCallPersonFace`, `NativeCallStripFace`): their avatar in a ring while they speak, their name and state under it. */
+/** A person's face (iOS `NativeCallPersonFace`, `NativeCallStripFace`): their avatar in the Aura of their voice, their name and state under it. */
 @Composable
 private fun FaceSeat(seat: SeatState, size: Dp, isLarge: Boolean, modifier: Modifier = Modifier) {
     val colors = callColors()
@@ -362,16 +428,17 @@ private fun FaceSeat(seat: SeatState, size: Dp, isLarge: Boolean, modifier: Modi
     val note = seat.note?.let { noteText(it) }
     val speaking = stringResource(SpiralStrings.a11y_native_call_participant_speaking)
     val muted = stringResource(SpiralStrings.a11y_native_call_participant_muted)
+    val heardIn = seat.heardIn?.let { heardInText(it) }
     Column(
         modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = listOfNotNull(name, note, muted.takeIf { seat.isMuted }).joinToString(", ")
+            contentDescription = listOfNotNull(name, note, muted.takeIf { seat.isMuted }, heardIn).joinToString(", ")
             if (seat.isSpeaking) stateDescription = speaking
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // The ring's room is kept while nobody speaks: the face never moves when it appears
-        Box(modifier = Modifier.border(3.dp, if (seat.isSpeaking) colors.ring else Color.Transparent, CircleShape).padding(if (isLarge) 10.dp else 5.dp)) {
-            SeatAvatar(seat, size)
+        Box {
+            FaceInAura(seat.userId, Modifier.padding(if (isLarge) 10.dp else 5.dp)) { SeatAvatar(seat, size) }
+            seat.heardIn?.let { HeardInBadge(it, Modifier.align(Alignment.BottomEnd).clearAndSetSemantics {}, isCompact = !isLarge) }
         }
         Row(
             modifier = Modifier
@@ -419,7 +486,7 @@ private fun SeatAvatar(seat: SeatState, size: Dp, modifier: Modifier = Modifier)
 private fun seatName(seat: SeatState): String = seat.name ?: stringResource(CommonStrings.common_you)
 
 @Composable
-private fun noteText(note: SeatNote): String = stringResource(
+internal fun noteText(note: SeatNote): String = stringResource(
     when (note) {
         SeatNote.CONNECTING -> SpiralStrings.screen_native_call_participant_connecting
         SeatNote.WAITING_FOR_KEYS -> SpiralStrings.screen_native_call_participant_waiting_for_keys
@@ -429,6 +496,10 @@ private fun noteText(note: SeatNote): String = stringResource(
 )
 
 private const val STAGE_FADE_MS = 300
+
+/** As large as each is: a name's width changes, and nothing is clipped meanwhile. */
+private fun AnimatedContentTransitionScope<*>.stageFade(): ContentTransform =
+    fadeIn(tween(STAGE_FADE_MS)) togetherWith fadeOut(tween(STAGE_FADE_MS)) using SizeTransform(clip = false)
 
 /** Whether a screen reader explores the screen by touch (TalkBack), followed as it is turned on and off. */
 @Composable

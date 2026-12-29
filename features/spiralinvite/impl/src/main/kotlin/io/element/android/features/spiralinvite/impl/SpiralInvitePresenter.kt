@@ -48,6 +48,10 @@ data class SpiralInviteState(
     val isFailed: Boolean,
     val showsFailure: Boolean,
     val seats: ImmutableList<InviteSeat>,
+    /** How many came by an unlimited link; `null` for a link with seats, or one still read. */
+    val count: InvitedCount?,
+    /** `null` while what is shown was read, or is read for the first time. */
+    val outdated: Outdated?,
     /** What Share and a free seat hand over, inside the share message; none once every seat is used. */
     val shareUrl: String?,
     /** The share message's second line, for a recipient on an iPhone: the App Clip's link, in a build that has it. */
@@ -65,13 +69,16 @@ sealed interface SpiralInviteEvent {
 
 /**
  * Invite to Spiral (W5 § 14, iOS `InvitePeopleScreenViewModel`): who invited the person is read beside the link, so the chain's top comes
- * with the page even when the link fails; then who came by the link, names and avatars from the homeserver, all at once. The link the
+ * with the page even when the link fails; then who came by the link, with the homeserver's profiles of those the page shows. The link the
  * page copies and shares is the one this build makes from the token, and the server's URL must say the same: else, or for a token outside
  * the link grammar, the read failed (A16 § 6.7).
+ *
+ * What was read before of an unlimited link is there from the first frame ([InviteStore]); a read that fails then leaves it, and says so.
  */
 @Inject
 class SpiralInvitePresenter(
     private val platform: AgentPlatformClient,
+    private val store: InviteStore,
     private val matrixClient: MatrixClient,
     private val spiralLinks: SpiralLinks,
     private val clipboardHelper: ClipboardHelper,
@@ -81,33 +88,47 @@ class SpiralInvitePresenter(
     override fun present(): SpiralInviteState {
         val me by matrixClient.userProfile.collectAsState()
         var attempt by remember { mutableIntStateOf(0) }
-        var link by remember { mutableStateOf<InviteLink?>(null) }
-        var isLoading by remember { mutableStateOf(true) }
+        var isReading by remember { mutableStateOf(true) }
+        var isJoinedReading by remember { mutableStateOf(true) }
         var isFailed by remember { mutableStateOf(false) }
         var showsFailure by remember { mutableStateOf(false) }
-        var invitedBy by remember { mutableStateOf<MatrixUser?>(null) }
-        var joined by remember { mutableStateOf<List<MatrixUser>>(emptyList()) }
-        var isJoinedLoading by remember { mutableStateOf(true) }
+        // What the page of an unlimited link showed last is there from the first frame; a link with seats is read from nothing
+        var link by remember { mutableStateOf(store.link) }
+        var invitedBy by remember { mutableStateOf(store.invitedBy) }
+        var seated by remember { mutableStateOf<List<MatrixUser>>(emptyList()) }
+        var outdated by remember { mutableStateOf<Outdated?>(null) }
 
         LaunchedEffect(attempt) {
-            isLoading = true
+            isReading = true
+            isJoinedReading = true
             isFailed = false
+            if (outdated != null) outdated = Outdated.Reading
             coroutineScope {
                 val inviter = async { readInviter() }
                 val read = readLink()
                 // A retry keeps a name already shown while the profile is read again
                 inviter.await()?.let { invitedBy = it }
-                if (read == null) {
+                val known = read ?: link
+                if (known == null) {
                     isFailed = true
                     showsFailure = true
-                    isLoading = false
-                    isJoinedLoading = false
+                    isReading = false
+                    isJoinedReading = false
                     return@coroutineScope
                 }
-                link = read
-                isLoading = false
-                joined = readJoined() ?: joined
-                isJoinedLoading = false
+                link = known
+                isReading = false
+                if (known.isUnlimited) {
+                    store.keep(known, invitedBy)
+                    val isJoinedRead = store.readNewest(faces = known.faces)
+                    // Who came was never read: their count says so
+                    outdated = Outdated.Failed.takeIf { (read == null || !isJoinedRead) && store.joined != null }
+                } else {
+                    store.clear()
+                    outdated = null
+                    seated = readSeated(known) ?: seated
+                }
+                isJoinedReading = false
             }
         }
 
@@ -127,16 +148,24 @@ class SpiralInvitePresenter(
             }
         }
 
+        val shownLink = link
+        val joined = store.joined
         return SpiralInviteState(
             me = me,
             invitedBy = invitedBy,
-            link = link,
-            isLoading = isLoading,
+            link = shownLink,
+            isLoading = shownLink == null && isReading,
             isFailed = isFailed,
             showsFailure = showsFailure,
-            seats = InviteSeats.seats(link, joined, isLoading, isJoinedLoading).toImmutableList(),
-            shareUrl = link?.takeUnless { it.isExhausted }?.url,
-            shareAppClipUrl = link?.takeUnless { it.isExhausted }?.appClipUrl,
+            count = shownLink?.takeIf { it.isUnlimited }?.let { countOf(it, joined, isJoinedReading) },
+            outdated = outdated,
+            seats = if (shownLink?.isUnlimited == true) {
+                unlimitedSeats(shownLink, joined, isJoinedReading)
+            } else {
+                InviteSeats.seats(shownLink, seated, isLoading = shownLink == null && isReading, isJoinedLoading = isJoinedReading)
+            }.toImmutableList(),
+            shareUrl = shownLink?.takeUnless { it.isExhausted }?.url,
+            shareAppClipUrl = shownLink?.takeUnless { it.isExhausted }?.appClipUrl,
             eventSink = ::handle,
         )
     }
@@ -157,11 +186,24 @@ class SpiralInvitePresenter(
         return profileOf(UserId(id))
     }
 
-    /** Who came by the link, newest first; `null` when the list couldn't be read (their seats then count as taken). */
-    private suspend fun readJoined(): List<MatrixUser>? {
+    /** Who came by a link with seats, newest first; `null` when the list couldn't be read (their seats then count as taken). */
+    private suspend fun readSeated(link: InviteLink): List<MatrixUser>? {
         val answer = runCatchingExceptions { platform.me.listJoined() }.getOrNull() as? AgentPlatformResult.Success ?: return null
-        val ids = answer.value.joined.map { it.userId }.filter(MatrixPatterns::isUserId).map(::UserId)
-        return coroutineScope { ids.map { async { profileOf(it) } }.awaitAll() }
+        val people = answer.value.toJoinedPeople().people.take(link.faces)
+        return coroutineScope { people.map { async { profileOf(it.userId) } }.awaitAll() }
+    }
+
+    private fun unlimitedSeats(link: InviteLink, joined: JoinedPeople?, isJoinedReading: Boolean): List<InviteSeat> = InviteSeats.unlimited(
+        // A list that failed holds no place for anybody: nobody knows who
+        used = if (isJoinedReading) link.used else 0,
+        newest = joined?.people?.take(link.faces)?.map { store.userOf(it.userId) },
+    )
+
+    /** From the list alone: the link counts seats, also of those whose account is gone. */
+    private fun countOf(link: InviteLink, joined: JoinedPeople?, isJoinedReading: Boolean): InvitedCount = when {
+        joined != null -> InvitedCount.Known(joined.shownTotal)
+        isJoinedReading -> InvitedCount.Reading(hasPeople = link.used > 0)
+        else -> InvitedCount.Failed
     }
 
     private suspend fun profileOf(userId: UserId): MatrixUser = matrixClient.getProfile(userId).getOrNull() ?: MatrixUser(userId)
@@ -176,5 +218,5 @@ internal fun InviteResponse.toLink(spiralLinks: SpiralLinks): InviteLink? {
     val route = spiralLinks.inviteRoute(token) ?: return null
     val url = spiralLinks.webUrl(route) ?: return null
     if (url != this.url) return null
-    return InviteLink(url = url, used = used, maxUses = maxUses, appClipUrl = spiralLinks.appClipUrl(route))
+    return InviteLink(url = url, used = used, maxUses = maxUses, appClipUrl = spiralLinks.appClipUrl(route), isUnlimited = unlimited == true)
 }

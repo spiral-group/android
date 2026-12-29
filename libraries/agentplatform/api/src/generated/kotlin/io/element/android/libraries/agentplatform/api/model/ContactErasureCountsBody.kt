@@ -69,8 +69,4 @@ data class ContactErasureCountsBody(
      */
     @SerialName("transcript_lines")
     val transcriptLines: Int,
-    /**
-     * Device verifications the contact requested of the agents, deleted.
-     */
-    val verifications: Int,
 )

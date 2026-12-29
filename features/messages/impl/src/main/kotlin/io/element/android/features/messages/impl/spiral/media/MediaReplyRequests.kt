@@ -43,7 +43,7 @@ class MediaReplyRequests {
 /** Whether a request is for the chat's own screen (the live timeline, or a focus on one event), not a thread's. */
 fun MediaReplyRequest.isForMainTimeline(): Boolean = when (timelineMode) {
     Timeline.Mode.Live, is Timeline.Mode.FocusedOnEvent -> true
-    else -> false
+    Timeline.Mode.Media, Timeline.Mode.PinnedEvents, is Timeline.Mode.Thread -> false
 }
 
 /** Whether a request is for the thread of [threadRootId]. */
@@ -62,6 +62,6 @@ fun MediaViewerEntryPoint.MediaViewerMode.composerTimelineMode(): Timeline.Mode?
     }
     return when (timelineMode) {
         Timeline.Mode.Live, is Timeline.Mode.FocusedOnEvent, is Timeline.Mode.Thread -> timelineMode
-        else -> null
+        Timeline.Mode.Media, Timeline.Mode.PinnedEvents, null -> null
     }
 }

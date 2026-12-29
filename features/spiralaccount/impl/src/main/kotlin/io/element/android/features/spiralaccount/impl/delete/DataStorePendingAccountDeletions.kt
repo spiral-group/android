@@ -16,6 +16,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import io.element.android.features.spiralaccount.api.PendingAccountDeletions
 import io.element.android.libraries.androidutils.hash.hash
+import io.element.android.libraries.androidutils.preferences.DefaultPreferencesCorruptionHandlerFactory
 import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +30,12 @@ class DataStorePendingAccountDeletions(
     @ApplicationContext context: Context,
     @AppCoroutineScope appCoroutineScope: CoroutineScope,
 ) : PendingAccountDeletions {
-    private val store = PreferenceDataStoreFactory.create(scope = appCoroutineScope, migrations = emptyList()) {
+    // A corrupt file reads as empty, as Element's own stores do: a lost mark shows the plain signed-out page, never a crash at every start
+    private val store = PreferenceDataStoreFactory.create(
+        corruptionHandler = DefaultPreferencesCorruptionHandlerFactory.replaceWithEmpty(),
+        scope = appCoroutineScope,
+        migrations = emptyList(),
+    ) {
         context.preferencesDataStoreFile("spiral_pending_account_deletions")
     }
 

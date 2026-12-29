@@ -44,6 +44,11 @@ class LoggedInFlowNodeInviteWelcomeTest {
     private val welcome = LoggedInFlowNode.NavTarget.InviteWelcome(emma)
 
     @Test
+    fun `the welcome's target, which the navigation logs, names nobody`() {
+        assertThat(welcome.toString()).isEqualTo("InviteWelcome(inviter=Inviter)")
+    }
+
+    @Test
     fun `an owed welcome waits for the first run to settle, then covers the open room, and goes when closed`() = runTest {
         val fixture = LoggedInFlowNodeFixture(this, FakeHomeTabSelector(showRootResult = { _, _ -> }), firstRun = firstRun)
         val node = fixture.createNode()

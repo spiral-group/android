@@ -38,6 +38,8 @@ They are copied into libraries/spiral-strings as `spiral_<name>`, in upstream's 
 whose table has the key, as the override of Element's own has them.
 `$copies_from`: {name: git revision} for a copy that upstream has since deleted: it is read from the last release of
 Element's that had it, so a Spiral screen keeps upstream's words and translations.
+`$lost_since`: a release from before Element's string sync dropped translations of texts it still shows (2026-12-14: «Chats», «Mark as
+read» in English in up to 32 languages). Each one whose English is still the same is put back as an override, until upstream has it again.
 
 Python 3 standard library only.
 """
@@ -327,8 +329,10 @@ class Upstream:
 
     The content is a string's text, a plural's {category: text}, or None for a text with markup."""
 
-    def __init__(self, resources, retired=None):
+    def __init__(self, resources, retired=None, before=None):
         self.resources = resources
+        # The Upstream of $lost_since, or None.
+        self.before = before
         # {name: Upstream}: where a copy that upstream deleted is read from ($copies_from).
         self.retired = retired or {}
 
@@ -388,6 +392,17 @@ class Upstream:
         if isinstance(content, dict):
             return {category: from_android_text(text) for category, text in content.items()}
         return None if content is None else from_android_text(content)
+
+    def lost(self, directory):
+        """{name: text} of the translations `before` had and this one hasn't, where the English text is still the same."""
+        if self.before is None or directory == "values":
+            return {}
+        base, own = self.resources.get("values", {}), self.resources.get(directory, {})
+        return {
+            name: from_android_text(content)
+            for name, (tag, content) in self.before.resources.get(directory, {}).items()
+            if tag == "string" and content is not None and name in base and name not in own and base[name] == self.before.resources["values"].get(name)
+        }
 
     def tag(self, name):
         return self.resources.get("values", {}).get(name, (None, None))[0]
@@ -566,6 +581,10 @@ def convert(ios, upstream, overrides, source="agent-x-ios"):
             else:
                 override_strings[stem] = strings[key][0]
 
+        # Not where a rule rewrites Element's words: the rule reads what upstream has now, and the old words would stand as they were
+        override_strings.update({
+            name: text for name, text in upstream.lost(directory).items() if name not in override_strings and name not in overrides
+        })
         untranslatable = set()
         for name, rule in overrides.items():
             if name.startswith("$"):
@@ -703,6 +722,8 @@ def main():
             if revision not in revisions:
                 revisions[revision] = Upstream.read_revision(ROOT, revision)
             upstream.retired[name] = revisions[revision]
+        if revision := overrides.get("$lost_since"):
+            upstream.before = Upstream.read_revision(ROOT, revision)
         out = convert(ios, upstream, overrides, source_of(args.ios))
     except ConversionError as error:
         sys.exit(f"ios_to_android: {error}")

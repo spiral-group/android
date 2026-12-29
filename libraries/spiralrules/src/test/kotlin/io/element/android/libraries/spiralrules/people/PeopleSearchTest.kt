@@ -8,8 +8,6 @@ package io.element.android.libraries.spiralrules.people
 
 import com.google.common.truth.Expect
 import com.google.common.truth.Truth.assertThat
-import io.element.android.libraries.spiralrules.flag
-import io.element.android.libraries.spiralrules.rows
 import io.element.android.libraries.spiralrules.text
 import io.element.android.libraries.spiralrules.vectors
 import kotlinx.serialization.json.jsonArray
@@ -22,37 +20,15 @@ class PeopleSearchTest {
 
     private val search = PeopleSearch("spiral.md")
 
-    /** W10 § 9.2. */
+    /** W10 § 9.2: a bare handle. Who is a person is Rust's (`spiral_account_kind`), with its own vectors. */
     @Test
-    fun `people only and bare handles`() {
+    fun `bare handles`() {
         val cases = vectors("people_search.json").jsonArray.map { it.jsonObject }
-        assertThat(cases).hasSize(15)
+        assertThat(cases).hasSize(5)
         for (case in cases) {
-            val id = case["id"].text
-            if (id != null) {
-                expect.withMessage(id).that(search.isServiceAccount(id)).isEqualTo(case["service"].flag)
-            } else {
-                val expected = case["resolves"].text.takeUnless { it == "not a bare handle" }
-                expect.withMessage("$case").that(search.resolveBareHandle(case["query"].text!!)).isEqualTo(expected)
-            }
+            val expected = case["resolves"].text.takeUnless { it == "not a bare handle" }
+            expect.withMessage("$case").that(search.resolveBareHandle(case["query"].text!!)).isEqualTo(expected)
         }
-    }
-
-    /** W12 § 13. */
-    @Test
-    fun `bridge users`() {
-        val cases = vectors("feed.json").jsonObject.getValue("bridgeUsers").rows
-        assertThat(cases).hasSize(8)
-        for ((id, isBridge) in cases) {
-            expect.withMessage("$id").that(SpiralBridgeUsers.isBridgeUser(id.text!!)).isEqualTo(isBridge.flag)
-        }
-    }
-
-    @Test
-    fun `what isn't an MXID is nobody's account`() {
-        assertThat(search.isServiceAccount("spiral")).isFalse()
-        assertThat(search.isServiceAccount("@spiral")).isFalse()
-        assertThat(search.isServiceAccount("")).isFalse()
     }
 
     @Test

@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -22,20 +26,32 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.ProvideThemeColors
@@ -48,6 +64,7 @@ import io.element.android.libraries.designsystem.theme.components.Button
 import io.element.android.libraries.designsystem.theme.components.ButtonSize
 import io.element.android.libraries.designsystem.theme.components.CircularProgressIndicator
 import io.element.android.libraries.designsystem.theme.components.Icon
+import io.element.android.libraries.designsystem.theme.components.IconButton
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -56,9 +73,14 @@ import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.spiral.timeline.PostShape
 import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
 import io.element.android.libraries.ui.strings.CommonStrings
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 
 private const val DRAFT_MAX_WIDTH_DP = 316
+
+/** The test tag of a draft face's Retry, whichever way it is drawn. */
+internal const val DRAFT_RETRY_TAG = "spiral-draft-retry"
 
 /** A draft's card state, shared by its bubble and the line under it (I6 § 2.5 item 4): its row works it out once and provides it. */
 @Suppress("CompositionLocalAllowlist") // Upstream's row draws the bubble and the line under it apart; the state reaches both only this way
@@ -79,6 +101,11 @@ private fun draftRefusal(state: SpiralDraftCardState): String? = when (state.ver
     SpiralDraftCardState.Verdict.TooLarge -> stringResource(SpiralStrings.screen_room_interactive_post_too_large_to_send)
     SpiralDraftCardState.Verdict.BadDigest -> stringResource(SpiralStrings.screen_room_interactive_draft_bad_digest)
     SpiralDraftCardState.Verdict.Failed -> stringResource(CommonStrings.error_unknown)
+    SpiralDraftCardState.Verdict.SentInClear -> stringResource(SpiralStrings.screen_post_not_opened_unencrypted)
+    // Its file is gone from the server: nothing will open it again (iOS, 1.0.5 large posts)
+    SpiralDraftCardState.Verdict.FileGone -> stringResource(SpiralStrings.screen_room_interactive_draft_file_gone)
+    // Its file couldn't be read now: the face says so, with Retry; nothing under the bubble claims more
+    SpiralDraftCardState.Verdict.Unavailable -> null
     SpiralDraftCardState.Verdict.Checking, SpiralDraftCardState.Verdict.Sendable ->
         if (state.isUnchecked) stringResource(SpiralStrings.screen_room_interactive_draft_live_post_unknown) else null
 }
@@ -212,47 +239,278 @@ private fun DraftPreviewInTheme(title: String, version: String?, state: SpiralDr
     val ref = state.preview
     val isChecking = state.verdict == SpiralDraftCardState.Verdict.Checking
     if (timeline == null || ref == null) {
-        DraftFace(title, version, isChecking = isChecking, size)
+        // Nothing to open: no preview to retry; a file that couldn't be read is read again
+        val fileUnavailable = state.verdict == SpiralDraftCardState.Verdict.Unavailable
+        val face = draftFace(title, version, opens = false, needsNewerApp = false, startsRanOut = false, isStarting = false, fileUnavailable)
+        DraftFace(face, title, isChecking = isChecking, size, onRetry = { state.eventSink(SpiralDraftCardEvent.RetryRead) })
         return
     }
-    // The same box before, while and after the app starts, so nothing moves; a start that keeps failing leaves the face (§ 2.5)
+    // The same box before, while and after the app starts, so nothing moves; a start that keeps failing leaves the face (§ 2.5), which
+    // says so with Retry once the preview's own restarts ran out (1.0.5, iOS `DraftPreview.offersRetry`)
     val shape = Modifier.size(size.width.dp, size.height.dp).clip(LocalSpiralPostFit.current.shape)
     timeline.Post(ref, shape, onLongClick) { cover ->
         // A runtime this app doesn't carry still goes: the post asks for it, and newer apps play it (as iOS sends it,
         // `TimelineViewModel+InteractiveDraft.swift:68-70`); the face says why it doesn't play here
-        val note = stringResource(SpiralStrings.spiral_app_needs_update).takeIf { cover.needsNewerApp }
-        DraftFace(title, version, isChecking = cover.isLoading, size, note)
+        val face = draftFace(
+            title = title,
+            version = version,
+            opens = true,
+            needsNewerApp = cover.needsNewerApp,
+            startsRanOut = cover.failure != null,
+            isStarting = cover.isLoading,
+            fileUnavailable = false,
+        )
+        DraftFace(face, title, isChecking = cover.isLoading, size, onRetry = { timeline.retry(ref) })
     }
 }
 
+/** [SpiralDraftFace.of] in the reader's words. */
+@Composable
+private fun draftFace(
+    title: String,
+    version: String?,
+    opens: Boolean,
+    needsNewerApp: Boolean,
+    startsRanOut: Boolean,
+    isStarting: Boolean,
+    fileUnavailable: Boolean,
+): SpiralDraftFace {
+    val labelFormat = stringResource(SpiralStrings.a11y_spiral_app_post)
+    val words = SpiralDraftFace.Words(
+        needsNewerApp = stringResource(SpiralStrings.spiral_app_needs_update),
+        failedToStart = stringResource(SpiralStrings.screen_post_failed_to_start),
+        tryLater = stringResource(SpiralStrings.screen_post_try_again_later),
+        label = { labelFormat.format(it) },
+    )
+    return SpiralDraftFace.of(title, version, opens, needsNewerApp, startsRanOut, isStarting, fileUnavailable, words)
+}
+
+/** Retry alone, on a face too short for anything beside it: its words no larger than this, so it stays inside the face, off Send. */
+private const val RETRY_ALONE_MAX_FONT_SCALE = 1.3f
+
 /**
- * The draft's face at its shape: the posts' icon, the title, and [note] under it (why it doesn't play here); the posts' spinner while the
- * verdict is worked out. TalkBack reads the title, the version and the note.
+ * The draft's face at its shape: the posts' icon, the title, and its [face]'s note under it (why it doesn't play here, or that its preview
+ * couldn't start, with Retry: [RetryFace]); the posts' spinner while the verdict is worked out or a start runs. TalkBack reads the face's
+ * label, and Retry is its action.
  */
 @Composable
-private fun DraftFace(title: String, version: String?, isChecking: Boolean, size: PostShape.Size, note: String? = null) {
-    val label = stringResource(SpiralStrings.a11y_spiral_app_post, listOfNotNull(title, version, note).joinToString(", "))
+private fun DraftFace(face: SpiralDraftFace, title: String, isChecking: Boolean, size: PostShape.Size, onRetry: () -> Unit = {}) {
+    val retryLabel = stringResource(CommonStrings.action_retry)
+    val retryAction = CustomAccessibilityAction(retryLabel) {
+        onRetry()
+        true
+    }.takeIf { face.offersRetry }
     Box(
         modifier = Modifier
             .size(size.width.dp, size.height.dp)
             .clip(LocalSpiralPostFit.current.shape)
             .background(ElementTheme.colors.bgSubtleSecondary)
-            .semantics(mergeDescendants = true) { contentDescription = label },
+            .semantics(mergeDescendants = true) {
+                contentDescription = face.label
+                retryAction?.let { customActions = listOf(it) }
+            },
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.align(Alignment.Center).padding(16.dp),
-        ) {
-            Icon(imageVector = CompoundIcons.Extensions(), contentDescription = null, tint = ElementTheme.colors.iconSecondary)
-            Text(text = title, style = spiralCardTitleStyle(), color = ElementTheme.colors.textPrimary, maxLines = 2)
-            if (note != null) Text(text = note, style = ElementTheme.typography.fontBodySmRegular, color = ElementTheme.colors.textSecondary)
+        if (face.offersRetry && face.note != null) {
+            RetryFace(title, face.note, onRetry)
+        } else {
+            // The face as approved before Retry (I6 § 2.5)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+            ) {
+                FaceIcon()
+                Text(text = title, style = spiralCardTitleStyle(), color = ElementTheme.colors.textPrimary, maxLines = 2)
+                face.note?.let { Text(text = it, style = ElementTheme.typography.fontBodySmRegular, color = ElementTheme.colors.textSecondary) }
+            }
         }
         if (isChecking) {
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp))
         }
     }
 }
+
+/**
+ * A face that offers Retry, never larger than the face (iOS `SpiralAppPostFrame.chatCard`), and no word of it cut: Retry under the line,
+ * else without the icon, else the words in a row with Retry at its end (as a wide post's card), else the line and Retry without the
+ * title, stacked or side by side, then Retry alone, its words capped; where even that word would be cut, Retry's glyph in its
+ * place, under the icon, title and line, the title and line, or the line, and last the glyph alone. However it is laid out, the
+ * face's spoken label names the draft and says the preview couldn't start.
+ */
+@Composable
+private fun RetryFace(title: String, note: String, onRetry: () -> Unit) {
+    val retry = @Composable { fit: FaceFit? ->
+        RetryButton(isEnabled = true, onClick = onRetry, modifier = Modifier.testTag(DRAFT_RETRY_TAG).reportsCut(fit))
+    }
+    // A face too narrow for the word: Retry's own glyph, whole at any size (the face's action still says «Retry»)
+    val retryGlyph = @Composable {
+        IconButton(onClick = onRetry, modifier = Modifier.testTag(DRAFT_RETRY_TAG).semantics { hideFromAccessibility() }) {
+            Icon(imageVector = CompoundIcons.Restart(), contentDescription = null)
+        }
+    }
+    FirstThatFits(
+        modifier = Modifier.fillMaxSize(),
+        candidates = persistentListOf<@Composable (FaceFit?) -> Unit>(
+            {
+                FaceColumn {
+                    FaceIcon()
+                    FaceTitle(title)
+                    FaceNote(note)
+                    retry(it)
+                }
+            },
+            {
+                FaceColumn {
+                    FaceTitle(title)
+                    FaceNote(note)
+                    retry(it)
+                }
+            },
+            {
+                FaceRow {
+                    FaceIcon()
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                        FaceTitle(title, textAlign = TextAlign.Start)
+                        FaceNote(note, textAlign = TextAlign.Start)
+                    }
+                    retry(it)
+                }
+            },
+            {
+                FaceColumn {
+                    FaceNote(note)
+                    retry(it)
+                }
+            },
+            {
+                FaceRow {
+                    Box(Modifier.weight(1f)) { FaceNote(note, textAlign = TextAlign.Start) }
+                    retry(it)
+                }
+            },
+            {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(RETRY_ALONE_MAX_FONT_SCALE))) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { retry(it) }
+                }
+            },
+            {
+                FaceColumn {
+                    FaceIcon()
+                    FaceTitle(title)
+                    FaceNote(note)
+                    retryGlyph()
+                }
+            },
+            {
+                FaceColumn {
+                    FaceTitle(title)
+                    FaceNote(note)
+                    retryGlyph()
+                }
+            },
+            {
+                FaceColumn {
+                    FaceNote(note)
+                    retryGlyph()
+                }
+            },
+            {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { retryGlyph() }
+            },
+        ),
+    )
+}
+
+@Composable
+private fun FaceColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun FaceRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun FaceIcon() = Icon(imageVector = CompoundIcons.Extensions(), contentDescription = null, tint = ElementTheme.colors.iconSecondary)
+
+@Composable
+private fun FaceTitle(title: String, textAlign: TextAlign = TextAlign.Center) = Text(
+    text = title,
+    style = spiralCardTitleStyle(),
+    color = ElementTheme.colors.textPrimary,
+    textAlign = textAlign,
+)
+
+@Composable
+private fun FaceNote(note: String, textAlign: TextAlign = TextAlign.Center) = Text(
+    text = note,
+    style = ElementTheme.typography.fontBodySmRegular,
+    color = ElementTheme.colors.textSecondary,
+    textAlign = textAlign,
+)
+
+/**
+ * The first of [candidates] whose height fits the height it is given, and whose single-line label isn't cut by its width, centred in it;
+ * the last when none does (iOS `ViewThatFits(in: .vertical)`, which never takes a truncated layout). Each is measured as a silent probe,
+ * given its [FaceFit] to report a cut label on, and only the one chosen is composed again to be shown, given none: a probe left
+ * unplaced would still be read by TalkBack.
+ */
+@Composable
+private fun FirstThatFits(candidates: ImmutableList<@Composable (FaceFit?) -> Unit>, modifier: Modifier = Modifier) {
+    val fits = remember(candidates.size) { List(candidates.size) { FaceFit() } }
+    SubcomposeLayout(modifier) { constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val tall = loose.copy(maxHeight = Constraints.Infinity)
+        val chosen = candidates.indices.firstOrNull { index ->
+            index == candidates.lastIndex ||
+                subcompose(FaceProbe(index)) {
+                    Box(Modifier.clearAndSetSemantics {}) { candidates[index](fits[index]) }
+                }
+                    .single()
+                    .measure(tall)
+                    .height <= constraints.maxHeight && !fits[index].isCut
+        } ?: candidates.lastIndex
+        val shown = subcompose(FaceShown(chosen)) { candidates[chosen](null) }.single().measure(loose)
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            shown.place((constraints.maxWidth - shown.width) / 2, (constraints.maxHeight - shown.height) / 2)
+        }
+    }
+}
+
+private data class FaceProbe(val index: Int)
+
+/** What a probe's single-line label said when it was last measured: it was given less width than its words need ([reportsCut]). */
+private class FaceFit {
+    var isCut = false
+}
+
+/**
+ * Tells [fit] whether this single-line label is given less width than its words need, so would be cut: its widest intrinsic width
+ * against the width it is measured at, written on every measure.
+ */
+private fun Modifier.reportsCut(fit: FaceFit?): Modifier = if (fit == null) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        fit.isCut = measurable.maxIntrinsicWidth(Constraints.Infinity) > placeable.width
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+}
+
+private data class FaceShown(val index: Int)
 
 /** «Code» (I6 § 2.5.6, iOS `InteractiveDraftCodeView`): the draft's source, monospaced, selectable and scrollable, under its title. */
 @OptIn(ExperimentalMaterial3Api::class)

@@ -83,7 +83,7 @@ class HomeFlowNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val matrixClient: MatrixClient,
-    private val presenter: SpiralHomePresenter, // AGENT-PLATFORM
+    presenter: SpiralHomePresenter, // AGENT-PLATFORM
     private val homeTabSelector: HomeTabSelector, // AGENT-PLATFORM
     homeTabContributions: Set<HomeTabContribution>, // AGENT-PLATFORM
     private val analyticsService: AnalyticsService,

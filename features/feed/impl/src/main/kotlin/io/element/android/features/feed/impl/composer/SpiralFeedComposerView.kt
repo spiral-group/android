@@ -47,7 +47,9 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.compound.tokens.spiral.generated.SpiralRadius
 import io.element.android.features.feed.impl.components.currentLocale
+import io.element.android.features.feed.impl.components.rememberDraftFieldValue
 import io.element.android.libraries.androidutils.ui.hideKeyboard
+import io.element.android.libraries.dateformatter.api.spiral.MonthCase
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.components.avatar.AvatarType
@@ -62,6 +64,7 @@ import io.element.android.libraries.designsystem.theme.components.IconButton
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.getBestName
@@ -72,7 +75,6 @@ import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.strings.CommonStrings
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.time.toJavaInstant
 
@@ -150,6 +152,7 @@ fun SpiralFeedComposerView(
             SpiralFeedRulesSheet(
                 rules = rules,
                 onAgree = { state.eventSink(FeedComposerEvent.AgreeToRules) },
+                onDecline = { state.eventSink(FeedComposerEvent.DeclineRules) },
             )
         }
     }
@@ -204,9 +207,10 @@ private fun PostField(text: String, isEnabled: Boolean, showsKeyboard: Boolean, 
         }
     }
     val style = ElementTheme.typography.fontHeadingSmRegular.copy(color = ElementTheme.colors.textPrimary)
+    val draft = rememberDraftFieldValue(text, onChange)
     BasicTextField(
-        value = text,
-        onValueChange = onChange,
+        value = draft.value,
+        onValueChange = draft.onValueChange,
         enabled = isEnabled,
         textStyle = style,
         cursorBrush = SolidColor(ElementTheme.colors.textActionAccent),
@@ -234,7 +238,7 @@ private fun Notice(notice: FeedComposerNotice) {
     val text = when (notice) {
         is FeedComposerNotice.Suspended -> stringResource(
             SpiralStrings.screen_feed_composer_suspended_notice,
-            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
+            MonthCase.ofLocalized(FormatStyle.MEDIUM, FormatStyle.SHORT, locale)
                 .format(notice.until.toJavaInstant().atZone(ZoneId.systemDefault())),
         )
         is FeedComposerNotice.DailyCap -> pluralStringResource(SpiralPlurals.screen_feed_composer_daily_cap_notice, notice.cap, notice.cap)
@@ -291,6 +295,7 @@ private fun BottomBar(state: FeedComposerState) {
 internal fun SpiralFeedRulesSheet(
     rules: FeedRulesSheetState,
     onAgree: () -> Unit,
+    onDecline: () -> Unit,
     agreeText: Int = SpiralStrings.screen_feed_rules_agree,
 ) {
     Column(
@@ -311,6 +316,7 @@ internal fun SpiralFeedRulesSheet(
         RuleLine(CompoundIcons.Reaction(), SpiralStrings.screen_feed_rules_kind)
         RuleLine(CompoundIcons.Block(), SpiralStrings.screen_feed_rules_no_harm)
         RuleLine(CompoundIcons.Lock(), SpiralStrings.screen_feed_rules_privacy)
+        RuleLine(CompoundIcons.Warning(), SpiralStrings.screen_feed_rules_law)
         RuleLine(CompoundIcons.Link(), SpiralStrings.screen_feed_rules_no_scams)
         RuleLine(CompoundIcons.Image(), SpiralStrings.screen_feed_rules_own_content)
         Text(
@@ -318,6 +324,19 @@ internal fun SpiralFeedRulesSheet(
             style = ElementTheme.typography.fontBodyMdRegular,
             color = ElementTheme.colors.textSecondary,
         )
+        SpiralFeedRulesSheetFooter(rules = rules, onAgree = onAgree, onDecline = onDecline, agreeText = agreeText)
+    }
+}
+
+/** The sheet's end: a failed answer and the two buttons. */
+@Composable
+private fun SpiralFeedRulesSheetFooter(
+    rules: FeedRulesSheetState,
+    onAgree: () -> Unit,
+    onDecline: () -> Unit,
+    agreeText: Int = SpiralStrings.screen_feed_rules_agree,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (rules.hasFailed) {
             Text(
                 text = stringResource(SpiralStrings.screen_feed_rules_accept_failed),
@@ -333,6 +352,13 @@ internal fun SpiralFeedRulesSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(TestTags.spiralFeedRulesAgree),
+        )
+        // The approved text's «Not now» (feed-rules.md § 2): iOS's sheet has a ✕ for it, this one a button. It sends nothing
+        TextButton(
+            text = stringResource(CommonStrings.action_not_now),
+            onClick = onDecline,
+            enabled = !rules.isAccepting,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -356,6 +382,15 @@ internal fun SpiralFeedComposerViewPreview(@PreviewParameter(FeedComposerStatePr
 internal fun SpiralFeedRulesSheetPreview() = ElementPreview {
     // In the app the sheet scrolls it
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        SpiralFeedRulesSheet(rules = FeedRulesSheetState(isAccepting = false, hasFailed = true), onAgree = {})
+        SpiralFeedRulesSheet(rules = FeedRulesSheetState(isAccepting = false, hasFailed = true), onAgree = {}, onDecline = {})
+    }
+}
+
+// The buttons, which the whole sheet's preview can't reach
+@PreviewsDayNight
+@Composable
+internal fun SpiralFeedRulesSheetFooterPreview() = ElementPreview {
+    Column(modifier = Modifier.padding(16.dp)) {
+        SpiralFeedRulesSheetFooter(rules = FeedRulesSheetState(isAccepting = false, hasFailed = true), onAgree = {}, onDecline = {})
     }
 }

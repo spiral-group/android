@@ -58,6 +58,7 @@ dependencies {
     implementation(projects.libraries.pushstore.api)
     implementation(projects.libraries.indicator.api)
     implementation(projects.libraries.preferences.api)
+    implementation(projects.features.messages.api)
     implementation(projects.libraries.troubleshoot.api)
     implementation(projects.libraries.testtags)
     implementation(projects.libraries.uiStrings)
@@ -75,6 +76,7 @@ dependencies {
     implementation(projects.features.aiconsent.api) // AGENT-PLATFORM
     implementation(projects.features.networkmonitor.api) // AGENT-PLATFORM: user status's check is asked again when the network comes back
     implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM: the bio's rules
     implementation(projects.libraries.spirallinks) // AGENT-PLATFORM: Share my profile
     implementation(projects.features.rageshake.api)
     implementation(projects.features.lockscreen.api)
@@ -86,6 +88,7 @@ dependencies {
     implementation(projects.features.deactivation.api)
     implementation(projects.features.spiralaccount.api) // AGENT-PLATFORM
     implementation(projects.libraries.agentplatform.api) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralcontacts.api) // AGENT-PLATFORM
     implementation(projects.features.invite.api)
     implementation(projects.libraries.emoji.api)
     implementation(projects.services.analytics.api)
@@ -103,6 +106,7 @@ dependencies {
     implementation(libs.network.okhttp)
 
     testCommonDependencies(libs, true)
+    testImplementation(projects.libraries.spiralcontacts.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.emoji.test)
     testImplementation(projects.features.networkmonitor.test) // AGENT-PLATFORM

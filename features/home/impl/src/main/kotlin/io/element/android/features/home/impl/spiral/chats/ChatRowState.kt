@@ -7,6 +7,7 @@
 package io.element.android.features.home.impl.spiral.chats
 
 import androidx.compose.runtime.Immutable
+import io.element.android.features.home.impl.model.LatestEvent
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.model.RoomSummaryDisplayType
 import io.element.android.libraries.agents.api.AssistantInviteCandidate
@@ -15,6 +16,7 @@ import io.element.android.libraries.agents.api.rules.AssistantChat
 import io.element.android.libraries.agents.api.rules.AssistantInvite
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.spiralrules.people.SpiralAgentId
 import kotlinx.collections.immutable.ImmutableList
 
@@ -27,6 +29,8 @@ data class ChatRowState(
     /** The other person, or the agent, of a chat with one. */
     val dmUserId: UserId?,
     val isOnline: Boolean,
+    /** The room's call has somebody to join, or this device is in it; one with nobody but an assistant in it is shown nowhere (`isCallShown`). */
+    val isCallShown: Boolean,
     /** What an invite is to the person as far as their assistant goes; [AssistantInvite.None] for any other row. */
     val assistantInvite: AssistantInvite,
     /** Whose [soleAssistant] is, `null` when there is none or nothing was asked. */
@@ -76,6 +80,18 @@ data class ChatRowState(
         }
     }
 
+    /**
+     * The call the preview line is about (1.0.5): only when the row says nothing else instead — not a room that moved, not a ring that
+     * failed to send.
+     */
+    val callLine: SpiralCall? = summary.latestCall.takeUnless { summary.isTombstoned || summary.latestEvent is LatestEvent.Error }
+
+    /**
+     * The trailing call badge, of a call that is shown as one ([isCallShown]): a line that is the live call already leads with its icon (iOS:
+     * the icon only at the start).
+     */
+    val showsCallBadge: Boolean = isCallShown && callLine?.outcome !is SpiralCall.Outcome.Running
+
     /** A direct invite whose sender isn't known may be the person's assistant's: nothing declines it. */
     val isDirectInviteWithoutSender: Boolean = summary.displayType == RoomSummaryDisplayType.INVITE && summary.isDirect && summary.inviteSender == null
 
@@ -96,6 +112,7 @@ internal fun RoomListRoomSummary.toChatRowState(
     isInviteSeen: Boolean,
     showAllActivity: Boolean,
     onlinePeople: Set<UserId>,
+    isCallShown: Boolean,
 ): ChatRowState {
     val dmUserId = dmUserId()
     return ChatRowState(
@@ -104,6 +121,7 @@ internal fun RoomListRoomSummary.toChatRowState(
         isHighlighted = isHighlighted(isInviteSeen),
         dmUserId = dmUserId,
         isOnline = dmUserId != null && dmUserId in onlinePeople && !isTombstoned,
+        isCallShown = isCallShown,
         assistantInvite = AssistantInvite.None,
         assistantOwnership = null,
         readOthers = null,

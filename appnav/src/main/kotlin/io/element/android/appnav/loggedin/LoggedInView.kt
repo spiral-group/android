@@ -22,6 +22,7 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.matrix.api.exception.isNetworkError
 import io.element.android.libraries.permissions.api.localnetwork.LocalNetworkPermissionDialogView
 import io.element.android.libraries.push.api.PusherRegistrationFailure
+import io.element.android.libraries.pushproviders.api.PushTokenNotKnownException // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
@@ -72,8 +73,9 @@ fun LoggedInView(
 private fun Throwable.getReason(): String? {
     return when (this) {
         is PusherRegistrationFailure.RegistrationFailure -> {
-            if (isRegisteringAgain && clientException.isNetworkError()) {
-                // When registering again, ignore network error
+            // AGENT-PLATFORM: the first request's network error too. It is tried again as the app comes to the front or goes to the back
+            // (SpiralPushStateWatcher) and at the next start. What the server refused doesn't mend itself, so it is told
+            if (clientException.isNetworkError()) {
                 null
             } else {
                 clientException.message ?: "Unknown error"
@@ -82,6 +84,7 @@ private fun Throwable.getReason(): String? {
         is PusherRegistrationFailure.AccountNotVerified -> null
         is PusherRegistrationFailure.NoDistributorsAvailable -> "No distributors available"
         is PusherRegistrationFailure.NoProvidersAvailable -> "No providers available"
+        is PushTokenNotKnownException -> null // AGENT-PLATFORM: registered as the token comes
         else -> "Other error: $message"
     }
 }

@@ -99,10 +99,12 @@ class SpiralInvitePresenterTest {
         val me = FakeMeApi(
             getMyInviteResult = invite,
             getInvitedByResult = { AgentPlatformResult.Success(InvitedByResponse(welcomeOwed = false, inviterUserId = maria.value)) },
-            listJoinedResult = { AgentPlatformResult.Success(JoinedResponse(listOf(JoinedEntry(Instant.fromEpochSeconds(0), alice.value)))) },
+            listJoinedResult = { _, _ -> AgentPlatformResult.Success(JoinedResponse(listOf(JoinedEntry(Instant.fromEpochSeconds(0), alice.value)))) },
         )
+        val platform = FakeAgentPlatformClient(me = me)
         SpiralInvitePresenter(
-            platform = FakeAgentPlatformClient(me = me),
+            platform = platform,
+            store = InviteStore(platform, client),
             matrixClient = client,
             spiralLinks = SpiralLinks("spiral.md"),
             clipboardHelper = clipboard,

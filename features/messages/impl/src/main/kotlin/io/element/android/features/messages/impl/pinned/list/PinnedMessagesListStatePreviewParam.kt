@@ -16,6 +16,8 @@ import io.element.android.features.messages.impl.actionlist.ActionListState
 import io.element.android.features.messages.impl.actionlist.anActionListState
 import io.element.android.features.messages.impl.link.LinkState
 import io.element.android.features.messages.impl.link.aLinkState
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralSendFailuresState
+import io.element.android.features.messages.impl.spiral.sendfailure.aSpiralSendFailuresState
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.aTimelineItemDaySeparator
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
@@ -100,6 +102,9 @@ fun aLoadedPinnedMessagesListState(
     reactionSummaryState: ReactionSummaryState = aReactionSummaryState(),
     aUserEventPermissions: UserEventPermissions = UserEventPermissions.DEFAULT,
     displayThreadSummaries: Boolean = false,
+    timelineFontScale: Float = 1f,
+    useNewTimelineEventRenderer: Boolean = false,
+    spiralSendFailures: SpiralSendFailuresState = aSpiralSendFailuresState(), // AGENT-PLATFORM (1.0.5)
     eventSink: (PinnedMessagesListEvent) -> Unit = {}
 ) = PinnedMessagesListState.Filled(
     timelineRoomInfo = timelineRoomInfo,
@@ -110,6 +115,9 @@ fun aLoadedPinnedMessagesListState(
     customReactionState = customReactionState,
     reactionSummaryState = reactionSummaryState,
     userEventPermissions = aUserEventPermissions,
+    timelineFontScale = timelineFontScale,
+    useNewTimelineEventRenderer = useNewTimelineEventRenderer,
     displayThreadSummaries = displayThreadSummaries,
+    spiralSendFailures = spiralSendFailures, // AGENT-PLATFORM (1.0.5)
     eventSink = eventSink,
 )

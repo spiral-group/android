@@ -17,6 +17,7 @@ import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
 import com.bumble.appyx.navmodel.backstack.BackStack // AGENT-PLATFORM
 import com.bumble.appyx.navmodel.backstack.active // AGENT-PLATFORM
+import com.bumble.appyx.navmodel.backstack.operation.pop // AGENT-PLATFORM
 import com.bumble.appyx.navmodel.backstack.operation.push // AGENT-PLATFORM
 import com.bumble.appyx.testing.junit4.util.MainDispatcherRule
 import com.bumble.appyx.utils.customisations.NodeCustomisationDirectoryImpl // AGENT-PLATFORM
@@ -31,6 +32,7 @@ import io.element.android.features.location.test.FakeShareLocationEntryPoint
 import io.element.android.features.location.test.FakeShowLocationEntryPoint
 import io.element.android.features.messages.api.MessagesEntryPoint
 import io.element.android.features.messages.impl.pinned.banner.createPinnedEventsTimelineProvider
+import io.element.android.features.messages.impl.report.ReportMessageNode // AGENT-PLATFORM
 import io.element.android.features.messages.impl.spiral.drafts.SpiralCatalogueOpens // AGENT-PLATFORM
 import io.element.android.features.messages.impl.spiral.drafts.SpiralPostHostsHarness // AGENT-PLATFORM
 import io.element.android.features.messages.impl.spiral.drafts.SpiralSessionVerificationAsks // AGENT-PLATFORM
@@ -44,6 +46,7 @@ import io.element.android.features.spiralpost.api.SpiralPostViewers // AGENT-PLA
 import io.element.android.libraries.androidutils.system.DeviceHasVulkanSupport
 import io.element.android.libraries.architecture.AssistedNodeFactory // AGENT-PLATFORM
 import io.element.android.libraries.architecture.NodeFactoriesBindings // AGENT-PLATFORM
+import io.element.android.libraries.architecture.spiral.KeptForms // AGENT-PLATFORM
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.core.EventId
@@ -66,7 +69,9 @@ import io.element.android.tests.testutils.node.FakeParentNode // AGENT-PLATFORM
 import io.element.android.tests.testutils.node.TestParentNode
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.mockk.mockk
+import kotlinx.coroutines.async // AGENT-PLATFORM
 import kotlinx.coroutines.flow.MutableStateFlow // AGENT-PLATFORM
+import kotlinx.coroutines.flow.flowOf // AGENT-PLATFORM
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent // AGENT-PLATFORM
 import kotlinx.coroutines.test.runTest
@@ -254,6 +259,30 @@ class DefaultMessagesEntryPointTest {
         assertThat(backstack.elements.value.last().key.navTarget).isEqualTo(MessagesFlowNode.NavTarget.VerifyThisSession)
     }
 
+    // AGENT-PLATFORM: 1.0.5, a route from outside waits while the room's flow shows Report a message, and goes on when it closes
+    @Test
+    fun `report a message on the room's flow holds a route from outside until it closes`() = runTest {
+        val forms = KeptForms()
+        val graph = NodeFactoriesBindings {
+            mapOf(
+                MessagesNode::class to AssistedNodeFactory { _, _ -> mockk<MessagesNode>(relaxed = true) },
+                ReportMessageNode::class to AssistedNodeFactory { _, _ -> mockk<ReportMessageNode>(relaxed = true) },
+            )
+        }
+        val buildContext = BuildContext(AncestryInfo.Child(anchor = FakeParentNode(graph)), null, NodeCustomisationDirectoryImpl())
+        val plugins = listOf(MessagesEntryPoint.Params(MessagesEntryPoint.InitialTarget.Messages(focusedEventId = null)), roomCallback)
+        val node = aMessagesFlowNode(buildContext, plugins, keptForms = forms).apply { onBuilt() }
+        node.backstack.push(MessagesFlowNode.NavTarget.ReportMessage(AN_EVENT_ID, A_USER_ID))
+        runCurrent()
+        val route = backgroundScope.async { forms.awaitNone() }
+        runCurrent()
+        assertThat(route.isCompleted).isFalse()
+
+        node.backstack.pop()
+        runCurrent()
+        assertThat(route.await()).isTrue()
+    }
+
     // AGENT-PLATFORM: one place for the node's construction
     private val asks = SpiralSessionVerificationAsks()
     private val sessionVerificationEntryPoint = object : SessionVerificationEntryPoint {
@@ -266,6 +295,7 @@ class DefaultMessagesEntryPointTest {
         plugins: List<Plugin>,
         spiralCatalogEntryPoint: SpiralCatalogEntryPoint = FakeSpiralCatalogEntryPoint(), // AGENT-PLATFORM
         spiralPostHosts: SpiralPostHostsHarness = SpiralPostHostsHarness(), // AGENT-PLATFORM
+        keptForms: KeptForms = KeptForms(), // AGENT-PLATFORM
     ) =
     MessagesFlowNode(
         buildContext = buildContext,
@@ -307,5 +337,7 @@ class DefaultMessagesEntryPointTest {
         spiralCatalogEntryPoint = spiralCatalogEntryPoint, // AGENT-PLATFORM
         spiralCatalogueOpens = SpiralCatalogueOpens(), // AGENT-PLATFORM
         spiralPostHosts = spiralPostHosts.hosts, // AGENT-PLATFORM
+        keptForms = keptForms, // AGENT-PLATFORM
+        sessionVerificationKeptStep = { flowOf(false) }, // AGENT-PLATFORM
     )
 }

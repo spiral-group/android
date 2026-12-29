@@ -292,9 +292,8 @@ ${mark.map((d) => `        <path\n            android:fillColor="${color}"\n    
 `;
 };
 
-// One of Spiral's own symbols: the regular, medium drawing of its symbol set, its bounds centred in 24 dp and 20 across.
-// A layer that is secondary on iOS is half as strong here too.
-const glyph = (symbol) => {
+// A symbol's paths, their box and the scale that makes it 20 across.
+const glyphShape = (symbol) => {
   const svg = readFileSync(join(CATALOG, "symbols", `${symbol}.symbolset`, `${symbol}.svg`), "utf8");
   const regular = /<g id="Regular-M"[^>]*>(.*?)<\/g>/s.exec(svg) ?? fail(`${symbol}: no Regular-M`);
   const paths = [...regular[1].matchAll(/class="([^"]+)" d="([^"]+)"/g)].map((m) => ({ secondary: m[1].includes("hierarchical-0:secondary") || m[1].includes("hierarchical-1:secondary"), d: m[2] }));
@@ -302,7 +301,14 @@ const glyph = (symbol) => {
   // On-curve and control points: the glyphs' extremes are on-curve, so this is their box.
   const points = paths.flatMap((p) => [...p.d.matchAll(/(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]));
   const box = [0, 1].map((k) => [Math.min(...points.map((q) => q[k])), Math.max(...points.map((q) => q[k]))]);
-  const scale = 20 / Math.max(box[0][1] - box[0][0], box[1][1] - box[1][0]);
+  return { paths, box, scale: 20 / Math.max(box[0][1] - box[0][0], box[1][1] - box[1][0]) };
+};
+// One of Spiral's own symbols: the regular, medium drawing of its symbol set, its bounds centred in 24 dp and 20 across,
+// or at the scale of `sizedAs`, so that a square glyph keeps the size it was drawn at beside the wide ones.
+// A layer that is secondary on iOS is half as strong here too.
+const glyph = (symbol, sizedAs = symbol) => {
+  const { paths, box } = glyphShape(symbol);
+  const { scale } = glyphShape(sizedAs);
   const offset = box.map(([lo, hi]) => 12 - ((lo + hi) / 2) * scale);
   return `${header(IOS_SOURCE)}<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -338,9 +344,10 @@ const files = [
   [join(APPICON, "res", "mipmap-anydpi-v26", "ic_launcher_round.xml"), adaptive],
   // Over designsystem's own (Element's), which the app's resource wins over. Lint can't see that the libraries use it.
   [join(ROOT, "app", "src", "main", "res", "drawable", "ic_notification.xml"), markVector(24, 22, "#000000", '\n    xmlns:tools="http://schemas.android.com/tools"\n    tools:ignore="UnusedResources"')],
-  // The tabs' glyphs: the chats' and the feed's crests, the agents' Peek, and the Peek in two layers.
+  // The tabs' glyphs: the chats' and the feed's crests, the calls' receiver with its sound, the agents' Peek, and the Peek in two layers.
   [join(DESIGNSYSTEM, "drawable", "ic_spiral_chats.xml"), glyph("spiral.chats.fill")],
   [join(DESIGNSYSTEM, "drawable", "ic_spiral_feed.xml"), glyph("spiral.feed.crest.fill")],
+  [join(DESIGNSYSTEM, "drawable", "ic_spiral_calls.xml"), glyph("spiral.calls.fill", "spiral.chats.fill")],
   [join(DESIGNSYSTEM, "drawable", "ic_spiral_peek.xml"), glyph("spiral.peek.fill")],
   [join(DESIGNSYSTEM, "drawable", "ic_spiral_peek_layers.xml"), glyph("spiral.peek.layers")],
   [join(DESIGNSYSTEM, "drawable-xxhdpi", "spiral_logo.png"), readFileSync(join(BRAND, "ios", "brand-logos", "app-logo.png"))],
@@ -393,7 +400,7 @@ for (const [density, px] of Object.entries({ mdpi: 48, hdpi: 72, xhdpi: 96, xxhd
   }
 }
 // Spark, drawn at any size, so in no density.
-const spark = { spiral_spark: "assistant-spark", ...Object.fromEntries(["joy", "listen", "point", "shield", "translate"].map((s) => [`spiral_spark_${s}`, `onboarding/spark-${s}`])) };
+const spark = { spiral_spark: "assistant-spark", spiral_spark_phone: "spark-phone", spiral_spark_offline: "spark-offline", spiral_spark_invite: "spark-invite", ...Object.fromEntries(["joy", "listen", "point", "shield", "translate"].map((s) => [`spiral_spark_${s}`, `onboarding/spark-${s}`])) };
 for (const [name, source] of Object.entries(spark)) {
   const png = join(CATALOG, "images", `${source}.imageset`, `${source.split("/").pop()}.png`);
   images.push({ path: join(DESIGNSYSTEM, "drawable-nodpi", `${name}.webp`), png, webp: LOSSY });

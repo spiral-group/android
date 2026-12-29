@@ -55,6 +55,7 @@ internal fun PreferencesEntryPoint.InitialTarget.toNavTarget() = when (this) {
     PreferencesEntryPoint.InitialTarget.About -> PreferencesFlowNode.NavTarget.About
     PreferencesEntryPoint.InitialTarget.SignOut -> PreferencesFlowNode.NavTarget.SignOut
     PreferencesEntryPoint.InitialTarget.AccountDeactivation -> PreferencesFlowNode.NavTarget.AccountDeactivation
+    PreferencesEntryPoint.InitialTarget.PhoneNumber -> PreferencesFlowNode.NavTarget.PhoneNumber
     PreferencesEntryPoint.InitialTarget.Security -> PreferencesFlowNode.NavTarget.Security
     PreferencesEntryPoint.InitialTarget.YourData -> PreferencesFlowNode.NavTarget.YourData
     // AGENT-PLATFORM: end

@@ -64,4 +64,14 @@ enum class DateFormatterMode {
      * Only time whatever the day.
      */
     TimeOnly,
+
+    /**
+     * AGENT-PLATFORM: the Calls tab's narrow column beside its button (operator, 2026-12-23); nothing else says a day so short.
+     *
+     * Time if same day, else the day as short as the language has it, whatever useRelative says: the weekday of the last six days, the date
+     * in figures before them, with its year once it is over a year ago.
+     * Example:
+     * "Tue", "28/12", "05/12/05"
+     */
+    TimeOrShortDay,
 }

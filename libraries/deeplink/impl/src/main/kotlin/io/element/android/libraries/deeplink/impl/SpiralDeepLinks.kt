@@ -17,14 +17,18 @@ import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.spiralpush.api.SpiralTarget
 
-/** `elementx://spiral/<session>/<approval|verification|post>/<id>`, `…/<session>/notices`, or `…/<session>` alone. */
+/** `elementx://spiral/<session>/<approval|post|agent|agent-limit>/<id>`, `…/<session>/notices`, or `…/<session>` alone. */
 internal const val SPIRAL_HOST = "spiral"
 
 private const val APPROVAL = "approval"
-private const val VERIFICATION = "verification"
 private const val POST = "post"
 private const val NOTICES = "notices"
 private const val ACTIVITY = "activity"
+private const val AGENT = "agent"
+private const val AGENT_LIMIT = "agent-limit"
+
+/** The platform's: a UUID. Nothing else is asked of the server for a link any app can send. */
+private val AGENT_ID = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 @ContributesBinding(AppScope::class)
 class DefaultSpiralDeepLinkCreator : SpiralDeepLinkCreator {
@@ -33,10 +37,11 @@ class DefaultSpiralDeepLinkCreator : SpiralDeepLinkCreator {
         append(sessionId.value.urlEncoded())
         when (target) {
             is SpiralTarget.Approval -> append("/$APPROVAL/${target.id.urlEncoded()}")
-            is SpiralTarget.Verification -> append("/$VERIFICATION/${target.id.urlEncoded()}")
             is SpiralTarget.Post -> append("/$POST/${target.id.urlEncoded()}")
             SpiralTarget.Notices -> append("/$NOTICES")
             SpiralTarget.Activity -> append("/$ACTIVITY")
+            is SpiralTarget.Agent -> append("/$AGENT/${target.id.urlEncoded()}")
+            is SpiralTarget.AgentLimit -> append("/$AGENT_LIMIT/${target.id.urlEncoded()}")
             null -> Unit
         }
     }
@@ -50,10 +55,11 @@ internal fun Uri.toSpiralDeeplinkData(): DeeplinkData? {
     val id = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
     val target = when (parts.getOrNull(1)) {
         APPROVAL -> id?.let(SpiralTarget::Approval)
-        VERIFICATION -> id?.let(SpiralTarget::Verification)
         POST -> id?.let(SpiralTarget::Post)
         NOTICES -> SpiralTarget.Notices
         ACTIVITY -> SpiralTarget.Activity
+        AGENT -> id?.takeIf(AGENT_ID::matches)?.let(SpiralTarget::Agent)
+        AGENT_LIMIT -> id?.takeIf(AGENT_ID::matches)?.let(SpiralTarget::AgentLimit)
         else -> null
     }
     return DeeplinkData.Spiral(sessionId, target)

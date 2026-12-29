@@ -20,6 +20,7 @@ import io.element.android.libraries.matrix.api.permalink.PermalinkParser
 import io.element.android.libraries.oauth.api.OAuthAction
 import io.element.android.libraries.oauth.api.OAuthIntentResolver
 import io.element.android.libraries.spirallinks.OwnUri // AGENT-PLATFORM
+import io.element.android.libraries.spirallinks.PhoneLinkReturn // AGENT-PLATFORM
 import io.element.android.libraries.spirallinks.SpiralLinks // AGENT-PLATFORM
 import io.element.android.libraries.spirallinks.SpiralRoute // AGENT-PLATFORM
 import timber.log.Timber
@@ -40,6 +41,9 @@ sealed interface ResolvedIntent {
 
     /** A template of the catalogue: the room picker, then its page over the chosen room; signed out it waits for the sign-in (I7 § 5). */
     data class SpiralCatalogTemplate(val route: SpiralRoute.CatalogTemplate) : ResolvedIntent
+
+    /** The browser's page for a phone number has come back: a confirmed number is its account's to finish, a cancelled one opens nothing (ADR-0100 § 1). */
+    data class SpiralPhoneLink(val link: PhoneLinkReturn) : ResolvedIntent
 
     /** A page of our host the app has no screen for: a named browser shows it, see OwnLinkBrowser. */
     data class SpiralWebPage(val url: String) : ResolvedIntent {
@@ -77,6 +81,8 @@ class IntentResolver(
         if (actionViewData != null) {
             // The identity page's return, taken only by the flow that waits for it, opens nothing (W10 § 8.2)
             if (spiralLinks.ownUri(actionViewData) == OwnUri.Scheme && identityPageReturns.offer(actionViewData)) return null
+            // The phone page's way back, whatever it says: never a page for the browser (ADR-0100)
+            spiralLinks.phoneLinkReturn(actionViewData)?.let { return ResolvedIntent.SpiralPhoneLink(it) }
             when (spiralLinks.ownUri(actionViewData)) {
                 OwnUri.Web,
                 OwnUri.Scheme -> return resolveSpiralLink(actionViewData)

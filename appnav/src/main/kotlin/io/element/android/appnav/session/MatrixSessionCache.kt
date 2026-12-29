@@ -16,11 +16,13 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import io.element.android.features.migration.api.AppMigrationRunner
 import io.element.android.libraries.androidutils.hash.hash
+import io.element.android.libraries.core.extensions.runCatchingExceptions // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.auth.MatrixAuthenticationService
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.room.RoomLeaveWork // AGENT-PLATFORM
+import io.element.android.libraries.matrix.ui.spiral.SpiralClientTask // AGENT-PLATFORM
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analyticsproviders.api.AnalyticsUserData
 import io.element.android.services.appnavstate.api.ActiveRoomsHolder
@@ -48,6 +50,7 @@ class MatrixSessionCache(
     private val appMigrationRunner: AppMigrationRunner,
     private val activeRoomsHolder: ActiveRoomsHolder, // AGENT-PLATFORM: a session's held rooms end with it, below
     private val roomLeaveWork: RoomLeaveWork, // AGENT-PLATFORM: and its left rooms still waiting for a share, below
+    private val spiralClientTasks: Set<SpiralClientTask>, // AGENT-PLATFORM: only here is every client seen, a push's too
 ) : MatrixClientProvider {
     private val sessionIdsToMatrixSession = ConcurrentHashMap<SessionId, InMemoryMatrixSession>()
     private val _matrixClients = MutableStateFlow<List<MatrixClient>>(emptyList())
@@ -150,6 +153,10 @@ class MatrixSessionCache(
         )
         updateMatrixClients()
         syncOrchestrator.start()
+        // AGENT-PLATFORM: as above; one that breaks doesn't spoil the opening of the account, nor the others
+        spiralClientTasks.forEach { task ->
+            runCatchingExceptions { task.onClientOpened(matrixClient) }.onFailure { Timber.e("A client's task broke: %s", it.javaClass.simpleName) }
+        }
     }
 
     private fun updateMatrixClients() {

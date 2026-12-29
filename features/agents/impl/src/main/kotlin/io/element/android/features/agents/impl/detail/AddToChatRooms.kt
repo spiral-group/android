@@ -23,7 +23,22 @@ internal fun AgentsStore.addToChatFilter(agentId: AgentId): RoomSelectFilter.Add
     )
 }
 
-/** What the picker would offer: joined rooms that aren't spaces, as upstream's picker, and what the filter accepts. */
-internal fun RoomSelectFilter.offers(summaries: List<RoomSummary>): Boolean = summaries.any {
-    it.info.currentUserMembership == CurrentUserMembership.JOINED && !it.info.isSpace && accepts(it.info)
+/** What the picker would offer from the person's whole room list: joined rooms that aren't spaces, as upstream's picker, the filter's. */
+internal fun RoomSelectFilter.AddAgent.offer(summaries: List<RoomSummary>): AddToChatOffer {
+    val candidates = summaries.map { it.info }.filter { it.currentUserMembership == CurrentUserMembership.JOINED && !it.isSpace }
+    // Every group chat, the agent's own too: the line says none lets the person invite, so one that does, anywhere, rules it out
+    val groups = candidates.filter(::isGroupChat)
+    return when {
+        candidates.any(::accepts) -> AddToChatOffer.Rooms
+        groups.isNotEmpty() && groups.none { it.roomPowerLevels?.canOwnUserInvite == true } -> AddToChatOffer.NoneMayInvite
+        else -> AddToChatOffer.None
+    }
+}
+
+internal enum class AddToChatOffer {
+    Rooms,
+
+    /** Group chats there are, and in none of them, the agent's included, may the person invite. */
+    NoneMayInvite,
+    None,
 }

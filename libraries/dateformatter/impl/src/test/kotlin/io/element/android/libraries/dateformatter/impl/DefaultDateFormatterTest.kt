@@ -63,6 +63,14 @@ class DefaultDateFormatterTest : RobolectricTest() {
         assertThat(formatter.format(ts, DateFormatterMode.TimeOnly)).isEqualTo("6:35 PM")
     }
 
+    // AGENT-PLATFORM: the week of these days belongs to the next year, the days don't
+    @Test
+    fun `the last days of December are in their own year`() {
+        val formatter = createFormatter("2027-02-06T18:35:24.00Z")
+        val ts = Instant.parse("2026-12-29T18:35:24.00Z").toEpochMilliseconds()
+        assertThat(formatter.format(ts, DateFormatterMode.Month, true)).isEqualTo("December 2026")
+    }
+
     @Test
     fun `test now relative`() {
         val now = "1980-04-06T18:35:24.00Z"

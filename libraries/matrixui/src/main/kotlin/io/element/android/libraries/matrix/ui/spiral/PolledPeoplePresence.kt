@@ -15,13 +15,13 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralLastSeen
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralPresenceService
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralPresenceState
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralUserPresence
 import io.element.android.libraries.spiralrules.people.SpiralAgentId
 import io.element.android.libraries.spiralrules.presence.Presence
-import io.element.android.libraries.spiralrules.presence.PresencePolicy
 import io.element.android.services.appnavstate.api.AppForegroundStateService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -52,7 +52,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Others' presence, asked of the server for the users the screens show, while the app is in the foreground (W10 § 7.5, iOS
  * `PresenceObserverService.swift`): the screen's person every [personInterval], list rows every [rowInterval], on a [tick]; at most
- * [maxConcurrentRequests] at once; never [ownUserId], a bridge's puppet or bot; a 403 keeps a user out for [forbiddenCooldown].
+ * [maxConcurrentRequests] at once; never [ownUserId], nor whom Rust calls a bridge's puppet or bot ([accountKind]); a 403 keeps a user out for [forbiddenCooldown].
  *
  * Sliding sync carries nobody's presence (MSC4186 leaves it for later), so the users on screen are asked one by one, and only they. What
  * the server answers, exact or a coarse bucket, is what is shown (ADR-0084). A failed read is never "offline": the last answer stays.
@@ -61,6 +61,7 @@ import kotlin.time.Duration.Companion.seconds
 class PolledPeoplePresence(
     private val presenceService: SpiralPresenceService,
     private val ownUserId: UserId,
+    private val accountKind: (String) -> SpiralAccountKind,
     private val isInForeground: Flow<Boolean>,
     private val scope: CoroutineScope,
     private val now: () -> Instant,
@@ -79,6 +80,7 @@ class PolledPeoplePresence(
     ) : this(
         presenceService = presenceService,
         ownUserId = matrixClient.sessionId,
+        accountKind = matrixClient.spiral::accountKind,
         isInForeground = appForegroundStateService.isInForeground,
         scope = scope,
         now = Instant::now,
@@ -158,9 +160,9 @@ class PolledPeoplePresence(
         if (due.isNotEmpty()) scope.launch { askRound(due) }
     }
 
-    /** Never oneself, nor a bridge's puppet or bot, nor one asked now, nor one the server refused a while ago. Under [mutex]. */
+    /** Never oneself, nor whom Rust calls a bridge's puppet or bot, nor one asked now, nor one the server refused a while ago. Under [mutex]. */
     private fun isAskable(user: UserId, at: Instant): Boolean = user != ownUserId &&
-        PresencePolicy.hasPresence(user.value) &&
+        accountKind(user.value) != SpiralAccountKind.BRIDGE &&
         user !in inFlight &&
         forbiddenUntil[user]?.let { !at.isBefore(it) } ?: true
 

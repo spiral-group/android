@@ -156,6 +156,12 @@ interface SpiralPostRow {
      */
     fun placeFor(field: SpiralPostField, placed: () -> Unit)
 
+    /**
+     * Whether [field] (in the row's pixels, inside it) can stay in sight here once the keyboard is open: a row measures the room its list
+     * keeps above the keyboard (a room in landscape keeps none for a row); a viewer, which the keyboard only shortens, always can.
+     */
+    fun fitsAboveKeyboard(field: SpiralPostField): Boolean
+
     /** A screen reader moved to [place] (in the row's pixels, inside it), which the list hides: the list brings it into sight. */
     fun bringIntoSight(place: SpiralPostField)
 
@@ -181,6 +187,8 @@ interface SpiralPostRow {
  * @property waitsForTap in sight, and no app would give way to it unless the reader asks (W9 § 8.7, «Tap to open»).
  * @property picture the app as it last looked (opaque here, a `Bitmap` in the app).
  * @property isExpanded its app is in the full-screen viewer (W9 § 4.8): [phase] says where it is there, and its row shows its cover.
+ * @property viewerPicture the app as it last looked full screen, while the viewer is open: the viewer's stand-in until the app draws there
+ *   again. Never the row's: a row shows only a picture of itself.
  */
 data class SpiralPostLiveState(
     val phase: Phase,
@@ -189,6 +197,7 @@ data class SpiralPostLiveState(
     val waitsForTap: Boolean,
     val picture: Any?,
     val isExpanded: Boolean,
+    val viewerPicture: Any?,
 ) {
     companion object {
         /** Its card, nothing known against it. */
@@ -199,6 +208,7 @@ data class SpiralPostLiveState(
             waitsForTap = false,
             picture = null,
             isExpanded = false,
+            viewerPicture = null,
         )
     }
 

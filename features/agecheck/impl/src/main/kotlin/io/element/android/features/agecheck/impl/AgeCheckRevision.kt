@@ -11,4 +11,4 @@ package io.element.android.features.agecheck.impl
  * categories in the Terms or the Privacy Policy, new monetisation, a materially different app: age-signal-check.md § 5): the mark of an
  * adult checked under another revision is due for a new check.
  */
-internal const val AGE_CHECK_REVISION = 1
+internal const val AGE_CHECK_REVISION = 2

@@ -14,8 +14,6 @@ import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.simulateLongTask
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
@@ -32,6 +30,7 @@ import org.matrix.rustcomponents.sdk.RoomMembersIterator
 import org.matrix.rustcomponents.sdk.SpiralEventObserver
 import org.matrix.rustcomponents.sdk.SpiralEventWithRelations
 import org.matrix.rustcomponents.sdk.SpiralLivePostMarker
+import org.matrix.rustcomponents.sdk.SpiralRingState
 import org.matrix.rustcomponents.sdk.SpiralWriteStart
 import org.matrix.rustcomponents.sdk.TaskHandle
 import org.matrix.rustcomponents.sdk.ThreadListService
@@ -39,7 +38,6 @@ import org.matrix.rustcomponents.sdk.Timeline
 import org.matrix.rustcomponents.sdk.TimelineConfiguration
 import uniffi.matrix_sdk.RoomMemberRole
 
-@OptIn(DelicateCoroutinesApi::class)
 class FakeFfiRoom(
     private val roomId: RoomId = A_ROOM_ID,
     private val getMembers: () -> RoomMembersIterator = { lambdaError() },
@@ -48,7 +46,8 @@ class FakeFfiRoom(
     private val latestEventLambda: () -> LatestEventValue = { lambdaError() },
     private val suggestedRoleForUserLambda: (String) -> RoomMemberRole = { lambdaError() },
     private val roomInfo: RoomInfo = aRustRoomInfo(id = roomId.value),
-    private val testScope: CoroutineScope = GlobalScope,
+    // Required to use subscribeToRoomInfoUpdates, typically the `backgroundScope` of the test.
+    private val testScope: CoroutineScope? = null,
     // AGENT-PLATFORM: from here on
     private val inviteUserByIdLambda: (String) -> Unit = { lambdaError() },
     private val timelineWithConfigurationLambda: (TimelineConfiguration) -> Timeline = { lambdaError() },
@@ -67,14 +66,22 @@ class FakeFfiRoom(
     private val spiralEventObserverLambda: () -> SpiralEventObserver = { lambdaError() },
     private val spiralPostLivePostLambda: (String, String) -> SpiralLivePostMarker? = { _, _ -> lambdaError() },
     private val canonicalAlias: String? = null, // AGENT-PLATFORM
+    private val rawNameLambda: () -> String? = { lambdaError() }, // AGENT-PLATFORM
     private val roomInfoLambda: () -> RoomInfo = { roomInfo }, // AGENT-PLATFORM: a read of the room info can fail
     private val membersNoSyncWait: suspend () -> Unit = {}, // AGENT-PLATFORM: a cached member read still under way
+    // AGENT-PLATFORM: a ring's state and its direct decline (26.12.17-spiral.1)
+    private val spiralRingStateLambda: (String, ULong, String?) -> SpiralRingState = { _, _, _ -> lambdaError() },
+    private val spiralDeclineCallLambda: (String) -> Unit = { lambdaError() },
+    // AGENT-PLATFORM: the room-info listener itself, to call it with an equal info too (the flow above drops those)
+    private val roomInfoListenerTaker: ((RoomInfoListener) -> Unit)? = null,
 ) : Room(NoHandle) {
     override fun id(): String {
         return roomId.value
     }
 
     override fun canonicalAlias(): String? = canonicalAlias // AGENT-PLATFORM
+
+    override fun rawName(): String? = rawNameLambda() // AGENT-PLATFORM
 
     override suspend fun membersFetchingGlobalProfiles(): RoomMembersIterator {
         return getMembers()
@@ -101,8 +108,14 @@ class FakeFfiRoom(
         return suggestedRoleForUserLambda(userId)
     }
 
-    private var roomInfoUpdatesFlow = MutableStateFlow(roomInfo)
+    private val roomInfoUpdatesFlow = MutableStateFlow(roomInfo)
     override fun subscribeToRoomInfoUpdates(listener: RoomInfoListener): TaskHandle {
+        // AGENT-PLATFORM: the listener taken as it is
+        roomInfoListenerTaker?.let {
+            it(listener)
+            return FakeFfiTaskHandle()
+        }
+        testScope ?: error("testScope must be provided to use subscribeToRoomInfoUpdates")
         roomInfoUpdatesFlow
             // Drop the first item to match the SDK's behavior
             .drop(1)
@@ -171,6 +184,15 @@ class FakeFfiRoom(
 
     override suspend fun spiralPostLivePost(threadRoot: String, draftEventId: String): SpiralLivePostMarker? = simulateLongTask {
         spiralPostLivePostLambda(threadRoot, draftEventId)
+    }
+
+    // AGENT-PLATFORM: a ring's state and its direct decline
+    override suspend fun spiralRingState(callerUserId: String, ringTs: ULong, ringEventId: String?): SpiralRingState = simulateLongTask {
+        spiralRingStateLambda(callerUserId, ringTs, ringEventId)
+    }
+
+    override suspend fun spiralDeclineCall(rtcNotificationEventId: String) = simulateLongTask {
+        spiralDeclineCallLambda(rtcNotificationEventId)
     }
 
     override fun close() {

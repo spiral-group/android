@@ -12,6 +12,7 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.notification.NotificationContent
 import io.element.android.libraries.matrix.api.notification.RtcNotificationType
+import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRingState
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_ROOM_NAME
@@ -24,12 +25,14 @@ import io.element.android.libraries.matrix.test.notification.aNotificationData
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoom
 import io.element.android.libraries.push.impl.R
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableRingingCallEvent
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.services.toolbox.test.strings.FakeStringProvider
+import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -42,6 +45,7 @@ class DefaultCallNotificationEventResolverTest {
                 roomId = A_ROOM_ID,
                 // The call is still ongoing
                 initialRoomInfo = aRoomInfo(hasRoomCall = true),
+                spiral = FakeSpiralRoom(ringStateResult = { Result.success(SpiralRingState.LIVE) }), // AGENT-PLATFORM
             )
         )
         val client = FakeMatrixClient().apply {
@@ -179,7 +183,6 @@ class DefaultCallNotificationEventResolverTest {
         clientProvider: FakeMatrixClientProvider = FakeMatrixClientProvider(),
     ) = DefaultCallNotificationEventResolver(
         stringProvider = stringProvider,
-        appForegroundStateService = appForegroundStateService,
-        clientProvider = clientProvider,
+        spiralPushedRings = SpiralPushedRings(clientProvider, appForegroundStateService, FakeSystemClock()), // AGENT-PLATFORM
     )
 }

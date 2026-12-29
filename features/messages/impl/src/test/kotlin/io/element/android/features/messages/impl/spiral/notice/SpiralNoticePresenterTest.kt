@@ -16,10 +16,13 @@ import io.element.android.features.hometabs.test.FakeHomeRoutes
 import io.element.android.features.messages.impl.spiral.notice.SpiralNoticeState.ReaderAi
 import io.element.android.features.messages.impl.timeline.model.event.SpiralNoticeContent
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.RoomInfo
+import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.spiral.timeline.SpiralNotice
+import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
@@ -31,7 +34,8 @@ class SpiralNoticePresenterTest {
     private val granted = AiConsent(granted = true, currentVersion = "2", decidedVersion = "2")
     private val refused = AiConsent(granted = false, currentVersion = "2", decidedVersion = "2")
 
-    private fun relayed(roomId: String) = SpiralNoticeContent(SpiralNotice.RelayedToOwner("Friday?", "@olena:spiral.md", roomId), plainBody = null)
+    private fun relayed(roomId: String, from: String = "@olena:spiral.md") =
+        SpiralNoticeContent(SpiralNotice.RelayedToOwner("Friday?", from, roomId), plainBody = null)
 
     private fun reads(consent: FakeAiConsentService = FakeAiConsentService(), client: FakeMatrixClient = FakeMatrixClient()) =
         SpiralNoticeReads(consent, client)
@@ -304,6 +308,73 @@ class SpiralNoticePresenterTest {
         presenter(relayed("!team:spiral.md"), reads(client = client)).test {
             assertThat(awaitItem().relayedRoomName).isNull()
             assertThat(awaitItem().relayedRoomName).isEqualTo("Team")
+        }
+    }
+
+    // The staging walk, 2026-12-24: who writes to the owner through the assistant is no member of the owner's chat with it
+    @Test
+    fun `a relayed note names the person by their profile, read once for the room`() = runTest {
+        val client = FakeMatrixClient().apply {
+            getRoomInfoLambda = { Result.failure(IllegalStateException("not known")) }
+            givenGetProfileResult(UserId("@olena:spiral.md"), Result.success(MatrixUser(UserId("@olena:spiral.md"), displayName = "  Olena\n\nKoval ")))
+        }
+        val reads = reads(client = client)
+        presenter(relayed("!dm:spiral.md"), reads).test {
+            assertThat(awaitItem().relayedPersonName).isNull()
+            assertThat(awaitItem().relayedPersonName).isEqualTo("Olena Koval")
+        }
+        // Kept: the next card starts with it though the server wouldn't answer any more
+        client.givenGetProfileResult(UserId("@olena:spiral.md"), Result.failure(IllegalStateException("gone")))
+        presenter(relayed("!dm:spiral.md"), reads).test {
+            assertThat(awaitItem().relayedPersonName).isEqualTo("Olena Koval")
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `a profile that can't be read is asked for again by the next card, and one without a name names nobody`() = runTest {
+        val client = FakeMatrixClient().apply { getRoomInfoLambda = { Result.failure(IllegalStateException("not known")) } }
+        val reads = reads(client = client)
+        presenter(relayed("!dm:spiral.md"), reads).test {
+            assertThat(awaitItem().relayedPersonName).isNull()
+            expectNoEvents()
+        }
+        client.givenGetProfileResult(UserId("@olena:spiral.md"), Result.success(MatrixUser(UserId("@olena:spiral.md"), displayName = "Olena")))
+        presenter(relayed("!dm:spiral.md"), reads).test {
+            skipItems(1)
+            assertThat(awaitItem().relayedPersonName).isEqualTo("Olena")
+        }
+        client.givenGetProfileResult(UserId("@olena:spiral.md"), Result.success(MatrixUser(UserId("@olena:spiral.md"), displayName = " ")))
+        presenter(relayed("!dm:spiral.md"), reads(client = client)).test {
+            assertThat(awaitItem().relayedPersonName).isNull()
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `a profile that couldn't be read is read when the room is in front again`() = runTest {
+        val client = FakeMatrixClient().apply { getRoomInfoLambda = { Result.failure(IllegalStateException("not known")) } }
+        presenter(relayed("!dm:spiral.md"), reads(client = client)).test {
+            val offline = awaitItem()
+            assertThat(offline.relayedPersonName).isNull()
+            expectNoEvents()
+            client.givenGetProfileResult(UserId("@olena:spiral.md"), Result.success(MatrixUser(UserId("@olena:spiral.md"), displayName = "Olena")))
+            offline.eventSink(SpiralNoticeEvent.Resumed)
+            assertThat(consumeItemsUntilPredicate { it.relayedPersonName != null }.last().relayedPersonName).isEqualTo("Olena")
+        }
+    }
+
+    @Test
+    fun `the reader's own note and an id that isn't a person's name nobody`() = runTest {
+        val client = FakeMatrixClient().apply {
+            getRoomInfoLambda = { Result.failure(IllegalStateException("not known")) }
+            givenGetProfileResult(sessionId, Result.success(MatrixUser(sessionId, displayName = "Me")))
+        }
+        for (from in listOf(client.sessionId.value, "@not an id")) {
+            presenter(relayed("!dm:spiral.md", from = from), reads(client = client)).test {
+                assertThat(awaitItem().relayedPersonName).isNull()
+                expectNoEvents()
+            }
         }
     }
 

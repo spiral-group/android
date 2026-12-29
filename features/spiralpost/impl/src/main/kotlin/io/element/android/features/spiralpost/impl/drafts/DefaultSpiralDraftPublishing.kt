@@ -23,6 +23,7 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.matrix.api.spiral.events.sendLogDescription
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostAction
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
@@ -104,7 +105,8 @@ class DefaultSpiralDraftPublishing(
         live: SpiralLivePostMarker,
         sheet: SpiralSendRefusalSheet?,
     ): SpiralDraftOutcome {
-        val eventId = runCatchingExceptions { EventId(live.eventId) }.getOrElse { return SpiralDraftOutcome.Failed }
+        val eventId = runCatchingExceptions { EventId(live.eventId) }
+            .getOrElse { return SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.NotUpdatable) }
         // The edit goes through the same refusal path as a new post: «Updated» is said only once the server has it
         publisher.update(sendable.packed.packed, sendable.packed.post, room, eventId, rawSend(room, sheet)).onFailure { return it.outcome() }
         val body = stringProvider.getString(SpiralStrings.screen_room_interactive_post_marker_updated, sendable.packed.post.title, live.roomName)
@@ -137,7 +139,7 @@ class DefaultSpiralDraftPublishing(
     private suspend fun writeMarker(thread: BaseRoom, draft: SpiralDraft, marker: SpiralLivePostMarker, action: SpiralLivePostAction, body: String) {
         runCatchingExceptions { artifacts.livePostMarkerContent(marker, action, body, draft.threadRoot.value) }
             .mapCatchingExceptions { content -> thread.spiral.events.sendRaw(ROOM_MESSAGE, content).getOrThrow() }
-            .onFailure { Timber.w("A generation thread's live-post marker couldn't be sent: ${it.javaClass.simpleName}") }
+            .onFailure { Timber.w("A generation thread's live-post marker couldn't be sent: ${it.sendLogDescription}") }
     }
 
     private fun Throwable.outcome(): SpiralDraftOutcome {
@@ -155,12 +157,12 @@ class DefaultSpiralDraftPublishing(
     private fun SpiralPostEditRefusal.outcome(): SpiralDraftOutcome = when (this) {
         SpiralPostEditRefusal.TooLarge -> SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.TooLarge)
         SpiralPostEditRefusal.Redacted, SpiralPostEditRefusal.NotFound -> SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.Gone)
-        SpiralPostEditRefusal.NotAuthor, SpiralPostEditRefusal.NotAPost, SpiralPostEditRefusal.NotEditable ->
-            SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.NotUpdatable)
+        SpiralPostEditRefusal.NotAuthor,
+        SpiralPostEditRefusal.NotAPost,
+        SpiralPostEditRefusal.NotEditable,
+        SpiralPostEditRefusal.InvalidEventId -> SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.NotUpdatable)
         // A read with no answer is never an answer about the post
         SpiralPostEditRefusal.ReadFailed -> SpiralDraftOutcome.NotUpdated(SpiralUpdateRefusal.TryAgain)
-        // The live post's id was parsed before the SDK was asked: no answer the person can act on
-        SpiralPostEditRefusal.InvalidEventId -> SpiralDraftOutcome.Failed
     }
 
     private companion object {

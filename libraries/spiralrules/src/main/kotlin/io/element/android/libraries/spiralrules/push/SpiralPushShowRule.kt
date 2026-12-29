@@ -60,7 +60,7 @@ sealed interface SpiralPushDecision {
     /** Nothing shown, nothing counted. [reason] names why, for a log; it never holds a value of the push. */
     data class Drop(val reason: Reason) : SpiralPushDecision
 
-    enum class Reason { NotOurs, BadgeOnly, NoSecret, UnknownSecret, SignedOut, SigningOut, NotAllowed, OnScreen }
+    enum class Reason { NotOurs, BadgeOnly, NoSecret, UnknownSecret, SignedOut, SigningOut, NotAllowed, OnScreen, Withdrawn }
 }
 
 /**
@@ -68,7 +68,8 @@ sealed interface SpiralPushDecision {
  * belongs to an account that is signed in and not signing out, whose notifications are allowed, it is readable, and what it is
  * about isn't on screen for that account.** Its words are generic when the app PIN is on, and then it has no buttons.
  *
- * A kind this build doesn't know is readable: it is shown as "update the app" (W1 § 2, decision 96). Every check of a push's
+ * A kind this build doesn't know is readable: it is shown as "update the app" (W1 § 2, decision 96); not verifying an agent, which no
+ * update brings back (operator, 2026-12-22). Every check of a push's
  * inputs is here; callers only gather [SpiralPushFacts] and do what the answer says.
  */
 object SpiralPushShowRule {
@@ -81,6 +82,7 @@ object SpiralPushShowRule {
     }
 
     private fun decide(subject: SpiralPushPayload.Subject, facts: SpiralPushFacts?): SpiralPushDecision {
+        if (subject.kind == WITHDRAWN_KIND) return drop(SpiralPushDecision.Reason.Withdrawn)
         // Android never guesses the account (W1 § 1.2 step 4)
         if (subject.clientSecret == null) return drop(SpiralPushDecision.Reason.NoSecret)
         if (facts == null) return drop(SpiralPushDecision.Reason.UnknownSecret)
@@ -89,7 +91,7 @@ object SpiralPushShowRule {
         if (facts.isSigningOut) return drop(SpiralPushDecision.Reason.SigningOut)
         if (!facts.notificationsAllowed) return drop(SpiralPushDecision.Reason.NotAllowed)
         val content = SpiralPushContent.of(subject)
-        // The same approval or verification, the notices for a notice, the post for its like, comment or reply (A13 § 7.5)
+        // The same approval, the notices for a notice, the post for its like, comment or reply (A13 § 7.5)
         if (content.route != null && content.route.key() == facts.onScreen?.key()) return drop(SpiralPushDecision.Reason.OnScreen)
         return SpiralPushDecision.Show(
             sessionId = facts.sessionId,
@@ -108,10 +110,12 @@ object SpiralPushShowRule {
 
     private val ACTIONS_MAX_AGE = 24.hours
 
-    /** Ids compared as the app's own: approvals, verifications and posts are lowercased there. */
+    /** Somebody asked to verify an agent: sent by a server from before 2026-12-22, or kept by Firebase since. */
+    private const val WITHDRAWN_KIND = "verification"
+
+    /** Ids compared as the app's own: approvals and posts are lowercased there. */
     private fun SpiralPushRoute.key(): SpiralPushRoute = when (this) {
         is SpiralPushRoute.Approval -> SpiralPushRoute.Approval(id.lowercase(Locale.ROOT))
-        is SpiralPushRoute.Verification -> SpiralPushRoute.Verification(id.lowercase(Locale.ROOT))
         is SpiralPushRoute.Post -> SpiralPushRoute.Post(id.lowercase(Locale.ROOT))
         SpiralPushRoute.Notices -> this
     }

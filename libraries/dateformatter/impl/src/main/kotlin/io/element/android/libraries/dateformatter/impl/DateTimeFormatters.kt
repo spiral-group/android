@@ -9,6 +9,7 @@
 package io.element.android.libraries.dateformatter.impl
 
 import android.text.format.DateFormat
+import io.element.android.libraries.dateformatter.api.spiral.MonthCase
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
@@ -21,13 +22,15 @@ class DateTimeFormatters(
     }
 
     val dateWithMonthAndYearFormatter: DateTimeFormatter by lazy {
-        val pattern = bestDateTimePattern("MMMM YYYY")
+        // AGENT-PLATFORM: the calendar's year; YYYY is the week's, and the last days of December said the next one
+        val pattern = bestDateTimePattern("MMMM yyyy")
         DateTimeFormatter.ofPattern(pattern, locale)
     }
 
     val dateWithMonthFormatter: DateTimeFormatter by lazy {
         val pattern = bestDateTimePattern("d MMM")
-        DateTimeFormatter.ofPattern(pattern, locale)
+        // AGENT-PLATFORM: the month in its case («26 груд.»), see MonthCase
+        MonthCase.ofPattern(pattern, locale)
     }
 
     val dateWithDayFormatter: DateTimeFormatter by lazy {
@@ -41,12 +44,14 @@ class DateTimeFormatters(
     }
 
     val dateWithFullFormatFormatter: DateTimeFormatter by lazy {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
+        // AGENT-PLATFORM: the month in its case («26 грудня»), see MonthCase
+        MonthCase.ofLocalized(FormatStyle.LONG, time = null, locale)
     }
 
     val dateWithFullFormatNoYearFormatter: DateTimeFormatter by lazy {
         val pattern = DateFormat.getBestDateTimePattern(locale, "EEEE d MMMM") ?: "EEEE d MMMM"
-        DateTimeFormatter.ofPattern(pattern, locale)
+        // AGENT-PLATFORM: the month in its case («26 грудня»), see MonthCase
+        MonthCase.ofPattern(pattern, locale)
     }
 
     private fun bestDateTimePattern(pattern: String): String {

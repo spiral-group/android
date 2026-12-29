@@ -10,9 +10,18 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.element.android.libraries.agents.api.model.AgentId
+import io.element.android.libraries.agents.api.model.RoomToolsRead
 import io.element.android.libraries.agents.api.tools.AudienceScope
+import io.element.android.libraries.agents.api.tools.CallTranslationArm
+import io.element.android.libraries.agents.api.tools.CallTranslationBlock
+import io.element.android.libraries.agents.api.tools.CallTranslationGesture
+import io.element.android.libraries.agents.api.tools.CallTranslationStep
+import io.element.android.libraries.agents.api.tools.CallTranslationTool
+import io.element.android.libraries.agents.api.tools.CallTranslationWrite
 import io.element.android.libraries.agents.api.tools.PublicTool
 import io.element.android.libraries.agents.api.tools.RoomTool
+import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.ToolAppliesToViewer
 import io.element.android.libraries.agents.api.tools.ToolFormScope
 import io.element.android.libraries.agents.api.tools.ToolLabel
@@ -56,8 +65,8 @@ import java.security.MessageDigest
  * A membership the timeline redacted live (`{"redacted": …}` in a window) is made as `Room.spiralToolsRedactedMembership` makes it, through
  * the SDK's pure `spiralToolsRedactedMembershipEvent` with the case's `memberState` of that user.
  *
- * Not run here, as no screen of this build reaches them: `callTranslation` and `disableResult`, the chat's call translation store and
- * its turn-off (AD38: Android doesn't wire call translation yet; they run when it does), and the areas the wrapper has no route for.
+ * The chat's call translation (`callTranslation`, `disableResult`) runs whole: its read, and each store step by step, answered as the case
+ * says. Not run here are the areas the wrapper has no route for.
  */
 @RunWith(AndroidJUnit4::class)
 class RoomToolsVectorsTest {
@@ -207,6 +216,39 @@ class RoomToolsVectorsTest {
     }
 
     @Test
+    fun callTranslationVectors() = each("callTranslation", 126, ::callTranslation)
+
+    @Test
+    fun callTranslationReasonVectors() = each("callTranslationReason", 19) { case ->
+        val blocked = case.text("blocked")?.let(::block)
+        val step = when (case.text("step")) {
+            "stored" -> CallTranslationStep.Store("uk", blocked, remembersNotNow = false)
+            "refused" -> CallTranslationStep.Refused(blocked!!, remembersNotNow = false)
+            else -> CallTranslationStep.Failed(remembersNotNow = false)
+        }
+        val chat = (case["chat"] as? JsonObject)?.let {
+            wanted(it.flag("on"), "uk", it.flag("fallback"), agent = null).copy(blocked = it.text("blocked")?.let(::block))
+        }
+        val got = rules.callTranslationReason(step, case.text("shown")?.let(::block), case.gesture(), chat)
+        assertThat(got?.word()).isEqualTo(case.text("out"))
+    }
+
+    @Test
+    fun disableResultVectors() = each("disableResult", 10) { case ->
+        rules.callTranslationWrite(wanted(isOn = false, language = "", isFallbackOn = false, agent = "a1"), CallTranslationGesture.AssistantRow).use { write ->
+            assertThat(write.start()).isEqualTo(CallTranslationStep.ReadRoom)
+            val room = callRoom(JsonObject(emptyMap()), buildJsonObject {
+                put("id", "t1")
+                put("language", "uk")
+            }, hasNoOwnAgent = false, isReread = false)
+            assertThat(write.roomRead(room, listenLanguage = null)).isEqualTo(CallTranslationStep.Disable(AgentId.of("a1"), "t1"))
+            // Off is read back; anything else fails the store
+            val got = if (write.disable(case) == CallTranslationStep.ReadRoom) "done" else "failed"
+            assertThat(got).isEqualTo(case.text("expect"))
+        }
+    }
+
+    @Test
     fun armBodyVectors() = each("armBody", 2) { case ->
         val tool = ownTool(case.getValue("params"), case.getValue("trigger"), toolKind = "translate", id = "t")
         val body = rules.armBody(tool.params!!, tool.trigger!!, case.text("replaces"))
@@ -327,6 +369,198 @@ class RoomToolsVectorsTest {
         }
         assertThat(failures).isEmpty()
     }
+
+    // The chat's call translation, as the crate's test runs it (`run_call_translation`)
+
+    private fun callTranslation(case: JsonObject) {
+        val want = case.getValue("want").jsonObject
+        val hasNoOwnAgent = case.flag("noOwnAgent")
+        val pick = case["pick"]?.jsonObject
+        val agent = if (pick == null) "a1".takeUnless { hasNoOwnAgent } else pick.text("agent")
+        val listen = case.text("listen")
+        case["read"]?.let { expected ->
+            val read = rules.callTranslation(callRoom(case, case.getValue("armed"), hasNoOwnAgent, isReread = false), agent?.let(AgentId::of), listen)
+            assertThat(buildJsonObject {
+                put("on", read.isEnabled)
+                put("language", read.language)
+                put("fallback", read.translatesIfNobodyDoes)
+                put("tool", read.toolId)
+                put("agent", read.agentId?.value)
+                read.blocked?.let { put("blocked", it.word()) }
+            }).isEqualTo(expected)
+        }
+        val reads = ArrayDeque(case.getValue("reads").jsonArray)
+        val arms = ArrayDeque(case.getValue("arms").jsonArray)
+        val asks = mutableListOf<JsonElement>()
+        val disables = case["disables"]?.let { ArrayDeque(it.jsonArray) }
+        val calls = mutableListOf<JsonElement>()
+        var lastRoom: RoomToolsRead? = null
+        var isFirst = true
+        val wanted = wanted(want.flag("on"), want.text("language")!!, want.flag("fallback"), agent)
+        val ended = rules.callTranslationWrite(wanted, case.gesture()).use { write ->
+            generateSequence<CallTranslationStep>(write.start()) { step ->
+                when (step) {
+                    CallTranslationStep.ReadRoom -> {
+                        val room = if (isFirst) {
+                            if (case.flag("firstReadFails")) null else callRoom(case, case.getValue("armed"), hasNoOwnAgent, isReread = false)
+                        } else {
+                            calls.add(array("read"))
+                            val read = reads.removeFirst()
+                            val word = (read as? JsonPrimitive)?.contentOrNull
+                            // "gone": the agent the store is for isn't in this read; "fails": the read failed
+                            val isGone = word == "gone"
+                            if (word == "fails") null else callRoom(case, if (isGone) JsonNull else read, hasNoOwnAgent || isGone, isReread = true)
+                        }
+                        isFirst = false
+                        lastRoom = room
+                        write.roomRead(room, listen)
+                    }
+                    is CallTranslationStep.Arm -> {
+                        assertThat(step.agentId.value).isEqualTo(case.text("armAgent") ?: "a1")
+                        calls.add(array("arm", step.language, step.replacesToolId))
+                        asks.add(JsonPrimitive(step.asksForAi))
+                        write.armed(arms.removeFirstOrNull()?.let(::armAnswer) ?: CallTranslationArm.Armed)
+                    }
+                    is CallTranslationStep.Disable -> {
+                        // Each turn-off is for the own agent the tool is armed for
+                        val owner = lastRoom?.agents?.firstOrNull { it.isMine && it.tools.any { tool -> tool.id == step.toolId } }
+                        assertThat(step.agentId).isEqualTo(owner?.agentId)
+                        calls.add(array("disable", step.toolId))
+                        if (disables == null) {
+                            write.disabled(200, """{"status":"applied","action_log_id":"l"}""")
+                        } else {
+                            write.disable(disables.removeFirst().jsonObject)
+                        }
+                    }
+                    is CallTranslationStep.End -> null
+                }
+            }.last() as CallTranslationStep.End
+        }
+        val (outcome, device, blocked) = when (ended) {
+            is CallTranslationStep.Store -> Triple("stored", JsonPrimitive(ended.listenLanguage), ended.blocked)
+            is CallTranslationStep.Refused -> Triple("refused", JsonPrimitive("unchanged"), ended.block)
+            is CallTranslationStep.Failed -> Triple("failed", JsonPrimitive("unchanged"), null)
+        }
+        assertThat(JsonArray(calls)).isEqualTo(case.getValue("calls"))
+        assertThat(outcome).isEqualTo(case.text("outcome"))
+        assertThat(device).isEqualTo(case.getValue("device"))
+        assertThat(JsonArray(asks)).isEqualTo(case["asks"] ?: JsonArray(emptyList()))
+        assertThat(blocked?.word()).isEqualTo(case.text("blocked"))
+        assertThat(ended.remembersNotNow).isEqualTo(case.flag("remembers"))
+        assertThat(reads).isEmpty()
+        assertThat(arms).isEmpty()
+        assertThat(disables.orEmpty()).isEmpty()
+    }
+
+    /** What the person did; a case that turns it off says none, as that makes no difference. */
+    private fun JsonObject.gesture(): CallTranslationGesture = when (val gesture = text("gesture")) {
+        "turnedOn" -> CallTranslationGesture.TurnedOn(neverAnswered = false)
+        "turnedOnNeverAnswered" -> CallTranslationGesture.TurnedOn(neverAnswered = true)
+        "assistantRow" -> CallTranslationGesture.AssistantRow
+        "language" -> CallTranslationGesture.Language(neverAnswered = false)
+        "languageNeverAnswered" -> CallTranslationGesture.Language(neverAnswered = true)
+        "inCall" -> CallTranslationGesture.InCall(isLanguage = false)
+        "languageInCall" -> CallTranslationGesture.InCall(isLanguage = true)
+        "afterNotNow" -> CallTranslationGesture.AfterNotNow(wasRow = false)
+        "afterNotNowToTheRow" -> CallTranslationGesture.AfterNotNow(wasRow = true)
+        null -> CallTranslationGesture.AssistantRow.also { check(!getValue("want").jsonObject.flag("on")) { "no gesture" } }
+        else -> error("no gesture $gesture")
+    }
+
+    /** An arm's answer: a word, or `{status, body}` as the platform or a proxy sent it, read as the app's writer reads it. */
+    private fun armAnswer(answer: JsonElement): CallTranslationArm = when (val word = (answer as? JsonPrimitive)?.content) {
+        null -> {
+            val status = answer.jsonObject.getValue("status").jsonPrimitive.content.toInt()
+            val body = answer.jsonObject["body"] as? JsonObject
+            when {
+                status != 200 && status != 202 -> CallTranslationArm.Failed(rules.writeError(status, body?.text("type"), RoomToolKind.LiveTranslate))
+                body?.text("action_log_id") != null -> CallTranslationArm.Armed
+                // Not the platform's: the writer can't read it, which is no answer
+                else -> CallTranslationArm.Failed(rules.writeError(status = 0, problemType = null, RoomToolKind.LiveTranslate))
+            }
+        }
+        "ok" -> CallTranslationArm.Armed
+        "not_now" -> CallTranslationArm.NotNow
+        "not_asked" -> CallTranslationArm.NotAsked
+        "duplicate" -> CallTranslationArm.Failed(ToolWriteError.Duplicate)
+        "replaced_gone" -> CallTranslationArm.Failed(ToolWriteError.ReplacedGone)
+        "cap_reached" -> CallTranslationArm.Failed(ToolWriteError.CapReached)
+        else -> error("no arm answer $word")
+    }
+
+    private fun block(word: String) = CallTranslationBlock.entries.single { it.word() == word }
+
+    private fun CallTranslationBlock.word() = name.replaceFirstChar { it.lowercase() }
+
+    private fun wanted(isOn: Boolean, language: String, isFallbackOn: Boolean, agent: String?) =
+        CallTranslationTool(isOn, language, isFallbackOn, toolId = null, agentId = agent?.let(AgentId::of), isEditable = true)
+
+    /** A turn-off's answer, `{status, body}`, as the platform or a proxy sent it. */
+    private fun CallTranslationWrite.disable(answer: JsonObject) =
+        disabled(answer.getValue("status").jsonPrimitive.content.toInt(), raw(answer["body"] ?: JsonNull).orEmpty())
+
+    /** Somebody else's agent, then the person's: `extraOwn` with nothing on, `a2` when `otherOwn` is set, and `a1` the page is for. */
+    private fun callRoom(case: JsonObject, armed: JsonElement, hasNoOwnAgent: Boolean, isReread: Boolean): RoomToolsRead {
+        val otherOwn = when {
+            isReread && "otherOwnReread" in case -> case.getValue("otherOwnReread")
+            case.flag("otherOwnLater") && !isReread -> JsonNull
+            else -> case["otherOwn"] ?: JsonNull
+        }
+        fun own(id: String, tools: List<JsonObject>) = callAgent(id, isMine = true, tools)
+        val body = buildJsonObject {
+            put("room_id", "!r:h")
+            putJsonArray("agents") {
+                add(callAgent("b1", isMine = false, listOf(liveTranslate(id = null, language = "fr", params = JsonNull, trigger = JsonNull))))
+                case.text("extraOwn")?.let { add(own(it, emptyList())) }
+                if (otherOwn !is JsonNull) add(own("a2", liveTranslates(otherOwn)))
+                if (!hasNoOwnAgent) add(own("a1", liveTranslates(armed)))
+            }
+        }
+        return checkNotNull(rules.parseRoomTools(body.toString()))
+    }
+
+    private fun callAgent(id: String, isMine: Boolean, tools: List<JsonObject>) = buildJsonObject {
+        put("agent_id", id)
+        put("matrix_user_id", "@assistant-$id:h")
+        put("display_name", id)
+        put("is_mine", isMine)
+        put("tools", JsonArray(tools))
+    }
+
+    private fun liveTranslates(armed: JsonElement): List<JsonObject> = when (armed) {
+        is JsonArray -> armed.flatMap(::liveTranslates)
+        is JsonObject -> listOf(
+            liveTranslate(
+                id = armed["id"],
+                language = armed.text("language"),
+                params = if (armed.flag("unreadable")) {
+                    JsonNull
+                } else {
+                    buildJsonObject {
+                        put("kind", "live_translate")
+                        put("language", armed.text("language"))
+                    }
+                },
+                trigger = buildJsonObject {
+                    put("kind", "on_voice_call")
+                    put("speaker_scope", armed["scope"] ?: JsonPrimitive("anyone"))
+                },
+            )
+        )
+        else -> emptyList()
+    }
+
+    private fun liveTranslate(id: JsonElement?, language: String?, params: JsonElement, trigger: JsonElement) = buildJsonObject {
+        put("id", id ?: JsonNull)
+        put("tool_kind", "live_translate")
+        put("trigger_kind", "on_voice_call")
+        put("target_language", language)
+        put("params", params)
+        put("trigger", trigger)
+        put("applies_to_viewer", "not_applicable")
+    }
+
+    private fun JsonObject.flag(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull == "true"
 
     // The room's read a tool comes in, as the app gets it
 
@@ -504,7 +738,7 @@ class RoomToolsVectorsTest {
     private companion object {
         const val VECTORS = "vectors/room-tools.json"
 
-        /** `crates/spiral-platform/tests/vectors/SHA256` at the SDK `e25081402` that Kotlin SDK spiral.17 was built from (unchanged since spiral.15). */
-        const val VECTORS_SHA256 = "7db754e1c0a96d36fce45665bb0b1d6bf2ea1fc6e25d8be74b5a586feb92ad0b"
+        /** `crates/spiral-platform/tests/vectors/SHA256` at the SDK `d359c260a` that Kotlin SDK 26.12.17-spiral.19 was built from. */
+        const val VECTORS_SHA256 = "972584e979fc5cafd00068d9996b3e2898b72393f4e3acd063e41fbfa3e741e0"
     }
 }

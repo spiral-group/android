@@ -27,6 +27,8 @@ class SpiralWordsTest : RobolectricTest() {
     @Test
     fun `a notice is its title, but the referral's sentence and the relayed note`() {
         assertThat(words.plainText(SpiralNoticeContent(SpiralNotice.ReplyFailed, null))).isEqualTo("Couldn't answer")
+        assertThat(words.plainText(SpiralNoticeContent(SpiralNotice.ActionDoneReplyFailed, null))).isEqualTo("Done, no reply")
+        assertThat(words.plainText(SpiralNoticeContent(SpiralNotice.PhoneNumberMoved, null))).isEqualTo("Your phone number moved")
         assertThat(words.plainText(SpiralNoticeContent(SpiralNotice.ReferralJoined("@olena:spiral.md", null), null)))
             .isEqualTo("@olena:spiral.md joined Spiral through your invitation.")
         assertThat(words.plainText(SpiralNoticeContent(SpiralNotice.RelayedToOwner("Friday?", "@olena:spiral.md", "!r:spiral.md"), null)))

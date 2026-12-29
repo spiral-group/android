@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemDaySeparatorModel
+import io.element.android.features.messages.impl.timeline.model.virtual.aTimelineItemDaySeparatorModel
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -46,6 +47,6 @@ internal fun SpiralDaySeparator(model: TimelineItemDaySeparatorModel, modifier: 
 @Composable
 internal fun SpiralDaySeparatorPreview() = ElementPreview {
     SpiralChatBackground {
-        SpiralDaySeparator(TimelineItemDaySeparatorModel("Monday, 8 January 2007"))
+        SpiralDaySeparator(aTimelineItemDaySeparatorModel("Monday, 8 January 2007"))
     }
 }

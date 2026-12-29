@@ -8,10 +8,12 @@
 
 package io.element.android.features.signedout.impl
 
+import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.user.MatrixUser
 
 data class SignedOutState(
     val signedOutMatrixUser: MatrixUser,
+    val submitAction: AsyncAction<Unit>,
     val eventSink: (SignedOutEvent) -> Unit,
     // AGENT-PLATFORM: the session ended with a deletion of the account this device started (A16-5); null until known
     val isAccountDeletion: Boolean?,

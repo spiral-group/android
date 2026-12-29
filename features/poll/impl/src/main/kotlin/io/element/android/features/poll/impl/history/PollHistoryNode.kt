@@ -16,6 +16,7 @@ import com.bumble.appyx.core.plugin.Plugin
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.poll.api.spiral.SpiralPollListOverlays
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.matrix.api.core.EventId
@@ -26,6 +27,7 @@ class PollHistoryNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val presenter: PollHistoryPresenter,
+    private val spiralOverlays: SpiralPollListOverlays, // AGENT-PLATFORM (1.0.5): the room's resolve sheet, over the list
 ) : Node(
     buildContext = buildContext,
     plugins = plugins,
@@ -44,5 +46,6 @@ class PollHistoryNode(
             onEditPoll = callback::navigateToEditPoll,
             goBack = this::navigateUp,
         )
+        spiralOverlays.Show() // AGENT-PLATFORM (1.0.5): a vote or an end from the list that a verified user refused is asked here
     }
 }

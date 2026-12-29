@@ -9,6 +9,7 @@ package io.element.android.features.roomtools.impl.data
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import io.element.android.features.roomtools.api.RoomToolsWriter
+import io.element.android.features.roomtools.api.ToolAnswer
 import io.element.android.features.roomtools.api.ToolWriteResult
 import io.element.android.libraries.agentplatform.api.AgentPlatformClient
 import io.element.android.libraries.agentplatform.api.AgentPlatformError
@@ -62,6 +63,16 @@ class DefaultRoomToolsWriter(
             is AgentPlatformResult.Failure -> ToolWriteResult.Refused(rules.writeError(result.error, kind = null))
         }
 
+    override suspend fun turnOffAnswer(agentId: AgentId, roomId: RoomId, toolId: String): ToolAnswer =
+        when (val result = client.tools.deleteToolRaw(agentId.value, roomId.value, toolId)) {
+            is AgentPlatformResult.Success -> {
+                store.reread(AgentsResource.RoomTools(roomId))
+                // In memory already, whole
+                ToolAnswer(result.status, result.value?.string().orEmpty())
+            }
+            is AgentPlatformResult.Failure -> (result.error as? AgentPlatformError.Http)?.let { ToolAnswer(it.status, it.body) } ?: NO_ANSWER
+        }
+
     override suspend fun removeAgent(agentId: AgentId, roomId: RoomId): Boolean = when (repository.leaveRoom(agentId, roomId)) {
         is AgentsResult.Success -> {
             store.reread(AgentsResource.RoomTools(roomId))
@@ -81,5 +92,7 @@ internal fun RoomToolsRules.writeError(error: AgentPlatformError, kind: RoomTool
     is AgentPlatformError.Http -> writeError(error.status, error.problem?.type, kind)
     else -> writeError(status = 0, problemType = null, kind = kind)
 }
+
+private val NO_ANSWER = ToolAnswer(status = 0, body = "")
 
 private val json = Json { ignoreUnknownKeys = true }

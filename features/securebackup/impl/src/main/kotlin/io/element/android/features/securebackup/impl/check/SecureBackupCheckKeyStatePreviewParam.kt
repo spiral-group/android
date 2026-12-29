@@ -7,9 +7,12 @@
 
 package io.element.android.features.securebackup.impl.check
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import io.element.android.features.securebackup.impl.setup.views.RecoveryKeyUserStory
 import io.element.android.features.securebackup.impl.setup.views.RecoveryKeyViewState
+import io.element.android.features.securebackup.impl.tools.RecoveryKeyInputTransformation
+import io.element.android.features.securebackup.impl.tools.RecoveryKeyTools
 
 open class SecureBackupCheckKeyStatePreviewParam : PreviewParameterProvider<SecureBackupCheckKeyState> {
     override val values: Sequence<SecureBackupCheckKeyState>
@@ -28,9 +31,12 @@ fun aSecureBackupCheckKeyState(
     inProgress: Boolean = false,
     isSubmitEnabled: Boolean = false,
     isKeyIncorrect: Boolean = false,
+    isCheckNotDone: Boolean = false, // AGENT-PLATFORM
     isCompleted: Boolean = false,
     eventSink: (SecureBackupCheckKeyEvent) -> Unit = {},
 ) = SecureBackupCheckKeyState(
+    recoveryKey = TextFieldState(recoveryKey),
+    recoveryKeyInputTransformation = RecoveryKeyInputTransformation(RecoveryKeyTools()),
     recoveryKeyViewState = RecoveryKeyViewState(
         recoveryKeyUserStory = RecoveryKeyUserStory.Enter,
         formattedRecoveryKey = recoveryKey,
@@ -39,6 +45,7 @@ fun aSecureBackupCheckKeyState(
     ),
     isSubmitEnabled = isSubmitEnabled,
     isKeyIncorrect = isKeyIncorrect,
+    isCheckNotDone = isCheckNotDone, // AGENT-PLATFORM
     isCompleted = isCompleted,
     eventSink = eventSink,
 )

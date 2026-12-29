@@ -12,6 +12,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureEvent
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
@@ -192,7 +195,7 @@ class SpiralRefusalPrompts(private val clock: SpiralElapsedClock) : SpiralSendRe
             if (user == room.sessionId) VerifiedUserSendFailure.UnsignedDevice.FromYou else VerifiedUserSendFailure.UnsignedDevice.FromOther(nameOf(user, room))
         }
         is SpiralRawSendException.IdentityViolations -> refusal.userIds.firstOrNull()?.let { VerifiedUserSendFailure.ChangedIdentity(nameOf(it, room)) }
-        else -> null
+        is SpiralRawSendException.CrossVerificationRequired, is SpiralRawSendException.MaybeSent, is SpiralRawSendException.Other -> null
     }
 
     private suspend fun nameOf(user: UserId, room: BaseRoom): String = room.userDisplayName(user).getOrNull() ?: user.value
@@ -209,18 +212,27 @@ class SpiralRefusalPrompts(private val clock: SpiralElapsedClock) : SpiralSendRe
     }
 }
 
-/** Element's resolve sheet over the screen, while [prompts] asks. */
+/**
+ * Element's resolve sheet over the screen, while [prompts] asks. Only a screen in front (started: Appyx keeps one under another at created)
+ * puts a question up: a screen of the room still composed under another would otherwise take it where nobody sees it, and the send would
+ * wait on it for ever (1.0.5, the polls list over Room info).
+ */
 @Composable
 internal fun SpiralRefusalSheet(prompts: SpiralRefusalPrompts) {
     val prompt by prompts.prompt.collectAsState()
-    // Composed with it on a screen of the room: the question is up, and waits for the person from now on
-    prompt?.let { up -> LaunchedEffect(up) { prompts.appeared(up) } }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isInFront = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     // A question after none gets a sheet of its own: Element's sheet, hiding as the one before went, never shows itself again for a new one
     // (its hide is cancelled and nothing calls show), and would stay half hidden. While questions follow on (one user to the next), it is
     // the same sheet; with none, the last one's, so it hides as before
     val last = remember { LastSheet() }
-    val sheet = prompt?.sheet?.also { last.id = it } ?: last.id
-    key(sheet) { SheetOf(prompts, prompt) }
+    // Drawn on a screen in front only; a sheet this screen drew stays while it goes behind for a moment (the app in the background), as
+    // hiding it would leave it hidden for good when the screen comes back
+    val drawn = prompt?.takeIf { isInFront || it.sheet == last.id }
+    // Drawn on a screen of the room in front: the question is up, and waits for the person from now on
+    drawn?.takeIf { isInFront }?.let { up -> LaunchedEffect(up) { prompts.appeared(up) } }
+    val sheet = drawn?.sheet?.also { last.id = it } ?: last.id
+    key(sheet) { SheetOf(prompts, drawn) }
 }
 
 private class LastSheet {
@@ -239,9 +251,14 @@ private fun SheetOf(prompts: SpiralRefusalPrompts, prompt: SpiralRefusalPrompts.
                     ResolveVerifiedUserSendFailureEvent.ResolveAndResend -> prompts.answer(SpiralRefusalAnswer.SendAnyway)
                     ResolveVerifiedUserSendFailureEvent.Retry -> prompts.answer(SpiralRefusalAnswer.TryAgain)
                     ResolveVerifiedUserSendFailureEvent.Dismiss -> prompts.answer(SpiralRefusalAnswer.NotNow)
-                    is ResolveVerifiedUserSendFailureEvent.ComputeForMessage -> Unit
+                    is ResolveVerifiedUserSendFailureEvent.ComputeForMessage,
+                    // A raw send's question has no third way out, and its answers don't fail on the sheet
+                    ResolveVerifiedUserSendFailureEvent.Discard,
+                    ResolveVerifiedUserSendFailureEvent.ClearFailure -> Unit
                 }
             },
+            canDiscard = false,
+            discardAction = AsyncAction.Uninitialized,
         ),
     )
 }

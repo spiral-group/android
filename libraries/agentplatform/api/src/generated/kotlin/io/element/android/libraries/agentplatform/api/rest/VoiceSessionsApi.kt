@@ -17,6 +17,7 @@ import io.element.android.libraries.agentplatform.api.model.JoinCheckResponse
 import io.element.android.libraries.agentplatform.api.model.ListSessionsResponse
 import io.element.android.libraries.agentplatform.api.model.PurgeResponse
 import io.element.android.libraries.agentplatform.api.model.VoiceSessionView
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -52,6 +53,19 @@ interface VoiceSessionsApi {
     ): AgentPlatformResult<AttachResponse>
 
     /**
+     * [attach] with its bodies as they are on the wire.
+     *
+     * @param id Agent id (UUIDv7)
+     */
+    @Operation("voiceSessions.attach")
+    @NullableBody
+    @POST("api/v1/agents/{id}/voice-sessions")
+    suspend fun attachRaw(
+        @Path("id") id: String,
+        @Body body: RequestBody,
+    ): AgentPlatformResult<ResponseBody?>
+
+    /**
      * Can my agent join a call here (question 387, B4).
      *
      * Read-only. Answers what an attach would run into, before the owner fills the "Add assistant" form, so the app shows the reason and its one
@@ -67,6 +81,20 @@ interface VoiceSessionsApi {
         @Path("id") id: String,
         @Query("room_id") roomId: String,
     ): AgentPlatformResult<JoinCheckResponse>
+
+    /**
+     * [joinCheck] with its bodies as they are on the wire.
+     *
+     * @param id Agent id (UUIDv7)
+     * @param roomId The Matrix room the call runs in.
+     */
+    @Operation("voiceSessions.joinCheck")
+    @NullableBody
+    @GET("api/v1/agents/{id}/voice-sessions/join-check")
+    suspend fun joinCheckRaw(
+        @Path("id") id: String,
+        @Query("room_id") roomId: String,
+    ): AgentPlatformResult<ResponseBody?>
 
     /**
      * List the caller's voice sessions, newest first, paginated.
@@ -86,6 +114,21 @@ interface VoiceSessionsApi {
     ): AgentPlatformResult<ListSessionsResponse>
 
     /**
+     * [listForOwner] with its bodies as they are on the wire.
+     *
+     * @param limit Maximum rows per page. Defaults to 25; clamped to [1, 100].
+     * @param cursor Opaque cursor from the previous response's `next_cursor`. Format: `<rfc3339-created_at>|<uuid>`. Treat as opaque on the client
+     * side — the encoding is an implementation detail.
+     */
+    @Operation("voiceSessions.listForOwner")
+    @NullableBody
+    @GET("api/v1/voice-sessions")
+    suspend fun listForOwnerRaw(
+        @Query("limit") limit: Long? = null,
+        @Query("cursor") cursor: String? = null,
+    ): AgentPlatformResult<ResponseBody?>
+
+    /**
      * Fetch a single voice session by id. Owner-only.
      *
      * Returns the session shape mobile UI needs to render a call card / history entry. Distinct from `GET /api/v1/voice-sessions/{id}/export`
@@ -98,6 +141,18 @@ interface VoiceSessionsApi {
     suspend fun fetchSession(
         @Path("session_id") sessionId: String,
     ): AgentPlatformResult<VoiceSessionView>
+
+    /**
+     * [fetchSession] with its bodies as they are on the wire.
+     *
+     * @param sessionId Voice session id (UUIDv7)
+     */
+    @Operation("voiceSessions.fetchSession")
+    @NullableBody
+    @GET("api/v1/voice-sessions/{session_id}")
+    suspend fun fetchSessionRaw(
+        @Path("session_id") sessionId: String,
+    ): AgentPlatformResult<ResponseBody?>
 
     /**
      * End a voice session, or GDPR-purge it (with `?purge=true`).
@@ -117,6 +172,20 @@ interface VoiceSessionsApi {
         @Path("session_id") sessionId: String,
         @Query("purge") purge: Boolean? = null,
     ): AgentPlatformResult<PurgeResponse?>
+
+    /**
+     * [endOrPurge] with its bodies as they are on the wire.
+     *
+     * @param sessionId Voice session id (UUIDv7)
+     * @param purge `true` = GDPR right-to-erasure (cascading delete); absent / `false` = soft state flip only.
+     */
+    @Operation("voiceSessions.endOrPurge")
+    @NullableBody
+    @DELETE("api/v1/voice-sessions/{session_id}")
+    suspend fun endOrPurgeRaw(
+        @Path("session_id") sessionId: String,
+        @Query("purge") purge: Boolean? = null,
+    ): AgentPlatformResult<ResponseBody?>
 
     /**
      * Export a single voice session (GDPR Article 20 / right-of-access).

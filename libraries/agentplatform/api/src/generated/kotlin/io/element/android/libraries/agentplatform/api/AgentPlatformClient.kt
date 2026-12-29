@@ -20,7 +20,6 @@ import io.element.android.libraries.agentplatform.api.rest.SessionControlsApi
 import io.element.android.libraries.agentplatform.api.rest.SyncApi
 import io.element.android.libraries.agentplatform.api.rest.ToolsApi
 import io.element.android.libraries.agentplatform.api.rest.UsersApi
-import io.element.android.libraries.agentplatform.api.rest.VerificationsApi
 import io.element.android.libraries.agentplatform.api.rest.VoiceSessionsApi
 import io.element.android.libraries.agentplatform.api.rest.WaitlistApi
 
@@ -42,7 +41,6 @@ interface AgentPlatformClient {
     val sync: SyncApi
     val tools: ToolsApi
     val users: UsersApi
-    val verifications: VerificationsApi
     val voiceSessions: VoiceSessionsApi
     val waitlist: WaitlistApi
 }

@@ -31,6 +31,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.spiral.events.SpiralRawSendException
 import io.element.android.libraries.matrix.api.spiral.events.SpiralWriteStart
+import io.element.android.libraries.matrix.api.spiral.events.sendLogDescription
 import io.element.android.libraries.matrix.api.spiral.posts.SPIRAL_ACTION_EVENT_TYPE
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppPosts
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralBridgeCode
@@ -302,7 +303,7 @@ class DefaultSpiralAppPostSession(
             ?: withTimeoutOrNull(VERDICT_DEADLINE) { mutableShared.first { it != SpiralPostShared.NotRead } }
         return when (shown) {
             is SpiralPostShared.Vouched -> bridge.ok("""{"state":${shown.stateJson},"seq":${shown.seq}}""")
-            else -> bridge.failure(SpiralBridgeCode.Unavailable, "this post's state could not be read")
+            SpiralPostShared.Failed, SpiralPostShared.NotRead, null -> bridge.failure(SpiralBridgeCode.Unavailable, "this post's state could not be read")
         }
     }
 
@@ -397,12 +398,12 @@ class DefaultSpiralAppPostSession(
                         }
                         it.isEncryptionRefusal() -> {
                             // Never sent again: the person taps again once the room is resolved. The room says its line, every time
-                            Timber.i("A post's write was refused for encryption; it isn't sent")
+                            Timber.i("A post's write was refused for encryption (${it.sendLogDescription}); it isn't sent")
                             onTheWay.letGoOf(post, ready.onItsWay)
                             movesPaused.refused(it as SpiralRawSendException)
                         }
                         else -> {
-                            Timber.w("A post's write couldn't be sent: ${it.javaClass.simpleName}")
+                            Timber.w("A post's write couldn't be sent: ${it.sendLogDescription}")
                             onTheWay.letGoOf(post, ready.onItsWay)
                         }
                     }
@@ -412,7 +413,7 @@ class DefaultSpiralAppPostSession(
         }
         val result = try {
             sent.await()
-        } catch (e: CancellationException) {
+        } catch (ignored: CancellationException) {
             // The session stopped under the send and took it with it; the asker, still there, is told so rather than left unanswered
             currentCoroutineContext().ensureActive()
             return bridge.failure(SpiralBridgeCode.Gone, "this app is no longer mounted")

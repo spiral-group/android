@@ -28,7 +28,7 @@ interface PlatformSyncEngine {
     /** The app's language, for the stream's `Accept-Language`. A change opens the stream anew. */
     fun setLanguage(language: String?)
 
-    /** The network came back: a wait for it ends now. Safe on every callback. */
+    /** The network came back, or is another one: a wait for it ends now, and a stream on the one before is opened anew. Safe on every callback. */
     fun retryNow()
 }
 

@@ -38,7 +38,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The phone in the platform's push registry, which the orchestrator sends approvals, verifications and the feed's activity to,
+ * The phone in the platform's push registry, which the orchestrator sends approvals and the feed's activity to,
  * with no Matrix event (ADR-0057; A13 § 5.3).
  *
  * One rule, applied by [reconcile] whatever changed: **the phone is registered for a session exactly when the session is signed

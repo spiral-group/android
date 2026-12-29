@@ -42,11 +42,13 @@ import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.roomlist.RoomListContextMenu
 import io.element.android.features.home.impl.roomlist.RoomListDeclineInviteMenu
 import io.element.android.features.home.impl.roomlist.RoomListState
+import io.element.android.features.home.impl.search.GlobalSearchEvent
 import io.element.android.features.home.impl.search.GlobalSearchView
 import io.element.android.features.home.impl.search.RoomListSearchView
 import io.element.android.features.home.impl.spiral.chats.ChatRowUnread
 import io.element.android.features.home.impl.spiral.chats.ChatsNavigation
 import io.element.android.features.home.impl.spiral.chats.ChatsTab
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleOpenChatView
 import io.element.android.features.hometabs.api.HomeRoute
 import io.element.android.features.hometabs.api.HomeTab
 import io.element.android.features.hometabs.api.HomeTabContribution
@@ -191,6 +193,15 @@ fun SpiralHomeView(
                 state = roomListState.globalSearchState,
                 onSelectSearchResult = { roomId, eventId -> if (firstThrottler.canHandle()) onRoomClick(roomId, eventId) },
                 modifier = overlayModifier,
+                people = state.people,
+            )
+            // A person's chat opens as a chat result does; a new one is confirmed first, as in Start chat
+            ChatsPeopleOpenChatView(
+                state = state.people,
+                onOpenRoom = { roomId ->
+                    onRoomClick(roomId, null)
+                    roomListState.globalSearchState.eventSink(GlobalSearchEvent.SaveRoomToHistory(roomId))
+                },
             )
         } else {
             RoomListSearchView(

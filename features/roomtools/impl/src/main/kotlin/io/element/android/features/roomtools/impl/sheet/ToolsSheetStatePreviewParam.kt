@@ -61,7 +61,7 @@ class ToolsSheetStatePreviewParam : PreviewParameterProvider<ToolsSheetState> {
         ),
         // 11 A just-added agent joining the chat (1.0.4): its quick kinds' place says so
         aToolsSheetState(SheetContent.Loaded(persistentListOf(anOwnGroup(tools = false, add = AddRows.CatalogJoining)), persistentListOf())),
-        // 12 No agents, for someone the room doesn't let invite: only admins can add one
+        // 12 No agents, for someone the room doesn't let invite: they can't add one, and whom to ask
         aToolsSheetState(SheetContent.Loaded(persistentListOf(), persistentListOf()), canAddAgent = false),
     )
 }

@@ -30,7 +30,9 @@ data class SpiralStartColors(
     val secondaryText: Color = Color.White.copy(alpha = 0.9f) // raw: white on the blue, which no token has
     val faintBar: Color = Color.White.copy(alpha = 0.32f) // raw: white on the blue, which no token has
     val frostedButton: Color = Color.White.copy(alpha = 0.2f) // raw: white on the blue, which no token has
-    val banner: Color = Color.White.copy(alpha = 0.16f) // raw: white on the blue, which no token has
+
+    /** Under what is said of an invitation: the blue's own deep end, as white over the blue left white words at about 3:1 in light. */
+    val banner: Color = bottom
     val bannerBorder: Color = Color.White.copy(alpha = 0.22f) // raw: white on the blue, which no token has
 
     companion object {

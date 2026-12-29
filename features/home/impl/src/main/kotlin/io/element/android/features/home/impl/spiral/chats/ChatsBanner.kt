@@ -95,6 +95,14 @@ internal fun ChatsContentState.holdingRecoveryBanner(held: ChatsBanner?): ChatsC
     else -> this
 }
 
+/** No recovery card, and nothing in its place, which the card may take again. */
+internal fun ChatsContentState.withoutRecoveryBanner(): ChatsContentState = when {
+    shownBanner?.isRecovery != true -> this
+    this is ChatsContentState.Rooms -> copy(banner = null)
+    this is ChatsContentState.Empty -> copy(banner = null)
+    else -> this
+}
+
 /** What a banner's buttons do. */
 internal enum class ChatsBannerAction {
     Primary,

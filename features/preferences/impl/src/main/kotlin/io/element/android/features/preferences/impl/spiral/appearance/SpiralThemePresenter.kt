@@ -25,11 +25,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** The theme of Appearance & media (W10 § 8.6). `theme` is `null` until the stored one is read: its rows hold their places, none chosen. */
+/**
+ * The theme of Appearance & media (W10 § 8.6). `theme` is `null` until the stored one is read: its rows hold their places, none chosen.
+ * [messageTextSize] is Element's «Message text size» in sp, `null` until read (operator, 2026-12-21).
+ */
 data class SpiralThemeState(
     val theme: ThemeOption?,
     val themeOptions: ImmutableList<ThemeOption>,
     val onSetTheme: (ThemeOption) -> Unit,
+    val messageTextSize: Int?,
 )
 
 @Inject
@@ -44,6 +48,7 @@ class SpiralThemePresenter(
         val theme by remember(isBlackThemeAllowed) {
             appPreferencesStore.getThemeFlow().mapToTheme(isBlackThemeAllowed).map { it.toOption() }
         }.collectAsState(initial = null)
+        val messageTextSize by remember { appPreferencesStore.getMessageTextSizeFlow() }.collectAsState(initial = null)
         val options = remember(isBlackThemeAllowed) {
             ThemeOption.entries.filter { isBlackThemeAllowed || it != ThemeOption.Black }.toImmutableList()
         }
@@ -51,6 +56,7 @@ class SpiralThemePresenter(
             theme = theme,
             themeOptions = options,
             onSetTheme = { option -> sessionCoroutineScope.launch { appPreferencesStore.setTheme(option.toTheme().name) } },
+            messageTextSize = messageTextSize,
         )
     }
 }

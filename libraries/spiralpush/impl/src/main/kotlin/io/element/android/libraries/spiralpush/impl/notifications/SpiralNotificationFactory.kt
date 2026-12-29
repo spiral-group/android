@@ -67,7 +67,7 @@ class SpiralNotificationFactory(
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             // Below Android 8, where there are no channels
             .setPriority(if (isApprovals) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
-            // Approvals and verifications stay on the phone: a watch could send a decision the phone no longer shows (W1 § 8)
+            // Approvals stay on the phone: a watch could send a decision the phone no longer shows (W1 § 8)
             .setLocalOnly(isApprovals)
             .setGroup(tag.group)
             .setContentIntent(intentFactory.create(sessionId, target, tag.tag))
@@ -135,7 +135,6 @@ private fun SpiralPushBody.stringRes(): Int = when (this) {
         ApprovalPushText.BlockSender -> SpiralStrings.notification_approval_body_block_sender
         ApprovalPushText.Other -> SpiralStrings.notification_approval_body
     }
-    SpiralPushBody.Fixed.Verification -> SpiralStrings.notification_verification_body
     SpiralPushBody.Fixed.FeedNotice -> SpiralStrings.notification_feed_notice_body
     SpiralPushBody.Fixed.FeedLike -> SpiralStrings.notification_feed_like_body
     SpiralPushBody.Fixed.FeedComment -> SpiralStrings.notification_feed_comment_body
@@ -157,7 +156,6 @@ private fun SpiralPushCategory.system(): String? = when (this) {
 /** What a route is about, as a screen and a tap name it. */
 fun SpiralPushRoute.toTarget(): SpiralTarget = when (this) {
     is SpiralPushRoute.Approval -> SpiralTarget.Approval(id)
-    is SpiralPushRoute.Verification -> SpiralTarget.Verification(id)
     SpiralPushRoute.Notices -> SpiralTarget.Notices
     is SpiralPushRoute.Post -> SpiralTarget.Post(id)
 }

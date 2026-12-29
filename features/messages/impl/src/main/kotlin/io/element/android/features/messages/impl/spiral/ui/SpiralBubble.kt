@@ -346,6 +346,17 @@ private fun SpiralContentWithTime(
             }
             // The time keeps the screen's direction; its wider side faces the text, whichever way the text runs
             val isMismatched = contentDirection != layoutDirection
+            if (content is TimelineItemTextContent && content.hasAiNotice) {
+                SpiralAiNoticeLayout(
+                    contentDirection = contentDirection,
+                    notice = { SpiralAiNoticeLine(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp)) },
+                    time = { sendInfo(Modifier.padding(end = 12.dp, bottom = 4.dp)) },
+                    modifier = modifier,
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides contentDirection) { eventContentView(contentModifier) {} }
+                }
+                return
+            }
             CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
                 ContentAvoidingLayout(
                     modifier = modifier,
@@ -414,7 +425,7 @@ private fun SpiralQuote(
     val fill = when (ink) {
         // White on a white tint would read under 4.5:1: the blue darkens instead (iOS's quote on an own bubble)
         BubbleInk.Solid -> ElementTheme.colors.bgCanvasDefault
-        else -> ElementTheme.colors.textPrimary.copy(alpha = QUOTE_TINT)
+        BubbleInk.None, BubbleInk.Hollow -> ElementTheme.colors.textPrimary.copy(alpha = QUOTE_TINT)
     }
     val nameColor = if (ink == BubbleInk.Solid || inReplyTo !is InReplyToDetails.Ready) Color.Unspecified else senderColor(inReplyTo.senderId)
     Box(

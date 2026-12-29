@@ -18,6 +18,8 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRingState
+import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcRing
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -39,18 +41,21 @@ interface RingPresenter {
 
 /** The room of a ring or a call, open for as long as it is watched. */
 interface CallRoom : Closeable {
-    /** The room's call as this device sees it, the current value first. */
-    val calls: Flow<RoomCall>
+    /**
+     * Whether another device of this account is in the room's call, by device (ANDROID-PLAN K3: «mine» is this device, not the account), the
+     * current value first; null when the memberships couldn't be read, which decides nothing.
+     */
+    val otherDeviceOfMineIn: Flow<Boolean?>
+
+    /** A tick on every update of the room the SDK sends: Rust's ring state may have changed. */
+    val updates: Flow<Unit>
 
     /** Who declines the ring [eventId] sent (MSC4310). */
     suspend fun declines(eventId: EventId): Flow<UserId>
-}
 
-/**
- * [isOtherDeviceOfMineIn]: another device of this account is in the call, by device (ANDROID-PLAN K3: «mine» is this device,
- * not the account); null when the memberships couldn't be read, which decides nothing.
- */
-data class RoomCall(val hasCall: Boolean, val isOtherDeviceOfMineIn: Boolean?)
+    /** Where [ring] stands, as Rust reads the room's stored state; a failure says nothing about it. */
+    suspend fun ringState(ring: SpiralRtcRing): Result<SpiralRingState>
+}
 
 /** The rooms, as the registry needs them; a seam, so its rules run without a Matrix client. */
 interface CallRooms {
@@ -63,13 +68,38 @@ interface CallRooms {
     /** The room, or null when it can't be found. The caller closes it. */
     suspend fun open(sessionId: SessionId, roomId: RoomId): CallRoom?
 
-    /** Sends `m.rtc.decline` for [eventId]; false when it failed. */
-    suspend fun decline(sessionId: SessionId, roomId: RoomId, eventId: EventId): Boolean
+    /** Sends `m.rtc.decline` for [eventId] once, directly (the SDK's `spiral_decline_call`). */
+    suspend fun decline(sessionId: SessionId, roomId: RoomId, eventId: EventId): DeclineSend
 }
 
-/** A decline that couldn't go out in a receiver's time, handed to an expedited job (§ 6.3 row 5). */
+/** How one send of a decline went. */
+enum class DeclineSend {
+    SENT,
+
+    /** Not sent, for a reason that may pass: worth another try while the ring still rings. */
+    TRANSIENT,
+
+    /** Not sent, and the same send won't do better: given up. */
+    REFUSED,
+}
+
+/**
+ * A ring's decline: the ring's event, its server time ([ringTimestamp], to tell a later ring of the room), and the end of its own
+ * window on `elapsedRealtime` ([deadlineElapsedMs]), past which it isn't tried again.
+ */
+data class DeclineRequest(
+    val sessionId: SessionId,
+    val roomId: RoomId,
+    val eventId: EventId,
+    val ringTimestamp: Long,
+    val deadlineElapsedMs: Long,
+    /** Who rang, for Rust's ring state; null when the ring's push isn't known any more. */
+    val callerId: UserId? = null,
+)
+
+/** A decline that couldn't go out in a receiver's time, handed to an expedited job that keeps its ring's window (§ 6.3 row 5). */
 fun interface DeclineWork {
-    suspend fun enqueue(sessionId: SessionId, roomId: RoomId, eventId: EventId)
+    suspend fun enqueue(request: DeclineRequest)
 }
 
 /** A partial wake lock for the ring, as upstream's `ActiveCallManager` holds one (§ 6.3 row 1). */

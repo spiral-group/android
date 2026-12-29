@@ -16,6 +16,8 @@ import dev.zacsweers.metro.SingleIn
 import io.element.android.libraries.agentplatform.api.AgentPlatformClient
 import io.element.android.libraries.agents.api.AgentsStore
 import io.element.android.libraries.agents.api.ApprovalDecisions
+import io.element.android.libraries.agents.api.OwnAgents
+import io.element.android.libraries.agents.api.OwnAgentsOfAccounts
 import io.element.android.libraries.agents.api.core.AgentsCoreFactory
 import io.element.android.libraries.agents.impl.approval.ApprovalsInFlight
 import io.element.android.libraries.agents.impl.approval.DefaultApprovalDecisions
@@ -32,6 +34,9 @@ import kotlinx.coroutines.CoroutineScope
 @BindingContainer
 @ContributesTo(SessionScope::class)
 object AgentsBindingContainer {
+    @Provides
+    fun providesOwnAgents(ofAccounts: OwnAgentsOfAccounts, matrixClient: MatrixClient): OwnAgents = ofAccounts.of(matrixClient)
+
     @Provides
     fun providesApprovalDecisions(
         client: AgentPlatformClient,

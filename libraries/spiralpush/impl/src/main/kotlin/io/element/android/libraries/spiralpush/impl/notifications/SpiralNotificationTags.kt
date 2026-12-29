@@ -29,7 +29,6 @@ object SpiralNotificationTags {
         val base = base(sessionId)
         return when (val route = content.route) {
             is SpiralPushRoute.Approval -> SpiralNotificationTag(approval(sessionId, route.id), group = null)
-            is SpiralPushRoute.Verification -> SpiralNotificationTag("${base}verification|${route.id.key()}", group = null)
             SpiralPushRoute.Notices -> SpiralNotificationTag("${base}feed_notice|${subject.id}", feedGroup(sessionId))
             is SpiralPushRoute.Post -> SpiralNotificationTag("${base}feed|${engagement(subject, route, content)}", feedGroup(sessionId))
             // One "update the app" in the shade, whatever newer kinds come
@@ -60,10 +59,11 @@ object SpiralNotificationTags {
     /** What clearing [target] takes, by tag: a post's are found by their extra instead, see [SpiralNotificationTags.POST_EXTRA]. */
     fun clearedBy(sessionId: SessionId, target: SpiralTarget): Clear = when (target) {
         is SpiralTarget.Approval -> Clear.Tags(setOf(approval(sessionId, target.id), approvalResult(sessionId, target.id)))
-        is SpiralTarget.Verification -> Clear.Tags(setOf("${base(sessionId)}verification|${target.id.key()}"))
         SpiralTarget.Notices -> Clear.Prefix("${base(sessionId)}feed_notice|")
         SpiralTarget.Activity -> Clear.Prefix("${base(sessionId)}feed|")
         is SpiralTarget.Post -> Clear.Post(target.id.key())
+        // No notification is about them
+        is SpiralTarget.Agent, is SpiralTarget.AgentLimit -> Clear.Tags(emptySet())
     }
 
     sealed interface Clear {
@@ -72,7 +72,7 @@ object SpiralNotificationTags {
         data class Post(val postId: String) : Clear
     }
 
-    /** Ids are compared as the app's own ids are: `ApprovalId`, `VerificationId` and a post's route are lowercased. */
+    /** Ids are compared as the app's own ids are: `ApprovalId` and a post's route are lowercased. */
     private fun String.key() = lowercase(Locale.ROOT)
 
     /** The extra a like, comment or reply carries: a comment's tag holds the comment's id, not the post's. */

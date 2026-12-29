@@ -28,6 +28,9 @@ fun userId(identity: String): String {
     return if (second < 0) identity else identity.substring(0, second)
 }
 
+/** The LiveKit participant attribute an agent publishes its state document in (ADR-0094 A.6): given to Rust as it is, never read here. */
+const val AGENT_STATE_ATTRIBUTE = "spiral.agent.state"
+
 /** One of this server's agents: an agent of another server is a person in a call (ADR-0082's exclusive namespaces). */
 fun isAgent(userId: String, ownUserId: String): Boolean = SpiralAgentId.isLocalAgent(userId, ownUserId)
 
@@ -101,68 +104,3 @@ fun ringRemainingMs(eventTs: Long, expirationTs: Long): Long = minOf(expirationT
  */
 fun ringTitle(isDm: Boolean, roomName: String?, callerName: String): String =
     if (isDm || roomName == null || roomName == callerName) callerName else "$roomName — $callerName"
-
-/** The outcome of a call as the SDK reads it from every membership by server time (`RtcCallOutcome`). */
-data class CallOutcome(
-    val answeredBy: List<String> = emptyList(),
-    val answeredTs: Long? = null,
-    /** The first join by somebody other than the starter. */
-    val firstJoinedTs: Long? = null,
-    val endedTs: Long? = null,
-    val ownUserJoined: Boolean = false,
-)
-
-/** How the timeline shows a call notification (iOS `RoomTimelineItemFactory`, decisions 171/172). */
-sealed interface CallTile {
-    data object Active : CallTile
-    data object Missed : CallTile
-    data object Cancelled : CallTile
-    data class Declined(val byMe: Boolean) : CallTile
-
-    /** [durationMs]: null when either end is unknown. */
-    data class Answered(val durationMs: Long?) : CallTile
-
-    /** A group call describes the call, not an answer. [ownUserJoined]: whether I was in it. */
-    data class Group(val durationMs: Long?, val ownUserJoined: Boolean) : CallTile
-
-    /** Nothing to say beyond "a call". */
-    data object Ended : CallTile
-}
-
-/**
- * The tile of a call notification. [isOutgoing]: I sent it. [isRing]: it was a `ring`, not a `notification`.
- * A DM call is answered when the callee joined before it ended, also after the SDK's answer window.
- */
-fun callTile(
-    isDm: Boolean,
-    isOutgoing: Boolean,
-    isRing: Boolean,
-    activeMembers: Int,
-    declinedBy: List<String>,
-    outcome: CallOutcome,
-    ownUserId: String,
-): CallTile {
-    if (activeMembers > 0) return CallTile.Active
-    if (!isDm) {
-        val firstJoined = outcome.firstJoinedTs
-        return when {
-            // The starter's own membership, sent just before the ring, may not be loaded; they were in it.
-            firstJoined != null -> CallTile.Group(callLength(firstJoined, outcome.endedTs), outcome.ownUserJoined || isOutgoing)
-            declinedBy.isEmpty() -> CallTile.Ended
-            else -> CallTile.Declined(byMe = ownUserId in declinedBy)
-        }
-    }
-    if (declinedBy.isNotEmpty()) return CallTile.Declined(byMe = ownUserId in declinedBy)
-    val joined = outcome.firstJoinedTs
-    val ended = outcome.endedTs
-    val calleeJoinedBeforeEnd = joined != null && (ended == null || joined < ended)
-    if (outcome.answeredBy.isNotEmpty() || calleeJoinedBeforeEnd) {
-        return CallTile.Answered(callLength(outcome.answeredTs ?: joined, ended))
-    }
-    if (!isRing) return CallTile.Ended
-    // The caller missed nothing: their own unanswered ring was cancelled.
-    return if (isOutgoing) CallTile.Cancelled else CallTile.Missed
-}
-
-private fun callLength(startMs: Long?, endMs: Long?): Long? =
-    if (startMs == null || endMs == null) null else (endMs - startMs).coerceAtLeast(0)

@@ -8,6 +8,7 @@ package io.element.android.libraries.matrix.api.spiral
 
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallHistory
 import io.element.android.libraries.matrix.api.spiral.media.SpiralArtifactFetchException
 import io.element.android.libraries.matrix.api.spiral.media.SpiralEncryptedUpload
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralPresenceService
@@ -20,6 +21,31 @@ interface SpiralClient {
     val presence: SpiralPresenceService
 
     val profileFields: SpiralProfileFieldsService
+
+    /**
+     * The account's calls; the same one each time, and asked for the app's own client only: the first to ask starts Rust's index of them.
+     * Null: this build has none, and then nothing of the Calls tab shows.
+     */
+    val callHistory: SpiralCallHistory?
+
+    /**
+     * Who [userId] is to this session, as Rust decides it for both apps (`spiral_account_kind`): in any case of letters, another server's
+     * account always a person, a string that isn't a user ID too. Answered at once, without the network.
+     */
+    fun accountKind(userId: String): SpiralAccountKind
+
+    /**
+     * Whether one of [names], which somebody goes by, answers a search for [query], as Rust decides it for the calls and for both apps' contacts
+     * (`spiral_name_answers`); a handle is passed with its «@». A blank query is no search, and everything answers it. Neither is kept, logged
+     * or sent, so a name may be the phone book's. For a long list not on the main thread.
+     */
+    fun nameAnswers(query: String, names: List<String>): Boolean
+
+    /**
+     * The server name of the session's own user ID, as the SDK reads it (`Client::user_id_server_name`): the server a seed's file is
+     * named on. Not the homeserver URL's host, which may differ.
+     */
+    fun ownServerName(): Result<String>
 
     /**
      * Encrypts [data] with a fresh key and uploads the ciphertext, for a message whose content the app builds itself.
@@ -38,6 +64,12 @@ interface SpiralClient {
      * acts on someone's absence from the list (a block sync) reads this, and takes the flow only as a sign to read again.
      */
     suspend fun fetchIgnoredUsers(): Result<List<UserId>>
+
+    /**
+     * Whether the matches of [userId] among the person's contacts stay (`spiral_contact_match_stays`): their profile is read, one request,
+     * and only the homeserver's «not found» says no. A read that failed says nothing of the person.
+     */
+    suspend fun contactMatchStays(userId: UserId): Boolean
 
     /**
      * A token newer than [rejected], which Spiral's platform has just answered `401` to: the one held now if it differs, else the one after

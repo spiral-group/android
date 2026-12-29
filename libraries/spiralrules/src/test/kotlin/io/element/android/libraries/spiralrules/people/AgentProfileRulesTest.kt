@@ -23,7 +23,6 @@ class AgentProfileRulesTest {
 
     private data class Column(
         val ownership: AgentOwnershipState,
-        val verify: Boolean,
         val blockWhenNotBlocked: Boolean,
         val leaveAssistant: Boolean,
         val leaveAgent: Boolean,
@@ -31,19 +30,18 @@ class AgentProfileRulesTest {
     )
 
     private val table = listOf(
-        Column(OwnAssistant, verify = false, blockWhenNotBlocked = false, leaveAssistant = false, leaveAgent = false, erase = false),
-        Column(OwnOther, verify = false, blockWhenNotBlocked = false, leaveAssistant = true, leaveAgent = true, erase = false),
-        Column(SomeoneElses, verify = true, blockWhenNotBlocked = true, leaveAssistant = true, leaveAgent = true, erase = true),
-        Column(Reading, verify = false, blockWhenNotBlocked = false, leaveAssistant = false, leaveAgent = true, erase = false),
+        Column(OwnAssistant, blockWhenNotBlocked = false, leaveAssistant = false, leaveAgent = false, erase = false),
+        Column(OwnOther, blockWhenNotBlocked = false, leaveAssistant = true, leaveAgent = true, erase = false),
+        Column(SomeoneElses, blockWhenNotBlocked = true, leaveAssistant = true, leaveAgent = true, erase = true),
+        Column(Reading, blockWhenNotBlocked = false, leaveAssistant = false, leaveAgent = true, erase = false),
         // AD62: no Leave of an assistant whose owner a failed read left unknown; the operator, 2026-11-26: no Block either.
-        Column(ReadFailed, verify = true, blockWhenNotBlocked = false, leaveAssistant = false, leaveAgent = true, erase = false),
+        Column(ReadFailed, blockWhenNotBlocked = false, leaveAssistant = false, leaveAgent = true, erase = false),
     )
 
     @Test
     fun `every column of the table`() {
         for (column in table) {
             val o = column.ownership
-            expect.withMessage("verify $o").that(AgentProfileRules.offersVerify(o)).isEqualTo(column.verify)
             expect.withMessage("block $o").that(AgentProfileRules.offersBlock(o, isBlocked = false)).isEqualTo(column.blockWhenNotBlocked)
             expect.withMessage("unblock $o").that(AgentProfileRules.offersBlock(o, isBlocked = true)).isTrue()
             expect.withMessage("erase $o").that(AgentProfileRules.offersErase(o)).isEqualTo(column.erase)

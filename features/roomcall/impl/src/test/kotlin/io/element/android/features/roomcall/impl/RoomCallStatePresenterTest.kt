@@ -21,10 +21,12 @@ import io.element.android.libraries.matrix.api.room.CallIntentConsensus
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.StateEventType
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.test.A_USER_ID_2
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
+import io.element.android.libraries.matrix.test.spiral.calls.FakeSpiralCallRules
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -174,7 +176,7 @@ class RoomCallStatePresenterTest {
                 initialRoomInfo = aRoomInfo(isDm = true, hasRoomCall = true), // AGENT-PLATFORM
             )
         )
-        val presenter = createRoomCallStatePresenter(joinedRoom = room)
+        val presenter = createRoomCallStatePresenter(joinedRoom = room, startRings = { _, _, _ -> false }) // AGENT-PLATFORM
         presenter.test {
             skipItems(1)
             assertThat(awaitItem()).isEqualTo(
@@ -199,12 +201,12 @@ class RoomCallStatePresenterTest {
                     aRoomInfo(
                         isDm = true, // AGENT-PLATFORM
                         hasRoomCall = true,
-                        activeRoomCallParticipants = listOf(sessionId),
+                        activeRoomCallParticipants = listOf(sessionId, A_USER_ID_2), // AGENT-PLATFORM: with somebody to join
                     )
                 )
             }
         )
-        val presenter = createRoomCallStatePresenter(joinedRoom = room)
+        val presenter = createRoomCallStatePresenter(joinedRoom = room, startRings = { _, _, _ -> false }) // AGENT-PLATFORM
         presenter.test {
             skipItems(1)
             assertThat(awaitItem()).isEqualTo(
@@ -371,7 +373,8 @@ class RoomCallStatePresenterTest {
         val currentCallService = FakeCurrentCallService(currentCall = currentCall)
         val presenter = createRoomCallStatePresenter(
             joinedRoom = room,
-            currentCallService = currentCallService
+            currentCallService = currentCallService,
+            startRings = { _, _, _ -> false }, // AGENT-PLATFORM
         )
         presenter.test {
             skipItems(1)
@@ -434,7 +437,7 @@ class RoomCallStatePresenterTest {
             initialRoomInfo = aRoomInfo(isDm = false, hasRoomCall = false, joinedMembersCount = 4),
             roomPermissions = roomPermissions(canJoinCall = true),
         )
-        createRoomCallStatePresenter(joinedRoom = FakeJoinedRoom(baseRoom = baseRoom)).test {
+        createRoomCallStatePresenter(joinedRoom = FakeJoinedRoom(baseRoom = baseRoom), startRings = { _, _, _ -> false }).test {
             // Each state is awaited exactly: a drain that stops after a quiet real millisecond
             // returned the first state, Unavailable, whenever the machine was busy.
             assertThat(awaitItem()).isEqualTo(RoomCallState.Unavailable)
@@ -444,6 +447,56 @@ class RoomCallStatePresenterTest {
                 RoomCallState.OnGoing(canJoinCall = true, isUserInTheCall = false, isUserLocallyInTheCall = false, isAudioCall = false)
             )
             expectNoEvents()
+        }
+    }
+
+    // AGENT-PLATFORM: D12 (operator 2026-12-22, «Подзвонити завжди»): with nobody to join, a tap rings, so the state is that of a room
+    // without a call: Call, not Join. Rust says when, from the call's members as the room's info has them, unfiltered.
+    @Test
+    fun `present - a call a start would ring over reads as no call to join, and Join comes with the person who joins it`() = runTest {
+        val assistant = UserId("@assistant-alice:example.org")
+        val baseRoom = FakeBaseRoom(roomPermissions = roomPermissions(true)).apply {
+            givenRoomInfo(aRoomInfo(isDm = true, joinedMembersCount = 2, hasRoomCall = true, activeRoomCallParticipants = listOf(sessionId, assistant)))
+        }
+        val asked = mutableListOf<Triple<Boolean, List<UserId>?, UserId>>()
+        createRoomCallStatePresenter(
+            joinedRoom = FakeJoinedRoom(baseRoom = baseRoom),
+            startRings = { isAnswer, participants, ownUserId ->
+                asked += Triple(isAnswer, participants, ownUserId)
+                participants?.contains(A_USER_ID_2) != true
+            },
+        ).test {
+            assertThat(awaitItem()).isEqualTo(RoomCallState.Unavailable)
+            // The first state with calls on: never Join first and Call a moment later
+            assertThat(awaitItem()).isEqualTo(RoomCallState.StandBy(canStartCall = true, isDM = true))
+            assertThat(asked.distinct()).containsExactly(Triple(false, listOf(baseRoom.sessionId, assistant), baseRoom.sessionId))
+            baseRoom.givenRoomInfo(
+                aRoomInfo(isDm = true, joinedMembersCount = 2, hasRoomCall = true, activeRoomCallParticipants = listOf(assistant, A_USER_ID_2))
+            )
+            assertThat(awaitItem()).isEqualTo(
+                RoomCallState.OnGoing(canJoinCall = true, isUserInTheCall = false, isUserLocallyInTheCall = false, isAudioCall = false)
+            )
+        }
+    }
+
+    // AGENT-PLATFORM: D12: this device's own call that still rings is the call it is in, though Rust would ring again; hung up, it's Call
+    @Test
+    fun `present - this device's own call nobody has joined yet stays its call until it is over`() = runTest {
+        val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(roomPermissions = roomPermissions(true))).apply {
+            givenRoomInfo(aRoomInfo(isDm = true, joinedMembersCount = 2, hasRoomCall = true, activeRoomCallParticipants = listOf(sessionId)))
+        }
+        val currentCall = MutableStateFlow<CurrentCall>(CurrentCall.RoomCall(room.roomId))
+        createRoomCallStatePresenter(
+            joinedRoom = room,
+            currentCallService = FakeCurrentCallService(currentCall = currentCall),
+            startRings = { _, _, _ -> true },
+        ).test {
+            skipItems(1)
+            assertThat(awaitItem()).isEqualTo(
+                RoomCallState.OnGoing(canJoinCall = true, isUserInTheCall = true, isUserLocallyInTheCall = true, isAudioCall = false)
+            )
+            currentCall.value = CurrentCall.None
+            assertThat(awaitItem()).isEqualTo(RoomCallState.StandBy(canStartCall = true, isDM = true))
         }
     }
 
@@ -467,6 +520,7 @@ class RoomCallStatePresenterTest {
                     roomPermissions = roomPermissions(true),
                 )
             )
+            // AGENT-PLATFORM
             createRoomCallStatePresenter(joinedRoom = room).test {
                 skipItems(1)
                 assertThat(awaitItem()).isEqualTo(RoomCallState.StandBy(canStartCall = true, isDM = sdkSaysDm))
@@ -474,6 +528,8 @@ class RoomCallStatePresenterTest {
         }
     }
 
+    // Only the event types used by the test are expected, any other type is an error
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
     private fun roomPermissions(canJoinCall: Boolean): FakeRoomPermissions {
         return FakeRoomPermissions(
             canSendState = { stateEvent ->
@@ -489,6 +545,8 @@ class RoomCallStatePresenterTest {
         joinedRoom: JoinedRoom,
         currentCallService: CurrentCallService = FakeCurrentCallService(),
         isElementCallAvailable: Boolean = true,
+        // AGENT-PLATFORM: Rust's answer to whether a start rings; not asked without a call, nor in one this device is in
+        startRings: (isAnswer: Boolean, participants: List<UserId>?, ownUserId: UserId) -> Boolean = { _, _, _ -> lambdaError() },
     ): RoomCallStatePresenter {
         return RoomCallStatePresenter(
             room = joinedRoom,
@@ -496,6 +554,7 @@ class RoomCallStatePresenterTest {
             sessionEnterpriseService = FakeSessionEnterpriseService(
                 isElementCallAvailableResult = { isElementCallAvailable },
             ),
+            callRules = FakeSpiralCallRules(startRingsLambda = startRings), // AGENT-PLATFORM
         )
     }
 }

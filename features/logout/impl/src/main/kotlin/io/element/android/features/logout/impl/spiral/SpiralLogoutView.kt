@@ -35,6 +35,7 @@ import io.element.android.libraries.designsystem.components.dialogs.ErrorDialog
 import io.element.android.libraries.designsystem.components.dialogs.ListDialog
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.matrix.api.spiral.SignOutUnreachableException
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
@@ -42,13 +43,9 @@ import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 /** Placeholders wait this long before they show (W10 § 1 rule 3). */
 internal val PLACEHOLDER_DELAY: Duration = 250.milliseconds
-
-/** Ours: whether other devices could confirm this one is still unknown after this long, so the page can't tell what to ask. */
-internal val CONFIRMATION_TIMEOUT: Duration = 10.seconds
 
 /**
  * Spiral's sign-out (W10 § 8.8, A16-A17-A20 § 6.4; iOS `UserSessionFlowCoordinator.runLogoutFlow`): «Sign out», not «Remove this
@@ -63,6 +60,7 @@ fun SpiralLogoutView(
     onCheckRecoveryKeyClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
     onLearnMoreClick: () -> Unit,
+    unknown: SignOutWaitState,
     modifier: Modifier = Modifier,
 ) {
     val onSignOut = { state.eventSink(LogoutEvent.Logout(ignoreSdkError = false)) }
@@ -70,7 +68,30 @@ fun SpiralLogoutView(
     when {
         // Signed out: the session's screens go; upstream's question would flash in between
         state.logoutAction.isSuccess() -> ProgressDialog(text = stringResource(R.string.screen_signout_in_progress_dialog_content))
-        isAsked && state.confirmation == LogoutConfirmation.Loading -> LoadingConfirmation(onDismiss = onDismiss)
+        // Cancel leaves the sign-out, as on iPhone, and doesn't ask «Sign out?» again
+        state.logoutAction.errorOrNull() is SignOutUnreachableException -> SignOutUnreachableDialog(
+            onSignOutAnyway = { state.eventSink(LogoutEvent.Logout(ignoreSdkError = true)) },
+            onDismiss = onDismiss,
+            modifier = modifier,
+        )
+        // Stays until it is answered, also when the app learns more meanwhile: nothing changes under a finger
+        isAsked && unknown.wait == SignOutWait.NoServer -> SignOutUnreachableDialog(
+            onSignOutAnyway = unknown.onSignOutAnyway,
+            onDismiss = onDismiss,
+            modifier = modifier,
+            isOnlyDeviceUnknown = true,
+        )
+        isAsked && unknown.wait == SignOutWait.Checking -> ProgressDialog(text = stringResource(CommonStrings.common_loading))
+        isAsked && unknown.wait == SignOutWait.Failed -> ErrorDialog(content = stringResource(CommonStrings.error_unknown), onSubmit = onDismiss)
+        isAsked && state.confirmation == LogoutConfirmation.Loading && unknown.wait == SignOutWait.Confirmation -> LoadingConfirmation(onDismiss = onDismiss)
+        isAsked && (state.confirmation == LogoutConfirmation.NoRecovery || unknown.wait == SignOutWait.OnlyDevice) -> LastDeviceDialog(
+            title = stringResource(R.string.screen_signout_recovery_disabled_title),
+            content = stringResource(R.string.screen_signout_recovery_disabled_subtitle),
+            onSignOut = if (unknown.wait == SignOutWait.OnlyDevice) unknown.onSignOutWarned else onSignOut,
+            onOpenSettingsClick = onOpenSettingsClick,
+            onDismiss = onDismiss,
+            modifier = modifier,
+        )
         isAsked && state.confirmation == LogoutConfirmation.OtherVerifiedDevice -> ConfirmationDialog(
             modifier = modifier,
             title = stringResource(SpiralStrings.screen_signout_confirmation_dialog_title_spiral),
@@ -79,14 +100,6 @@ fun SpiralLogoutView(
             destructiveSubmit = true,
             onSubmitClick = onSignOut,
             onDismiss = onDismiss,
-        )
-        isAsked && state.confirmation == LogoutConfirmation.NoRecovery -> LastDeviceDialog(
-            title = stringResource(R.string.screen_signout_recovery_disabled_title),
-            content = stringResource(R.string.screen_signout_recovery_disabled_subtitle),
-            onSignOut = onSignOut,
-            onOpenSettingsClick = onOpenSettingsClick,
-            onDismiss = onDismiss,
-            modifier = modifier,
         )
         isAsked && state.confirmation == LogoutConfirmation.KeyBackupDisabled -> LastDeviceDialog(
             title = stringResource(R.string.screen_signout_key_backup_disabled_title),
@@ -130,48 +143,36 @@ private fun LastDeviceDialog(
     )
 }
 
-/**
- * Before the page knows which question to ask: the shape of the short one, with Sign out off. After [CONFIRMATION_TIMEOUT] it says it
- * couldn't tell, and the person tries again later.
- */
+/** Before the page knows which question to ask: the shape of the short one, with Sign out off. How long is [SignOutWaitPresenter]'s. */
 @Composable
 private fun LoadingConfirmation(onDismiss: () -> Unit) {
     val isPreview = LocalInspectionMode.current
     var isShown by remember { mutableStateOf(isPreview) }
-    var hasTimedOut by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(PLACEHOLDER_DELAY)
         isShown = true
-        delay(CONFIRMATION_TIMEOUT - PLACEHOLDER_DELAY)
-        hasTimedOut = true
     }
-    when {
-        hasTimedOut -> ErrorDialog(
-            content = stringResource(CommonStrings.error_unknown),
-            onSubmit = onDismiss,
-        )
-        isShown -> {
-            val loading = stringResource(CommonStrings.common_loading)
-            ListDialog(
-                modifier = Modifier.testTag(TestTags.spiralSignOutLoading),
-                title = stringResource(SpiralStrings.screen_signout_confirmation_dialog_title_spiral),
-                submitText = stringResource(SpiralStrings.screen_signout_confirmation_dialog_submit_spiral),
-                destructiveSubmit = true,
-                enabled = false,
-                onSubmit = {},
-                onDismissRequest = onDismiss,
-            ) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clearAndSetSemantics { contentDescription = loading },
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PlaceholderAtom(width = 240.dp, height = 14.dp)
-                        PlaceholderAtom(width = 200.dp, height = 14.dp)
-                        PlaceholderAtom(width = 120.dp, height = 14.dp)
-                    }
+    if (isShown) {
+        val loading = stringResource(CommonStrings.common_loading)
+        ListDialog(
+            modifier = Modifier.testTag(TestTags.spiralSignOutLoading),
+            title = stringResource(SpiralStrings.screen_signout_confirmation_dialog_title_spiral),
+            submitText = stringResource(SpiralStrings.screen_signout_confirmation_dialog_submit_spiral),
+            destructiveSubmit = true,
+            enabled = false,
+            onSubmit = {},
+            onDismissRequest = onDismiss,
+        ) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clearAndSetSemantics { contentDescription = loading },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PlaceholderAtom(width = 240.dp, height = 14.dp)
+                    PlaceholderAtom(width = 200.dp, height = 14.dp)
+                    PlaceholderAtom(width = 120.dp, height = 14.dp)
                 }
             }
         }
@@ -188,5 +189,6 @@ internal fun SpiralLogoutViewPreview(@PreviewParameter(LogoutStatePreviewParam::
         onCheckRecoveryKeyClick = {},
         onOpenSettingsClick = {},
         onLearnMoreClick = {},
+        unknown = SignOutWaitState(SignOutWait.Confirmation, onSignOutAnyway = {}, onSignOutWarned = {}),
     )
 }

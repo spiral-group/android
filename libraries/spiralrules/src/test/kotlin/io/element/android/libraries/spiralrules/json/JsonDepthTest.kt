@@ -18,6 +18,8 @@ class JsonDepthTest {
         assertThat(isJsonNestedTooDeep("[],".repeat(1_000))).isFalse()
     }
 
+    // Escaped quotes and backslashes, the point of the test, read best escaped
+    @Suppress("StringShouldBeRawString")
     @Test
     fun `brackets in strings don't nest`() {
         assertThat(isJsonNestedTooDeep("[\"" + "[".repeat(1_000) + "\"]")).isFalse()

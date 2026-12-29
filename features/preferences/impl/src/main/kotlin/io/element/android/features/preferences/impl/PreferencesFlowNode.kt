@@ -31,6 +31,7 @@ import io.element.android.features.preferences.impl.developer.DeveloperSettingsN
 import io.element.android.features.preferences.impl.labs.LabsNode
 import io.element.android.features.preferences.impl.location.LocationSettingsNode
 import io.element.android.features.preferences.impl.media.MediaSettingsNode
+import io.element.android.features.preferences.impl.messagetextsize.MessageTextSizeNode
 import io.element.android.features.preferences.impl.moderation.ModerationAndSafetyNode
 import io.element.android.features.preferences.impl.notifications.NotificationSettingsNode
 import io.element.android.features.preferences.impl.notifications.edit.EditDefaultNotificationSettingNode
@@ -84,6 +85,9 @@ class PreferencesFlowNode(
 
         @Parcelize
         data object DeveloperSettings : NavTarget
+
+        @Parcelize
+        data object MessageTextSize : NavTarget
 
         @Parcelize
         data object MediaSettings : NavTarget
@@ -142,6 +146,9 @@ class PreferencesFlowNode(
 
         @Parcelize
         data object YourData : NavTarget
+
+        @Parcelize
+        data object PhoneNumber : NavTarget
     }
 
     private val callback: PreferencesEntryPoint.Callback = callback()
@@ -172,6 +179,10 @@ class PreferencesFlowNode(
 
                     override fun navigateToLockScreenSettings() {
                         backstack.push(NavTarget.LockScreenSettings)
+                    }
+
+                    override fun navigateToMessageTextSize() {
+                        backstack.push(NavTarget.MessageTextSize)
                     }
 
                     override fun navigateToMediaSettings() {
@@ -349,8 +360,17 @@ class PreferencesFlowNode(
                 val input = EditDefaultNotificationSettingNode.Inputs(navTarget.isOneToOne)
                 createNode<EditDefaultNotificationSettingNode>(buildContext, plugins = listOf(input, callback))
             }
+            NavTarget.MessageTextSize -> {
+                createNode<MessageTextSizeNode>(buildContext)
+            }
             NavTarget.MediaSettings -> {
-                createNode<MediaSettingsNode>(buildContext)
+                // AGENT-PLATFORM: Spiral's Appearance & media page opens Element's «Message text size» (operator, 2026-12-21)
+                val mediaSettingsCallback = object : MediaSettingsNode.Callback {
+                    override fun navigateToMessageTextSize() {
+                        backstack.push(NavTarget.MessageTextSize)
+                    }
+                }
+                createNode<MediaSettingsNode>(buildContext, listOf(mediaSettingsCallback))
             }
             is NavTarget.UserProfile -> {
                 val inputs = EditUserProfileNode.Inputs(navTarget.matrixUser)
@@ -409,6 +429,7 @@ class PreferencesFlowNode(
             NavTarget.AccountDeactivation -> spiralAccountNode(SpiralAccountEntryPoint.Page.DeleteAccount, buildContext)
             NavTarget.Security -> spiralAccountNode(SpiralAccountEntryPoint.Page.Security, buildContext)
             NavTarget.YourData -> spiralAccountNode(SpiralAccountEntryPoint.Page.YourData, buildContext)
+            NavTarget.PhoneNumber -> spiralAccountNode(SpiralAccountEntryPoint.Page.PhoneNumber, buildContext)
         }
     }
 

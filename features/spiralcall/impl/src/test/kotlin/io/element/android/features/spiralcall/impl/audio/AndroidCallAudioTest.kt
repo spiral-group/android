@@ -17,6 +17,7 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.features.spiralcall.core.CallMedia
 import io.element.android.features.spiralcall.core.CallScope
 import io.element.android.features.spiralcall.core.CallTone
+import io.element.android.features.spiralcall.impl.telecom.NoTelecom
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,7 +49,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `the first claim takes the focus for voice and the communication mode, and the last release gives both back`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("a", CallMedia.AUDIO, CallScope.DIRECT)
 
         val focus = shadow.lastAudioFocusRequest
@@ -71,7 +72,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `a voice call starts on the earpiece, a video call on the speaker`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("voice", CallMedia.AUDIO, CallScope.DIRECT)
         assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
         assertThat(audio.routes.value.selected).isEqualTo(AudioRoute.Earpiece)
@@ -83,7 +84,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `one's assistant is talked to on the speaker, unless a headset carries the sound`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("assistant", CallMedia.AUDIO, CallScope.ASSISTANT)
         assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
         audio.release("assistant")
@@ -95,10 +96,39 @@ class AndroidCallAudioTest {
     }
 
     @Test
+    fun `the interpreter's start brings its call off the earpiece, and an earpiece picked after it stays`() {
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
+        audio.claim("assistant", CallMedia.AUDIO, CallScope.ASSISTANT)
+        audio.selectRoute(AudioRoute.Earpiece)
+        // Another call's start is no news to the one in use
+        audio.interpreterStarted("other")
+        assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+
+        audio.interpreterStarted("assistant")
+        assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertThat(audio.routes.value.selected).isEqualTo(AudioRoute.Speaker)
+        audio.selectRoute(AudioRoute.Earpiece)
+        assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+    }
+
+    @Test
+    fun `the interpreter's start leaves the sound where a headset has it`() {
+        shadow.setAvailableCommunicationDevices(listOf(speaker, earpiece, headset))
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
+        audio.claim("assistant", CallMedia.AUDIO, CallScope.ASSISTANT)
+        audio.interpreterStarted("assistant")
+        assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        // Nor off the earpiece the person picked over the headset: the headset is still connected
+        audio.selectRoute(AudioRoute.Earpiece)
+        audio.interpreterStarted("assistant")
+        assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+    }
+
+    @Test
     fun `a headset that goes leaves an assistant voice call on the speaker`() {
         shadow.setAvailableCommunicationDevices(listOf(speaker, earpiece, headset))
         shadow.addOutputDevice(headset, false)
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("assistant", CallMedia.AUDIO, CallScope.ASSISTANT)
         assertThat(audioManager.communicationDevice?.type).isEqualTo(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
 
@@ -113,7 +143,7 @@ class AndroidCallAudioTest {
     fun `a headset that goes from a person's voice call leaves it on the earpiece`() {
         shadow.setAvailableCommunicationDevices(listOf(speaker, earpiece, headset))
         shadow.addOutputDevice(headset, false)
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
         audio.selectRoute(AudioRoute.Speaker)
         audio.selectRoute(AudioRoute.Earpiece)
@@ -129,7 +159,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `the person's pick puts the call where they said`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
         audio.selectRoute(AudioRoute.Speaker)
@@ -140,7 +170,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `a camera turned on puts a voice call on the speaker`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
         audio.cameraTurnedOn("call")
@@ -150,7 +180,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `a phone call that takes the focus holds, and its end gives the mode back`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
         val listener = shadow.lastAudioFocusRequest.listener
 
@@ -167,7 +197,7 @@ class AndroidCallAudioTest {
     @Test
     fun `a phone call already on when the call starts holds it, and its mode is never ours to set or give back`() {
         audioManager.mode = AudioManager.MODE_IN_CALL
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
 
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
         assertThat(audio.isPhoneCallActive.value).isTrue()
@@ -181,7 +211,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `a release during a phone call takes away only our own communication mode`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
         audioManager.mode = AudioManager.MODE_IN_CALL
@@ -195,7 +225,7 @@ class AndroidCallAudioTest {
     @Test
     fun `a communication mode we found isn't given back, ours ends with MODE_NORMAL`() {
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
         audio.release("call")
@@ -205,7 +235,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `the focus is asked for so that it can come later, when a phone call ends`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
         assertThat(shadow.lastAudioFocusRequest.audioFocusRequest.acceptsDelayedFocusGain()).isTrue()
@@ -215,7 +245,7 @@ class AndroidCallAudioTest {
     @Config(sdk = [Build.VERSION_CODES.R])
     fun `below Android 12 a call started during a phone call resumes when the phone call ends`() {
         audioManager.mode = AudioManager.MODE_IN_CALL
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
         assertThat(audio.isPhoneCallActive.value).isTrue()
 
@@ -232,7 +262,7 @@ class AndroidCallAudioTest {
             override fun play(tone: CallTone) = Unit
             override fun stop() = throw IllegalStateException("released twice")
         }
-        val audio = AndroidCallAudio(context, failing)
+        val audio = AndroidCallAudio(context, failing, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
         val focus = shadow.lastAudioFocusRequest.audioFocusRequest
 
@@ -245,7 +275,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `another loss of the focus isn't a hold`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
         shadow.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
@@ -255,7 +285,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `a microphone Android records silence for is marked blocked, and clears with the last call`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.isSilenced = { true }
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
@@ -270,7 +300,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `a microphone that records is not marked`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("call", CallMedia.AUDIO, CallScope.DIRECT)
 
         val recording = shadow.createActiveRecordingConfiguration(1, android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, context.packageName)
@@ -282,7 +312,7 @@ class AndroidCallAudioTest {
 
     @Test
     fun `tones go to the player`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.playTone(CallTone.RINGBACK)
         audio.stopTone()
         assertThat(tones.played).containsExactly("RINGBACK", "stop").inOrder()
@@ -292,7 +322,7 @@ class AndroidCallAudioTest {
     @Config(sdk = [Build.VERSION_CODES.R])
     @Suppress("DEPRECATION")
     fun `below Android 12 the speakerphone carries the route, and the last release turns it off`() {
-        val audio = AndroidCallAudio(context, tones)
+        val audio = AndroidCallAudio(context, tones, NoTelecom)
         audio.claim("video", CallMedia.VIDEO, CallScope.DIRECT)
         assertThat(audioManager.isSpeakerphoneOn).isTrue()
 

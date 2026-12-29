@@ -11,6 +11,9 @@ import androidx.compose.runtime.getValue
 import app.cash.turbine.Event
 import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.call.api.CurrentCall
+import io.element.android.features.call.api.CurrentCallService
+import io.element.android.features.call.test.FakeCurrentCallService
 import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.filters.RoomListFilter
 import io.element.android.features.home.impl.filters.aRoomListFiltersState
@@ -52,13 +55,16 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.encryption.RecoveryState
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallRules
 import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.A_USER_ID_2
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
+import io.element.android.libraries.matrix.test.spiral.calls.FakeSpiralCallRules
 import io.element.android.libraries.matrix.test.sync.FakeSyncService
 import io.element.android.libraries.matrix.ui.spiral.PeoplePresence
 import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
@@ -158,7 +164,9 @@ class ChatsPresenterTest {
             assertThat(cancelAndConsumeRemainingEvents().map { (it as Event.Item).value.content }.distinct())
                 .containsExactly(
                     ChatsContentState.Placeholders(10),
-                    (lists.value.contentState as RoomListContentState.Rooms).let { ChatsContentState.Rooms(banner = null, rows = it.toRows(emptySet())) },
+                    (lists.value.contentState as RoomListContentState.Rooms).let {
+                        ChatsContentState.Rooms(banner = null, rows = it.toRows(emptySet()) { room -> room.hasRoomCall })
+                    },
                 )
         }
     }
@@ -797,6 +805,28 @@ class ChatsPresenterTest {
         }
     }
 
+    // The key given at sign-in still fetched the backup's when Chats came, and was asked for again (the staging walk, 2026-12-24)
+    @Test
+    fun `present - no recovery card, nor another in its place, while a given key does its work, and it is back when that fails`() = runTest {
+        for (isShownBefore in listOf(true, false)) {
+            val encryption = FakeEncryptionService().apply {
+                recoveryStateStateFlow.value = RecoveryState.INCOMPLETE
+                isRecovering.value = !isShownBefore
+            }
+            createChatsPresenter(MutableStateFlow(aRecoveryList(SecurityBannerState.RecoveryKeyConfirmation)), encryption = encryption).test {
+                var state = awaitItem()
+                assertThat(state.banner()).isEqualTo(ChatsBanner.ConfirmRecoveryKey.takeIf { isShownBefore })
+                encryption.isRecovering.value = true
+                state = current(this, state)
+                assertThat(state.banner()).isNull()
+                encryption.isRecovering.value = false
+                state = current(this, state)
+                assertThat(state.banner()).isEqualTo(ChatsBanner.ConfirmRecoveryKey)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
     @Test
     fun `present - a recovery card set up while the list shows no card isn't brought back by the next outage`() = runTest {
         val noMatches = aRoomListState(
@@ -1024,6 +1054,51 @@ class ChatsPresenterTest {
         }
     }
 
+    /** An assistant that stays after everybody hung up is no call to join: its chat says none, unless this device is in it. */
+    @Test
+    fun `present - a chat's call badge goes by the rule its call button goes by, and follows who is in the call and whether I am`() = runTest {
+        val people = listOf(A_USER_ID_2, UserId("@assistant-a:server.org"))
+        fun list(members: List<UserId>) = aRoomListState(
+            contentState = aRoomsContentState(
+                summaries = persistentListOf(
+                    aRoomListRoomSummary(id = "!call:server", hasRoomCall = true, callMembers = members),
+                    aRoomListRoomSummary(id = "!quiet:server"),
+                ),
+            ),
+        )
+        val lists = MutableStateFlow(list(people))
+        val currentCall = MutableStateFlow<CurrentCall>(CurrentCall.None)
+        val asked = mutableListOf<Triple<Boolean, List<UserId>?, UserId>>()
+        createChatsPresenter(
+            client = FakeMatrixClient(sessionId = A_SESSION_ID),
+            callRules = FakeSpiralCallRules(startRingsLambda = { isAnswer, participants, ownUserId ->
+                asked += Triple(isAnswer, participants, ownUserId)
+                participants?.contains(A_USER_ID_2) != true
+            }),
+            currentCallService = FakeCurrentCallService(currentCall),
+            roomListPresenter = {
+                val state by lists.collectAsState()
+                state
+            },
+        ).test {
+            suspend fun awaitBadges(vararg wanted: Boolean) {
+                do {
+                    val rows = (awaitItem().content as? ChatsContentState.Rooms)?.rows
+                } while (rows?.map { it.showsCallBadge } != wanted.toList())
+            }
+            awaitBadges(true, false)
+            // Only the room with a call is asked about, with its members as they are
+            assertThat(asked.distinct()).containsExactly(Triple(false, people, A_SESSION_ID))
+            lists.value = list(people.drop(1))
+            awaitBadges(false, false)
+            currentCall.value = CurrentCall.RoomCall(RoomId("!other:server"), heldRoomId = RoomId("!call:server"))
+            awaitBadges(true, false)
+            currentCall.value = CurrentCall.None
+            awaitBadges(false, false)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun createChatsPresenter(
         lists: MutableStateFlow<RoomListState>,
         peoplePresence: PeoplePresence = FakePeoplePresence(),
@@ -1050,6 +1125,8 @@ internal fun createChatsPresenter(
     agentsStore: AgentsStore = FakeAgentsStore(),
     assistantInviteWatch: AssistantInviteWatch = FakeAssistantInviteWatch(),
     syncConnection: SyncConnection = aSyncConnection(),
+    callRules: SpiralCallRules = FakeSpiralCallRules(),
+    currentCallService: CurrentCallService = FakeCurrentCallService(),
     roomListPresenter: Presenter<RoomListState>,
 ) = ChatsPresenter(
     roomListPresenter = roomListPresenter,
@@ -1058,6 +1135,8 @@ internal fun createChatsPresenter(
     agentsStore = agentsStore,
     assistantInviteWatch = assistantInviteWatch,
     syncConnection = syncConnection,
+    callRules = callRules,
+    currentCallService = currentCallService,
 )
 
 /** Sync live and a network: not connecting. */

@@ -21,7 +21,6 @@ class SpiralFeaturesTest {
             FeatureFlags.Knock,
             FeatureFlags.MultiAccount,
             FeatureFlags.QrCodeLogin,
-            FeatureFlags.ReceiveNotificationsFromOtherSignedInAccounts,
         ).forEach { feature ->
             assertThat(flagProvider.hasFeature(feature)).isTrue()
             assertThat(flagProvider.isFeatureEnabledFlow(feature).first()).isFalse()

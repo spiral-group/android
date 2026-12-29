@@ -12,35 +12,46 @@ import org.junit.Test
 
 /** W3 § 10.5, iOS `SpiralWelcomeExtras.decide`: what the welcome offers under its hello. */
 class SpiralWelcomeExtrasTest {
+    private fun decide(isOwnAssistant: Boolean = true, isUnanswered: Boolean = true, consent: ReaderConsent) =
+        SpiralWelcomeExtras.decide(isOwnAssistant, isUnanswered, consent)
+
     @Test
-    fun `a welcome that doesn't await its owner offers nothing, whatever the consent`() {
+    fun `an assistant that isn't the person's own offers nothing, whatever the consent`() {
         for (consent in ReaderConsent.entries) {
-            assertThat(SpiralWelcomeExtras.decide(needsStarters = false, consent = consent)).isEqualTo(SpiralWelcomeExtras.None)
+            assertThat(decide(isOwnAssistant = false, consent = consent)).isEqualTo(SpiralWelcomeExtras.None)
+        }
+    }
+
+    @Test
+    fun `once the person has written only the way to allow AI is left, while it isn't allowed`() {
+        for (consent in ReaderConsent.entries) {
+            val expected = if (consent == ReaderConsent.NotGranted) SpiralWelcomeExtras.AllowAi else SpiralWelcomeExtras.None
+            assertThat(decide(isUnanswered = false, consent = consent)).isEqualTo(expected)
         }
     }
 
     @Test
     fun `a failed read offers the starters, the assistant asks for consent itself`() {
-        assertThat(SpiralWelcomeExtras.decide(needsStarters = true, consent = ReaderConsent.Failed)).isEqualTo(SpiralWelcomeExtras.Starters)
+        assertThat(decide(consent = ReaderConsent.Failed)).isEqualTo(SpiralWelcomeExtras.Starters)
     }
 
     @Test
     fun `while the consent is read, nothing shows`() {
-        assertThat(SpiralWelcomeExtras.decide(needsStarters = true, consent = ReaderConsent.Unknown)).isEqualTo(SpiralWelcomeExtras.None)
+        assertThat(decide(consent = ReaderConsent.Unknown)).isEqualTo(SpiralWelcomeExtras.None)
     }
 
     @Test
     fun `a grant offers the starters`() {
-        assertThat(SpiralWelcomeExtras.decide(needsStarters = true, consent = ReaderConsent.Granted)).isEqualTo(SpiralWelcomeExtras.Starters)
+        assertThat(decide(consent = ReaderConsent.Granted)).isEqualTo(SpiralWelcomeExtras.Starters)
     }
 
     @Test
     fun `no grant offers the way to allow AI`() {
-        assertThat(SpiralWelcomeExtras.decide(needsStarters = true, consent = ReaderConsent.NotGranted)).isEqualTo(SpiralWelcomeExtras.AllowAi)
+        assertThat(decide(consent = ReaderConsent.NotGranted)).isEqualTo(SpiralWelcomeExtras.AllowAi)
     }
 
     @Test
     fun `no platform offers nothing`() {
-        assertThat(SpiralWelcomeExtras.decide(needsStarters = true, consent = ReaderConsent.NoPlatform)).isEqualTo(SpiralWelcomeExtras.None)
+        assertThat(decide(consent = ReaderConsent.NoPlatform)).isEqualTo(SpiralWelcomeExtras.None)
     }
 }

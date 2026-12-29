@@ -49,7 +49,7 @@ class FeedPostNodeTest : RobolectricTest() {
     @Test
     fun `a page rebuilt after its delete was answered closes once it is in the stack, also when another page covers it`() {
         deletes.begin(A_POST_ID).complete(null)
-        val node = aNode(savedState = FeedPostSavedState(isDeleting = true, hasAcceptedRules = false).saved())
+        val node = aNode(savedState = FeedPostSavedState.NEW.copy(isDeleting = true).saved())
         // Created and never started, as under another page; Appyx creates it before its stack holds it
         node.nodeTestHelper().moveToStateAndCheck(Lifecycle.State.CREATED) {
             isInStack = true
@@ -61,7 +61,7 @@ class FeedPostNodeTest : RobolectricTest() {
     @Test
     fun `a page destroyed before its settle landed closes nothing and leaves the answer for the next`() {
         deletes.begin(A_POST_ID).complete(null)
-        val node = aNode(savedState = FeedPostSavedState(isDeleting = true, hasAcceptedRules = false).saved())
+        val node = aNode(savedState = FeedPostSavedState.NEW.copy(isDeleting = true).saved())
         // Created, its settle posted, then destroyed before the main thread runs it
         node.nodeTestHelper().moveTo(Lifecycle.State.DESTROYED)
         isInStack = true
@@ -72,9 +72,10 @@ class FeedPostNodeTest : RobolectricTest() {
 
     @Test
     fun `what the page saves comes back to the page rebuilt from it`() {
-        val node = aNode(savedState = FeedPostSavedState(isDeleting = false, hasAcceptedRules = true).saved())
+        val state = FeedPostSavedState(isDeleting = false, hasAcceptedRules = true, draft = FeedCommentDraft("Half a thought", replyToId = "c1"))
+        val node = aNode(savedState = state.saved())
         val saved = node.saveInstanceState(SaverScope { true })
-        assertThat(FeedPostSavedState.restore(saved)).isEqualTo(FeedPostSavedState(isDeleting = false, hasAcceptedRules = true))
+        assertThat(FeedPostSavedState.restore(saved)).isEqualTo(state)
     }
 
     /** A node's saved state as Appyx writes it, with this page's own over it. */
@@ -95,6 +96,7 @@ class FeedPostNodeTest : RobolectricTest() {
         spiralOnScreen = onScreen,
         spiralNotificationCleaner = cleaner,
         deletes = deletes,
+        commentDrafts = FeedCommentDraftsMemory(),
     )
 
     private val callback = object : FeedEntryPoint.Callback {

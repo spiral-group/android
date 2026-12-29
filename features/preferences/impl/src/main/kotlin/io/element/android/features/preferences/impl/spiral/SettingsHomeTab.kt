@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.lifecycleScope
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.launchMolecule
 import dev.zacsweers.metro.ContributesIntoSet
@@ -29,17 +31,24 @@ import io.element.android.features.preferences.impl.root.PreferencesRootEvent
 import io.element.android.features.preferences.impl.root.PreferencesRootPresenter
 import io.element.android.features.preferences.impl.root.PreferencesRootState
 import io.element.android.features.preferences.impl.root.VersionFormatter
+import io.element.android.features.preferences.impl.spiral.report.SpiralLogReportState
+import io.element.android.features.preferences.impl.spiral.report.SpiralLogReportView
+import io.element.android.features.preferences.impl.spiral.report.reportProblem
 import io.element.android.libraries.agentplatform.api.AgentPlatformAvailability
 import io.element.android.libraries.androidutils.system.startSharePlainTextIntent
+import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.emoji.api.picker.EmojiPickerRenderer
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.spiralcontacts.api.OwnPhoneNumber
+import io.element.android.libraries.spiralcontacts.api.OwnPhoneNumberState
 import io.element.android.libraries.spirallinks.SpiralLinks
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlin.coroutines.CoroutineContext
 import io.element.android.libraries.androidutils.R as AndroidUtilsR
@@ -60,6 +69,8 @@ class SettingsHomeTab(
     private val spiralLinks: SpiralLinks,
     private val platformAvailability: AgentPlatformAvailability,
     private val emojiPickerRenderer: EmojiPickerRenderer,
+    private val logReportPresenter: Presenter<SpiralLogReportState>,
+    private val ownPhoneNumber: OwnPhoneNumber,
 ) : HomeTabContribution {
     private var stateFlow: StateFlow<PreferencesRootState>? = null
 
@@ -89,20 +100,31 @@ class SettingsHomeTab(
             state.eventSink(PreferencesRootEvent.Visit)
             matrixClient.getUserProfile()
         }
+        // The number may have gone meanwhile, to another account or on another device
+        LifecycleStartEffect(ownPhoneNumber) {
+            val read = lifecycleScope.launch { ownPhoneNumber.refresh() }
+            onStopOrDispose { read.cancel() }
+        }
+        val phoneNumber by ownPhoneNumber.state.collectAsState()
         val configuration = LocalConfiguration.current
         val version = remember(configuration) { versionFormatter.get() }
         val context = LocalContext.current
         val ownLink = remember { spiralLinks.userRoute(matrixClient.sessionId.value)?.let(spiralLinks::webUrl) }
+        // The visit's: a report left half way when the person changes tab is dropped with it
+        val logReportState = logReportPresenter.present()
         SpiralSettingsRootView(
             state = state.copy(version = version),
             scope = scope,
             onOpen = { scope.open(HomeRoute.Settings(it)) },
+            onReportProblem = { reportProblem(context, logReportState) },
             modifier = modifier,
             deviceId = matrixClient.deviceId.value,
             hasPlatform = platformAvailability.isAvailable(),
+            showsPhoneNumber = phoneNumber is OwnPhoneNumberState.Known,
             onShareProfile = ownLink?.let { link -> { shareProfile(context, link) } },
             emojiPickerRenderer = emojiPickerRenderer,
         )
+        SpiralLogReportView(logReportState)
     }
 
     /** The person's Spiral link, as a profile's Share hands over (W2, § 8). */

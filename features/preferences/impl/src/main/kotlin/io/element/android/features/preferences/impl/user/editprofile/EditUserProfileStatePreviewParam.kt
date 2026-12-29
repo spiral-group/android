@@ -8,7 +8,10 @@
 
 package io.element.android.features.preferences.impl.user.editprofile
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.element.android.features.preferences.impl.spiral.bio.ProfileBioState // AGENT-PLATFORM
+import io.element.android.features.preferences.impl.spiral.bio.aProfileBioState // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.preview.USER_NAME_JOHN_DOE
 import io.element.android.libraries.matrix.api.core.UserId
@@ -37,10 +40,11 @@ fun aEditUserProfileState(
     cameraPermissionState: PermissionsState = aPermissionsState(showDialog = false),
     canChangeDisplayName: Boolean = true,
     canChangeAvatarUrl: Boolean = true,
+    bio: ProfileBioState = aProfileBioState(), // AGENT-PLATFORM: no bio, as Element's screen
     eventSink: (EditUserProfileEvent) -> Unit = {},
 ) = EditUserProfileState(
     userId = userId,
-    displayName = displayName,
+    displayName = TextFieldState(displayName),
     userAvatarUrl = userAvatarUrl,
     avatarActions = avatarActions.toImmutableList(),
     saveButtonEnabled = saveButtonEnabled,
@@ -48,5 +52,6 @@ fun aEditUserProfileState(
     cameraPermissionState = cameraPermissionState,
     canChangeDisplayName = canChangeDisplayName,
     canChangeAvatarUrl = canChangeAvatarUrl,
+    bio = bio, // AGENT-PLATFORM
     eventSink = eventSink,
 )

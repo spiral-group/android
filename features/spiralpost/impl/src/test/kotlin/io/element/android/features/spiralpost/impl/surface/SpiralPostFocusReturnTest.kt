@@ -7,11 +7,13 @@
 package io.element.android.features.spiralpost.impl.surface
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -22,8 +24,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -31,6 +37,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Rule
@@ -234,6 +242,38 @@ class SpiralPostFocusReturnTest : RobolectricTest() {
     }
 
     @Test
+    fun `a screen gone before the close's effect starts takes the close with it`() {
+        focusReturn.opened(POST)
+        focusReturn.closed(returnFocus = true)
+        val request = focusReturn.request
+        assertThat(request).isNotNull()
+        // A composition whose effects never run: the screen goes in the frame of the close, before the effect's body starts, so the
+        // body's own finally never runs
+        val recomposer = Recomposer(StandardTestDispatcher())
+        val composition = Composition(NoNodes, recomposer)
+        val view = View(rule.activity)
+        composition.setContent { CompositionLocalProvider(LocalView provides view) { focusReturn.Effect() } }
+        assertThat(focusReturn.request).isSameInstanceAs(request)
+        composition.setContent {}
+        assertThat(focusReturn.request).isNull()
+        composition.dispose()
+        recomposer.cancel()
+    }
+
+    /** A composition that makes no nodes: an effect's only. */
+    private object NoNodes : AbstractApplier<Unit>(Unit) {
+        override fun insertTopDown(index: Int, instance: Unit) = Unit
+
+        override fun insertBottomUp(index: Int, instance: Unit) = Unit
+
+        override fun remove(index: Int, count: Int) = Unit
+
+        override fun move(from: Int, to: Int, count: Int) = Unit
+
+        override fun onClear() = Unit
+    }
+
+    @Test
     fun `a stop the person moved to while the post's own was awaited is theirs`() {
         showScreen(Holder.None)
         openThenClose(
@@ -288,6 +328,43 @@ class SpiralPostFocusReturnTest : RobolectricTest() {
         withContext(clock) { focusReturn.placeFocus(request, (view as RootForTest).semanticsOwner, view.accessibilityNodeProvider) }
         assertThat(focusedId()).isEqualTo(idOf("next"))
         assertThat(clock.nanos).isAtLeast(1_000_000_000L)
+    }
+
+    @Test
+    fun `while it waits, no stop's node is made to ask whether the reader's focus is on it`() = runTest {
+        hasDisc = false
+        showScreen(Holder.None)
+        focusReturn.opened(POST)
+        focusReturn.closed(returnFocus = true)
+        val request = focusReturn.request!!
+        isScreenShown = false
+        rule.waitForIdle()
+        val clock = object : MonotonicFrameClock {
+            var nanos = 0L
+
+            override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
+                nanos += 16_666_667L
+                return onFrame(nanos)
+            }
+        }
+        val view = composeView()
+        val screen = view.accessibilityNodeProvider
+        var made = 0
+        // The screen's provider, counting the nodes asked of it
+        val counting = object : AccessibilityNodeProvider() {
+            override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
+                made++
+                return screen.createAccessibilityNodeInfo(virtualViewId)
+            }
+
+            override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?) = screen.performAction(virtualViewId, action, arguments)
+
+            override fun findFocus(focus: Int): AccessibilityNodeInfo? = screen.findFocus(focus)
+        }
+        withContext(clock) { focusReturn.placeFocus(request, (view as RootForTest).semanticsOwner, counting) }
+        assertThat(focusedId()).isEqualTo(idOf("next"))
+        // A second of frames over the screen's stops with no reader's focus anywhere: nothing was made to find it
+        assertThat(made).isEqualTo(0)
     }
 
     @Test

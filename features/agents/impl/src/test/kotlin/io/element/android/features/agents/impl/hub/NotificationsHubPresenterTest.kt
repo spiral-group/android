@@ -25,9 +25,7 @@ import io.element.android.libraries.agents.api.Delivery
 import io.element.android.libraries.agents.api.model.ActivityRow
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.ApprovalId
-import io.element.android.libraries.agents.api.model.NeedsActionItem
 import io.element.android.libraries.agents.api.model.Paged
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.model.VisitorMessageKind
 import io.element.android.libraries.agents.api.rules.ApprovalContext
 import io.element.android.libraries.agents.test.AN_AGENTS_INSTANT
@@ -41,7 +39,6 @@ import io.element.android.libraries.agents.test.aVisitorMessage
 import io.element.android.libraries.agents.test.anActivityRow
 import io.element.android.libraries.agents.test.anAgentCard
 import io.element.android.libraries.agents.test.anAgentSpace
-import io.element.android.libraries.agents.test.anAgentVerification
 import io.element.android.libraries.agents.test.anApproval
 import io.element.android.libraries.agents.test.someAgentSpaces
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
@@ -109,10 +106,6 @@ class NotificationsHubPresenterTest {
             navigated += id
         }
 
-        override fun openVerification(id: VerificationId) {
-            navigated += id
-        }
-
         override fun openRoom(roomId: RoomId) {
             navigated += roomId
         }
@@ -155,7 +148,7 @@ class NotificationsHubPresenterTest {
     }
 
     @Test
-    fun `cards and verifications newest first, the preview cut at 160, whom it is about by name, then MXID, then room`() = runTest {
+    fun `cards newest first, the preview cut at 160, whom it is about by name, then MXID, then room`() = runTest {
         givenSpaces()
         client.givenGetProfileResult(UserId("@olena:spiral.md"), Result.success(MatrixUser(UserId("@olena:spiral.md"), displayName = "Olena")))
         val long = "  " + "a".repeat(200) + "  "
@@ -183,23 +176,14 @@ class NotificationsHubPresenterTest {
             targetRoomId = "!elsewhere:spiral.md",
             createdAt = AN_AGENTS_INSTANT - 6.minutes,
         )
-        val verification = anAgentVerification(createdAt = AN_AGENTS_INSTANT - 2.minutes)
         store.givenLoaded(
             AgentsResource.NeedsAction,
-            aNeedsAction(
-                items = listOf(
-                    NeedsActionItem.ApprovalCard(roomOnly),
-                    NeedsActionItem.ApprovalCard(named),
-                    NeedsActionItem.VerificationRequest(verification),
-                    NeedsActionItem.ApprovalCard(unknownRoom),
-                    NeedsActionItem.ApprovalCard(unnamed),
-                )
-            ),
+            aNeedsAction(approvals = listOf(roomOnly, named, unknownRoom, unnamed)),
         )
         createPresenter().testOnScreen {
             val rows = (awaitLast().needsAction as HubNeedsAction.Rows).items
             assertThat(rows.map { it.createdAt }).isInOrder(Comparator.reverseOrder<Instant>())
-            val byId = rows.filterIsInstance<NeedsActionRow.Approval>().associateBy { it.id }
+            val byId = rows.associateBy { it.id }
             assertThat(byId.getValue(named.id).preview).isEqualTo("a".repeat(160) + "…")
             assertThat(byId.getValue(named.id).detail).isEqualTo(ApprovalRowDetail.Person("Olena"))
             assertThat(byId.getValue(named.id).agentName).isEqualTo("Ann's assistant")
@@ -207,9 +191,6 @@ class NotificationsHubPresenterTest {
             assertThat(byId.getValue(unnamed.id).detail).isEqualTo(ApprovalRowDetail.Person("@x:example.org"))
             assertThat(byId.getValue(roomOnly.id).detail).isEqualTo(ApprovalRowDetail.Room(RoomLabel.Named("Family")))
             assertThat(byId.getValue(unknownRoom.id).detail).isEqualTo(ApprovalRowDetail.Room(RoomLabel.AConversation))
-            val verificationRow = rows.filterIsInstance<NeedsActionRow.Verification>().single()
-            assertThat(verificationRow.requesterId).isEqualTo("@bob:spiral.md")
-            assertThat(verificationRow.deviceId).isEqualTo("DEVICE")
         }
     }
 
@@ -227,18 +208,18 @@ class NotificationsHubPresenterTest {
         store.givenLoaded(
             AgentsResource.NeedsAction,
             aNeedsAction(
-                items = listOf(NeedsActionItem.ApprovalCard(anApproval(context = ApprovalContext.FirstContact("@olena:spiral.md")))),
+                approvals = listOf(anApproval(context = ApprovalContext.FirstContact("@olena:spiral.md"))),
                 visitors = listOf(aVisitorMessage(visitorId = "@olena:spiral.md")),
             ),
         )
         createPresenter(matrixClient = slowClient).testOnScreen {
             val before = awaitLast()
-            assertThat((before.needsAction as HubNeedsAction.Rows).items.single().let { (it as NeedsActionRow.Approval).detail })
+            assertThat((before.needsAction as HubNeedsAction.Rows).items.single().detail)
                 .isEqualTo(ApprovalRowDetail.Person("@olena:spiral.md"))
             assertThat(before.visitors.single().visitorName).isEqualTo("@olena:spiral.md")
             gate.complete(Unit)
             val after = awaitLast()
-            assertThat((after.needsAction as HubNeedsAction.Rows).items.single().let { (it as NeedsActionRow.Approval).detail })
+            assertThat((after.needsAction as HubNeedsAction.Rows).items.single().detail)
                 .isEqualTo(ApprovalRowDetail.Person("Olena"))
             assertThat(after.visitors.single().visitorName).isEqualTo("Olena")
             assertThat(reads).isEqualTo(1)
@@ -363,15 +344,10 @@ class NotificationsHubPresenterTest {
     }
 
     @Test
-    fun `a card and a verification open theirs`() = runTest {
+    fun `a card opens its own`() = runTest {
         createPresenter().testOnScreen {
-            val state = awaitLast()
-            state.eventSink(NotificationsHubEvent.SelectApproval(ApprovalId.of("01933f2a-7c2e-7b44-9a51-00000000000a")))
-            state.eventSink(NotificationsHubEvent.SelectVerification(VerificationId.of("01933f2a-7c2e-7b44-9a51-00000000000b")))
-            assertThat(navigated).containsExactly(
-                ApprovalId.of("01933f2a-7c2e-7b44-9a51-00000000000a"),
-                VerificationId.of("01933f2a-7c2e-7b44-9a51-00000000000b"),
-            ).inOrder()
+            awaitLast().eventSink(NotificationsHubEvent.SelectApproval(ApprovalId.of("01933f2a-7c2e-7b44-9a51-00000000000a")))
+            assertThat(navigated).containsExactly(ApprovalId.of("01933f2a-7c2e-7b44-9a51-00000000000a"))
         }
     }
 

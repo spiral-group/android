@@ -28,13 +28,13 @@ sealed interface OwnAgentSlot {
 
 /** The round actions under the hero, in their order. */
 enum class RoomAction {
-    /** A call is on: one Join instead of the two call buttons. Enabled only with the right to join. */
+    /** A call is on, with somebody to join: one Join instead of the two call buttons. Enabled only with the right to join. */
     Join,
     Call,
     Video,
 
     /**
-     * The call slots of a direct chat whose call state isn't read yet (ANDROID-PLAN K3): Join when the room has a call, else Call
+     * The call slots of a direct chat whose call state isn't read yet (ANDROID-PLAN K3): Join when the room has a call to join, else Call
      * and Video, drawn disabled, so that nothing moves when the state comes.
      */
     JoinWaiting,
@@ -71,7 +71,8 @@ fun isAgentChat(details: RoomDetailsState): Boolean = directChatOther(details)?.
  * is there from the first frame, so the row never reflows.
  *
  * `isMuted`: `null`: the room's notification mode isn't read yet. `isCallStateKnown` ([isCallStateKnown]): false while the right to
- * call (and whether calls are on) is still read, when a chat keeps its call slots, as [hasRoomCall] says they will be.
+ * call (and whether calls are on) is still read, when a chat keeps its call slots, as [isCallShown] says they will be: Join over
+ * a call with somebody to join or with this device in it, the two call buttons otherwise.
  */
 fun roomActions(
     isDm: Boolean,
@@ -79,7 +80,7 @@ fun roomActions(
     callState: RoomCallState,
     isMuted: Boolean?,
     isCallStateKnown: Boolean = true,
-    hasRoomCall: Boolean = false,
+    isCallShown: Boolean = false,
 ): List<RoomAction> = buildList {
     when {
         callState is RoomCallState.OnGoing -> add(RoomAction.Join)
@@ -88,7 +89,7 @@ fun roomActions(
             add(RoomAction.Video)
         }
         // A group's call slots are kept as a direct chat's (K4)
-        !isCallStateKnown && hasRoomCall -> add(RoomAction.JoinWaiting)
+        !isCallStateKnown && isCallShown -> add(RoomAction.JoinWaiting)
         !isCallStateKnown -> {
             add(RoomAction.CallWaiting)
             add(RoomAction.VideoWaiting)
@@ -176,7 +177,7 @@ fun securityFacts(isEncrypted: Boolean?, isPublic: Boolean, isDm: Boolean, histo
             RoomHistoryVisibility.Invited, RoomHistoryVisibility.Joined -> add(SecurityFact.HistoryHidden)
             RoomHistoryVisibility.Shared -> add(SecurityFact.HistoryShared)
             RoomHistoryVisibility.WorldReadable -> add(SecurityFact.HistoryWorldReadable)
-            else -> Unit
+            is RoomHistoryVisibility.Custom -> Unit
         }
     }
 }

@@ -97,7 +97,8 @@ class UserStatusPresenter(
                 val emojiPickerState = presentEmojiPickerSheetState(isEmojiPickerVisible)
                 current.copy(emojiPickerSheetState = emojiPickerState)
             }
-            else -> current
+            UserStatusPickerState.Hidden,
+            UserStatusPickerState.ShowingPicker -> current
         }
 
         return UserStatusState(

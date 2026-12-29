@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.Flow
 interface HomeTabContribution {
     val tab: HomeTab
 
+    /** False: the bar hasn't this tab, and nothing selects it, for as long as the session lives. What it needs isn't in this build. */
+    val isAvailable: Boolean get() = true
+
     /** 0 = no badge. Collected as long as Home lives: it must not start a network read by itself. */
     val badgeCount: Flow<Int>
 

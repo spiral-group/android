@@ -48,7 +48,7 @@ class InviteTest {
         assertThat(InviteLookup.read("""{"state":1}""")).isEqualTo(InviteLookup.Failed)
         assertThat(InviteLookup.read("[]")).isEqualTo(InviteLookup.Failed)
         assertThat(InviteLookup.read("""{"state":""" + "[".repeat(60_000) + "]".repeat(60_000) + "}")).isEqualTo(InviteLookup.Failed)
-        assertThat(InviteLookup.read("{\"state\":\"\\u12G4\"}")).isEqualTo(InviteLookup.Failed)
+        assertThat(InviteLookup.read("""{"state":"\u12G4"}""")).isEqualTo(InviteLookup.Failed)
         for (mxid in listOf("", "ann", "@ann", "@:spiral.md", "@ann:", "ann:spiral.md", "@ann:spiral.md/x", "@an n:spiral.md", "https://evil.example")) {
             assertThat(InviteLookup.read("""{"state":"valid","inviter":{"display_name":"Ann","mxid":"$mxid"}}""")).isEqualTo(InviteLookup.Failed)
         }
@@ -58,11 +58,19 @@ class InviteTest {
     }
 
     @Test
+    fun `a dead invitation says why`() {
+        assertThat(InviteLookup.read("""{"state":"expired"}""")).isEqualTo(InviteLookup.Dead.Expired)
+        assertThat(InviteLookup.read("""{"state":"exhausted"}""")).isEqualTo(InviteLookup.Dead.UsedUp)
+        assertThat(InviteLookup.read("""{"state":"invalid"}""")).isEqualTo(InviteLookup.Dead.Unknown)
+        assertThat(InviteLookup.read("""{"state":"retired"}""")).isEqualTo(InviteLookup.Failed)
+    }
+
+    @Test
     fun `an answer for a replaced token is dropped`() {
         val stored = PendingInvite("new1")
         val lookup = InviteLookup.Valid(InviteLookup.Inviter("Ann", "@ann:spiral.md"))
         assertThat(PendingInvite.afterLookup(stored, "old1", lookup)).isEqualTo(stored)
-        assertThat(PendingInvite.afterLookup(stored, "old1", InviteLookup.Dead)).isEqualTo(stored)
+        assertThat(PendingInvite.afterLookup(stored, "old1", InviteLookup.Dead.UsedUp)).isEqualTo(stored)
         assertThat(PendingInvite.afterLookup(null, "old1", lookup)).isNull()
     }
 

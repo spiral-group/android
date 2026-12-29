@@ -23,6 +23,7 @@ import io.element.android.libraries.matrix.impl.room.join.map
 import io.element.android.libraries.matrix.impl.room.member.RoomMemberMapper
 import io.element.android.libraries.matrix.impl.room.powerlevels.RoomPowerLevelsValuesMapper
 import io.element.android.libraries.matrix.impl.room.tombstone.map
+import io.element.android.libraries.matrix.impl.spiral.SpiralRoomNames // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.user.from
 import io.element.android.libraries.matrix.impl.user.into
 import kotlinx.collections.immutable.toImmutableList
@@ -35,12 +36,16 @@ import org.matrix.rustcomponents.sdk.RoomInfo as RustRoomInfo
 import org.matrix.rustcomponents.sdk.RoomNotificationMode as RustRoomNotificationMode
 import org.matrix.rustcomponents.sdk.RoomPowerLevels as RustRoomPowerLevels
 
-class RoomInfoMapper {
+class RoomInfoMapper(
+    internal val roomNames: SpiralRoomNames, // AGENT-PLATFORM: a chat nobody else is in, in the reader's language
+) {
     fun map(rustRoomInfo: RustRoomInfo): RoomInfo = rustRoomInfo.let {
+        // AGENT-PLATFORM: null for any other chat, and for a space
+        val emptyChatName = if (it.isSpace) null else it.displayName?.let { name -> roomNames.emptyChat(name, it.rawName, it.canonicalAlias) }
         return RoomInfo(
             id = RoomId(it.id),
             creators = it.creators.orEmpty().map(::UserId).toImmutableList(),
-            name = it.displayName,
+            name = emptyChatName ?: it.displayName, // AGENT-PLATFORM
             rawName = it.rawName,
             topic = it.topic,
             avatarUrl = it.avatarUrl,
@@ -80,7 +85,7 @@ class RoomInfoMapper {
             privilegedCreatorRole = it.privilegedCreatorsRole,
             isLowPriority = it.isLowPriority,
             activeCallIntentConsensus = it.activeRoomCallConsensusIntent.map(),
-            fullyReadEventId = it.fullyReadEventId?.let(::EventId)
+            isEmptyChat = emptyChatName != null, // AGENT-PLATFORM
         )
     }
 }
@@ -113,6 +118,7 @@ fun RoomHero.map(): MatrixUser = MatrixUser(
 fun mapPowerLevels(roomPowerLevels: RustRoomPowerLevels): RoomPowerLevels {
     return RoomPowerLevels(
         values = RoomPowerLevelsValuesMapper.map(roomPowerLevels.values()),
-        users = roomPowerLevels.userPowerLevels().mapKeys { (key, _) -> UserId(key) }.toImmutableMap()
+        users = roomPowerLevels.userPowerLevels().mapKeys { (key, _) -> UserId(key) }.toImmutableMap(),
+        canOwnUserInvite = roomPowerLevels.canOwnUserInvite(), // AGENT-PLATFORM: Add to chat offers only rooms the person may invite into
     )
 }

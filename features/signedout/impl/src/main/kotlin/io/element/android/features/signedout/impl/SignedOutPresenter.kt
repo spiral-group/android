@@ -9,8 +9,10 @@
 package io.element.android.features.signedout.impl
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState // AGENT-PLATFORM
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,14 +20,19 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.features.spiralaccount.api.PendingAccountDeletions // AGENT-PLATFORM
+import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
+import io.element.android.libraries.architecture.runUpdatingStateNoSuccess
+import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.api.user.toMatrixUser
 import io.element.android.libraries.sessionstorage.api.SessionStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 @AssistedInject
 class SignedOutPresenter(
@@ -46,24 +53,47 @@ class SignedOutPresenter(
                 .mapNotNull { sessions -> sessions.firstOrNull { it.userId == sessionId.value } }
                 .map { it.toMatrixUser() }
         }.collectAsState(initial = MatrixUser(userId = sessionId))
+        val submitAction: MutableState<AsyncAction<Unit>> = remember { mutableStateOf(AsyncAction.Uninitialized) }
         val coroutineScope = rememberCoroutineScope()
         // AGENT-PLATFORM: A16-5
-        val isAccountDeletion by produceState<Boolean?>(initialValue = null) { value = pendingDeletions.isPending(sessionId.value) }
+        // A failed read (an IO error) is the plain signed-out page: never a crash, never a splash that waits for ever
+        val isAccountDeletion by produceState<Boolean?>(initialValue = null) {
+            value = runCatchingExceptions { pendingDeletions.isPending(sessionId.value) }
+                .onFailure { Timber.e(it, "The account deletion mark couldn't be read") }
+                .getOrDefault(false)
+        }
 
         fun handleEvent(event: SignedOutEvent) {
             when (event) {
-                SignedOutEvent.Submit -> coroutineScope.launch {
-                    // AGENT-PLATFORM: A16-5, first: the removal closes this page and its scope
-                    pendingDeletions.clear(sessionId.value)
-                    sessionStore.removeSession(sessionId.value)
+                SignedOutEvent.Submit -> {
+                    if (submitAction.value.isLoading()) return
+                    coroutineScope.removeSession(submitAction)
                 }
             }
         }
 
         return SignedOutState(
             signedOutMatrixUser = signedOutSession,
+            submitAction = submitAction.value,
             eventSink = ::handleEvent,
             isAccountDeletion = isAccountDeletion, // AGENT-PLATFORM: A16-5
         )
+    }
+
+    /**
+     * Once the session is removed, the parent flow closes the screen, so the action stays in the loading state on success.
+     */
+    private fun CoroutineScope.removeSession(submitAction: MutableState<AsyncAction<Unit>>) = launch {
+        submitAction.runUpdatingStateNoSuccess {
+            runCatchingExceptions {
+                // AGENT-PLATFORM: A16-5, first: the removal closes this page and its scope. A mark that can't be cleared (a full disk)
+                // never keeps the person here: the session goes anyway, and the mark's own check settles it later
+                runCatchingExceptions { pendingDeletions.clear(sessionId.value) }
+                    .onFailure { Timber.e(it, "The account deletion mark couldn't be cleared") }
+                sessionStore.removeSession(sessionId.value)
+            }
+        }.onFailure {
+            Timber.e(it, "Failed to remove signed out session $sessionId")
+        }
     }
 }

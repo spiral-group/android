@@ -11,8 +11,10 @@ import io.element.android.libraries.agentplatform.api.AgentPlatformClient
 import io.element.android.libraries.agentplatform.api.AgentPlatformResult
 import io.element.android.libraries.agentplatform.api.RoomKindWait
 import io.element.android.libraries.agentplatform.api.isRoomKindUnread
+import io.element.android.libraries.agentplatform.api.ownAssistantIds
 import io.element.android.libraries.agentplatform.api.retryUntilTheRoomHasAKind
 import io.element.android.libraries.agents.api.AgentsError
+import io.element.android.libraries.agents.api.OwnAgents
 import io.element.android.libraries.agents.api.core.AgentsResourceKey
 import io.element.android.libraries.agents.api.model.ActivityFilter
 import io.element.android.libraries.agents.api.model.AgentPage
@@ -30,10 +32,8 @@ import io.element.android.libraries.agents.impl.mapping.toNeedsAction
 import io.element.android.libraries.agents.impl.mapping.toRoom
 import io.element.android.libraries.agents.impl.mapping.toRow
 import io.element.android.libraries.agents.impl.mapping.toUsage
-import io.element.android.libraries.agents.impl.mapping.toVerification
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.extensions.runCatchingExceptions
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.withContext
@@ -64,6 +64,7 @@ sealed interface AgentsAnswer {
 class AgentsReader(
     private val client: AgentPlatformClient,
     private val rules: RoomToolsRules,
+    private val ownAgents: OwnAgents,
     private val dispatchers: CoroutineDispatchers,
 ) {
     /** [joinWait] waits out a tools catalog's 503; without one, the 503's own delays. */
@@ -121,12 +122,15 @@ class AgentsReader(
             is AgentPlatformResult.Failure -> return AgentsAnswer.Failed(result.error.toAgentsError())
         }
         val summaries = directory.spaces.filter { it.kind != COMPANY_KIND }
-        val agents = summaries.associate { summary ->
+        val read = summaries.associate { summary ->
             // A space the directory says is empty isn't waited for, nor can its read fail (W6 § 4.2)
-            if (summary.agentCount == 0L) return@associate summary.orgId to persistentListOf()
-            val detail = client.agentSpaces.fetchMyAgentSpace(summary.orgId).getOrNull()
-            summary.orgId to detail?.agents?.mapNotNull { it.toCard() }?.toImmutableList()
+            summary.orgId to if (summary.agentCount == 0L) emptyList() else client.agentSpaces.fetchMyAgentSpace(summary.orgId).getOrNull()?.agents
         }
+        val agents = read.mapValues { (_, answered) -> answered?.mapNotNull { it.toCard() }?.toImmutableList() }
+        // None while there is no personal space yet; one that couldn't be read says nothing
+        val personal = summaries.firstOrNull { it.kind == PERSONAL_KIND }
+        val mine = if (personal == null) emptyList() else read[personal.orgId]
+        mine?.let { ownAgents.keep(it.ownAssistantIds()) }
         val failed = agents.filterValues { it == null }.keys
         return AgentsAnswer.Read(isPartial = failed.isNotEmpty()) { held ->
             val heldSpaces = (held as? AgentSpaces)?.spaces.orEmpty().associateBy { it.id }
@@ -146,7 +150,7 @@ class AgentsReader(
         }
     }
 
-    /** The read model and the rooms are both required; verifications that can't be read keep the last. */
+    /** The read model and the rooms are both required. */
     private suspend fun readAgent(agentId: String): AgentsAnswer {
         val detail = when (val result = client.agentSpaces.fetchAgentReadModel(agentId)) {
             is AgentPlatformResult.Success -> result.value.toDetail() ?: return AgentsAnswer.Failed(AgentsError.Transport)
@@ -156,11 +160,7 @@ class AgentsReader(
             is AgentPlatformResult.Success -> result.value.rooms.mapNotNull { it.toRoom(rules) }.toImmutableList()
             is AgentPlatformResult.Failure -> return AgentsAnswer.Failed(result.error.toAgentsError())
         }
-        val waiting = client.verifications.listForAgent(agentId).getOrNull()?.items?.map { it.toVerification() }
-        val verifications = waiting?.filterNot { it.state.isTerminal }?.toImmutableList()
-        return AgentsAnswer.Read { held ->
-            AgentPage(detail, rooms, verifications ?: (held as? AgentPage)?.verifications)
-        }
+        return AgentsAnswer.Read { AgentPage(detail, rooms) }
     }
 
     private fun <T> AgentPlatformResult<T>.toAnswer(transform: (T) -> Any): AgentsAnswer = when (this) {

@@ -40,13 +40,21 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.util.lerp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.ui.strings.CommonStrings
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** The hand-off's length: iOS's, for both apps (cold-start-research.md § 4, § 6). */
 internal const val LAUNCH_HAND_OFF_MILLIS = 300
@@ -125,7 +133,7 @@ class SpiralLaunchCurtain internal constructor() {
     /** What is composed beneath and keeps it: the [SpiralLogoScreen]s, and a screen it hands off to that isn't ready yet. */
     internal var holders by mutableIntStateOf(0)
 
-    /** The chats said they show something. */
+    /** A screen it hands off to said it shows something: the chats, the closed app's page, a signed-out session's page. */
     internal var isContentReady by mutableStateOf(false)
 
     /** Where the start screen's tile is, in the root's coordinates. */
@@ -155,9 +163,9 @@ fun rememberIsLaunch(): Boolean {
 /**
  * Draws [content] with the cold start's curtain over it when [isLaunch]; [content] gets the whole size, as the activity's own would.
  * While the curtain waits, what is beneath has no semantics at all, as iOS hides its content under its launch layer: TalkBack says the
- * window's title and nothing of a screen that isn't there yet. The curtain says nothing either: a long wait's «Loading» is 1.0.5's,
- * for both apps (operator, 2026-12-13). From the hand-off on, the screen beneath is there again for TalkBack
- * and its focus lands there.
+ * window's title and nothing of a screen that isn't there yet. The curtain says nothing either, until a slow start reaches the wait
+ * mark: then it says «Loading», once, and is silent again as soon as the screen beneath has come (1.0.5, operator 2026-12-13; iOS
+ * says it at the same mark). From the hand-off on, the screen beneath is there again for TalkBack and its focus lands there.
  */
 @Composable
 fun SpiralLaunchCurtainHost(
@@ -198,9 +206,19 @@ private fun LaunchCurtain(curtain: SpiralLaunchCurtain) {
     val isReducedMotion = remember(context) { context.areAnimationsRemoved() }
     val view = LocalView.current
     val progress = remember { Animatable(0f) }
+    val loading = stringResource(CommonStrings.common_loading)
+    // Up from the wait mark until the screen beneath comes; never up again, so TalkBack hears it once
+    var isSlowLaunch by remember { mutableStateOf(false) }
     // One hand-off per launch: a target that moves meanwhile is read at each frame of it
     LaunchedEffect(curtain) {
+        val slowLaunch = launch {
+            delay(timeToTheWaitMark())
+            isSlowLaunch = true
+        }
         val handOff = awaitHandOff(curtain, isReducedMotion)
+        // The screen is on its way: «Loading» would only talk over it
+        slowLaunch.cancel()
+        isSlowLaunch = false
         // The screen beneath has just come and may still be building (the chats' rows): not over its janky frames
         if (!isReducedMotion) awaitSteadyFrames(frameNanos = view.frameNanos())
         curtain.handOff = handOff
@@ -211,6 +229,13 @@ private fun LaunchCurtain(curtain: SpiralLaunchCurtain) {
         handOff = curtain.handOff,
         progress = { progress.value },
         target = { curtain.target },
+        // A polite live region whose words come at the mark: TalkBack says them without taking the focus
+        modifier = Modifier.semantics {
+            if (isSlowLaunch) {
+                contentDescription = loading
+                liveRegion = LiveRegionMode.Polite
+            }
+        },
     )
 }
 

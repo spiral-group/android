@@ -37,6 +37,7 @@ import io.element.android.features.call.api.CallData
 import io.element.android.features.call.api.ElementCallEntryPoint
 import io.element.android.features.forward.api.ForwardEntryPoint
 import io.element.android.features.ftue.api.SessionVerificationEntryPoint // AGENT-PLATFORM
+import io.element.android.features.ftue.api.SessionVerificationKeptStep // AGENT-PLATFORM
 import io.element.android.features.knockrequests.api.list.KnockRequestsListEntryPoint
 import io.element.android.features.location.api.LocationService
 import io.element.android.features.location.api.RenderingMapsNotSupportedDialog
@@ -56,6 +57,8 @@ import io.element.android.features.messages.impl.spiral.media.MediaReplyRequest 
 import io.element.android.features.messages.impl.spiral.media.MediaReplyRequests // AGENT-PLATFORM
 import io.element.android.features.messages.impl.spiral.media.albumItemViewerTarget // AGENT-PLATFORM
 import io.element.android.features.messages.impl.spiral.media.composerTimelineMode // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.routes.formRoutesWaitFor // AGENT-PLATFORM
+import io.element.android.features.messages.impl.spiral.routes.holdWhile // AGENT-PLATFORM
 import io.element.android.features.messages.impl.threads.ThreadedMessagesNode
 import io.element.android.features.messages.impl.threads.list.ThreadsListNode
 import io.element.android.features.messages.impl.timeline.TimelineController
@@ -63,13 +66,23 @@ import io.element.android.features.messages.impl.timeline.TimelineSelectionOwner
 import io.element.android.features.messages.impl.timeline.debug.EventDebugInfoNode
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.GalleryItem
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContentWithAttachment
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemFileContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemGalleryContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemImageContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStickerContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemUnknownContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
 import io.element.android.features.messages.impl.timeline.model.event.blurHash
@@ -90,6 +103,7 @@ import io.element.android.libraries.architecture.createNode
 import io.element.android.libraries.architecture.overlay.Overlay
 import io.element.android.libraries.architecture.overlay.operation.hide
 import io.element.android.libraries.architecture.overlay.operation.show
+import io.element.android.libraries.architecture.spiral.KeptForms // AGENT-PLATFORM
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.dateformatter.api.DateFormatter
 import io.element.android.libraries.dateformatter.api.DateFormatterMode
@@ -172,6 +186,8 @@ class MessagesFlowNode(
     private val spiralCatalogEntryPoint: SpiralCatalogEntryPoint, // AGENT-PLATFORM: the catalogue of ready posts (I7 § 6)
     private val spiralCatalogueOpens: SpiralCatalogueOpens, // AGENT-PLATFORM: «+» with one agent opens it (I7 § 1.1)
     private val spiralPostHosts: SpiralPostHosts, // AGENT-PLATFORM: the catalogue's threads, sends and sheets are the room's (I7 § 6)
+    private val keptForms: KeptForms, // AGENT-PLATFORM: 1.0.5, the forms a route from outside waits for
+    private val sessionVerificationKeptStep: SessionVerificationKeptStep, // AGENT-PLATFORM: 1.0.5, of the verification's steps
 ) : BaseFlowNode<MessagesFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<MessagesEntryPoint.Params>().first().initialTarget.toNavTarget(),
@@ -281,6 +297,9 @@ class MessagesFlowNode(
         // AGENT-PLATFORM: the catalogue over the room, for «+» with one agent and for a catalogue link (I7 § 1.1)
         initialCatalogue?.let(backstack::push)
         spiralCatalogueOpens.openIn(backstack, lifecycleScope)
+        // AGENT-PLATFORM: 1.0.5 (iOS `75c427dfeb`): a route from outside waits while this chat keeps Report a message, or the recovery key
+        // or reset of this session's verification; the chat's end lets go with it
+        keptForms.holdWhile(this, formRoutesWaitFor(backstack.elements, children, sessionVerificationKeptStep), lifecycleScope)
     }
 
     private fun setupCacheUpdaters() {
@@ -839,6 +858,8 @@ class MessagesFlowNode(
         callback.handlePermalinkClick(permalinkData, pushToBackstack = false)
     }
 
+    // Only MediaViewer and LocationViewer nav targets can be computed here, listing all the other NavTargets would not add value
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
     private fun processEventClick(
         timelineMode: Timeline.Mode,
         event: TimelineItem.Event,
@@ -904,7 +925,19 @@ class MessagesFlowNode(
                     null
                 }
             }
-            else -> null
+            is TimelineItemVoiceContent,
+            is TimelineItemStickerContent,
+            is TimelineItemGalleryContent,
+            is TimelineItemAttachmentsContent,
+            is TimelineItemTextBasedContent,
+            is TimelineItemEncryptedContent,
+            is TimelineItemPollContent,
+            is TimelineItemRtcNotificationContent,
+            is TimelineItemStateContent,
+            TimelineItemLegacyCallInviteContent,
+            TimelineItemRedactedContent,
+            is SpiralContent, // AGENT-PLATFORM: no viewer for Spiral's rows
+            TimelineItemUnknownContent -> null
         }
         return when (navTarget) {
             is NavTarget.MediaViewer -> {
@@ -1006,7 +1039,17 @@ class MessagesFlowNode(
                     galleryItems = galleryItems,
                 )
             }
-            else -> null
+            is TimelineItemTextBasedContent,
+            is TimelineItemEventContentWithAttachment,
+            is TimelineItemEncryptedContent,
+            is TimelineItemLocationContent,
+            is TimelineItemPollContent,
+            is TimelineItemRtcNotificationContent,
+            is TimelineItemStateContent,
+            TimelineItemLegacyCallInviteContent,
+            TimelineItemRedactedContent,
+            is SpiralContent, // AGENT-PLATFORM: no viewer for Spiral's rows
+            TimelineItemUnknownContent -> null
         }
         if (navTarget != null) {
             if (canUseOverlay) {

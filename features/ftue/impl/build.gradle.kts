@@ -66,6 +66,7 @@ dependencies {
     testImplementation(projects.features.lockscreen.test)
     testImplementation(projects.services.toolbox.test)
     testImplementation(projects.features.aiconsent.test) // AGENT-PLATFORM
+    testImplementation(projects.features.securebackup.impl) // AGENT-PLATFORM: Back on the real key page
     testImplementation(projects.libraries.sessionStorage.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.agentplatform.test) // AGENT-PLATFORM
     testImplementation(libs.serialization.json) // AGENT-PLATFORM

@@ -34,7 +34,6 @@ import io.element.android.features.agents.impl.blocked.LoadMore
 import io.element.android.features.agents.impl.common.ActivityItem
 import io.element.android.features.agents.impl.common.ActivityListState
 import io.element.android.libraries.agents.api.model.ApprovalId
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.test.AN_AGENTS_INSTANT
 import io.element.android.libraries.agents.test.AN_APPROVAL_ID
 import io.element.android.libraries.agents.test.aVisitorMessage
@@ -51,7 +50,7 @@ import org.robolectric.annotation.GraphicsMode
 @OptIn(ExperimentalTestApi::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NotificationsHubViewTest : RobolectricTest() {
-    private val approval = NeedsActionRow.Approval(
+    private val approval = NeedsActionRow(
         id = AN_APPROVAL_ID,
         agentName = "Ann's assistant",
         preview = "Hi! Ann is away.",
@@ -181,26 +180,5 @@ class NotificationsHubViewTest : RobolectricTest() {
         val results = mutableListOf<TextLayoutResult>()
         onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
         return results.single().getParagraphDirection(0)
-    }
-
-    /** A verification row's two lines are a user ID and a device ID: laid out left to right on an RTL screen, never by a pattern. */
-    @Test
-    fun `a verification row's IDs are laid out left to right on a right-to-left screen`() = runAndroidComposeUiTest<ComponentActivity> {
-        val verification = NeedsActionRow.Verification(
-            id = VerificationId.of("01933f2a-7c2e-7b44-9a51-00000000000b"),
-            requesterId = "@bob:spiral.md",
-            deviceId = "QWERTYUIOP",
-            createdAt = AN_AGENTS_INSTANT,
-        )
-        setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                NotificationsHubView(state = aNotificationsHubState(needsAction = HubNeedsAction.Rows(persistentListOf(verification))), onBackClick = {})
-            }
-        }
-        listOf("@bob:spiral.md", "QWERTYUIOP").forEach { line ->
-            val results = mutableListOf<TextLayoutResult>()
-            onNodeWithText(line, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
-            assertThat(results.single().getParagraphDirection(0)).isEqualTo(ResolvedTextDirection.Ltr)
-        }
     }
 }

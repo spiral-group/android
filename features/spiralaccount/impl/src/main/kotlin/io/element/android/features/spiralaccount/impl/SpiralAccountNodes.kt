@@ -21,6 +21,8 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.spiralaccount.api.SpiralAccountEntryPoint
 import io.element.android.features.spiralaccount.impl.delete.DeleteAccountPresenter
 import io.element.android.features.spiralaccount.impl.delete.DeleteAccountView
+import io.element.android.features.spiralaccount.impl.phone.PhoneNumberPresenter
+import io.element.android.features.spiralaccount.impl.phone.PhoneNumberView
 import io.element.android.features.spiralaccount.impl.security.SecurityPresenter
 import io.element.android.features.spiralaccount.impl.security.SecurityView
 import io.element.android.features.spiralaccount.impl.yourdata.ShareSheet
@@ -43,6 +45,7 @@ class DefaultSpiralAccountEntryPoint : SpiralAccountEntryPoint {
         SpiralAccountEntryPoint.Page.Security -> parentNode.createNode<SecurityNode>(buildContext, listOf(callback))
         SpiralAccountEntryPoint.Page.YourData -> parentNode.createNode<YourDataNode>(buildContext, listOf(callback))
         SpiralAccountEntryPoint.Page.DeleteAccount -> parentNode.createNode<DeleteAccountNode>(buildContext, listOf(callback))
+        SpiralAccountEntryPoint.Page.PhoneNumber -> parentNode.createNode<PhoneNumberNode>(buildContext, listOf(callback))
     }
 }
 
@@ -99,5 +102,20 @@ class DeleteAccountNode(
     @Composable
     override fun View(modifier: Modifier) {
         DeleteAccountView(state = presenter.present(), onBackClick = callback::onDone, modifier = modifier)
+    }
+}
+
+@ContributesNode(SessionScope::class)
+@AssistedInject
+class PhoneNumberNode(
+    @Assisted buildContext: BuildContext,
+    @Assisted plugins: List<Plugin>,
+    private val presenter: PhoneNumberPresenter,
+) : Node(buildContext, plugins = plugins) {
+    private val callback: SpiralAccountEntryPoint.Callback = callback()
+
+    @Composable
+    override fun View(modifier: Modifier) {
+        PhoneNumberView(state = presenter.present(), onBackClick = callback::onDone, modifier = modifier)
     }
 }

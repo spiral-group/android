@@ -110,14 +110,14 @@ fun toolSubtitleText(subtitle: ToolRowSubtitle?): String? = when (subtitle) {
     ToolRowSubtitle.NeedsUpdate -> stringResource(SpiralStrings.screen_agent_tools_list_needs_update_title)
     ToolRowSubtitle.Unavailable -> stringResource(SpiralStrings.screen_agent_capabilities_unavailable_subtitle)
     is ToolRowSubtitle.Runs -> listOfNotNull(subtitle.moment?.let { momentText(it) }, subtitle.audience?.let { audienceText(it) })
-        .joinToString(separator = " · ")
+        .joinToString(separator = stringResource(SpiralStrings.common_call_length_separator))
         .ifEmpty { null }
     // What it does, by its own trigger, and that a tap only offers to turn it off
     is ToolRowSubtitle.RunsNotEditable -> listOfNotNull(
         subtitle.moment?.let { momentText(it) },
         audienceText(subtitle.audience),
         stringResource(SpiralStrings.screen_agent_tools_list_not_editable_subtitle),
-    ).joinToString(separator = " · ")
+    ).joinToString(separator = stringResource(SpiralStrings.common_call_length_separator))
 }
 
 @Composable
@@ -159,11 +159,17 @@ fun writeErrorText(error: ToolWriteError): String = stringResource(
 )
 
 /**
- * «Ukrainian», in the app's language and capitalised. A code the phone has no name for takes the catalog's English, else is itself: it
- * is sent back byte for byte whatever it is called.
+ * «Portuguese (Brazil)» and «Simplified Chinese»: the voice catalog's longest names, one or the other in every language they are said in. A
+ * line that names a language not read yet holds the place of both.
  */
-fun languageName(code: String, locale: Locale, catalogName: String? = null): String {
+val LONG_LANGUAGE_CODES = listOf("pt-BR", "zh-Hans")
+
+/**
+ * «Ukrainian», in the app's language and capitalised. A code the phone has no name for takes the catalog's English, else is itself: it
+ * is sent back byte for byte whatever it is called. [isInSentence] leaves it as the language writes it: «українська».
+ */
+fun languageName(code: String, locale: Locale, catalogName: String? = null, isInSentence: Boolean = false): String {
     val systemName = Locale.forLanguageTag(code).getDisplayName(locale).takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
     val name = systemName ?: catalogName?.takeIf { it.isNotBlank() } ?: code
-    return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+    return if (isInSentence) name else name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }

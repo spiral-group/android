@@ -143,6 +143,7 @@ class SpiralSessionPrewarmTest {
             appMigrationRunner = FakeAppMigrationRunner(),
             activeRoomsHolder = FakeActiveRoomsHolder(),
             roomLeaveWork = FakeRoomLeaveWork(),
+            spiralClientTasks = emptySet(),
         )
     }
 }

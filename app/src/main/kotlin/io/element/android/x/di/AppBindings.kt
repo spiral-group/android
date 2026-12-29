@@ -24,6 +24,7 @@ import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.matrix.api.platform.InitPlatformService
 import io.element.android.libraries.matrix.api.tracing.TracingService
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
+import io.element.android.libraries.spirallinks.SpiralLinks // AGENT-PLATFORM
 import io.element.android.services.analytics.api.AnalyticsService
 
 @ContributesTo(AppScope::class)
@@ -55,6 +56,8 @@ interface AppBindings {
     // AGENT-PLATFORM: no element-call screen host (K1-K3 § 6.2)
 
     fun sentrySdkDsn(): SentrySdkDsn?
+
+    fun spiralLinks(): SpiralLinks // AGENT-PLATFORM
 
     @Multibinds(allowEmpty = true)
     fun appStartupHooks(): Set<AppStartupHook>

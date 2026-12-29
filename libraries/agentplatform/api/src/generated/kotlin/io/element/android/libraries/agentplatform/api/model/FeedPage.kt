@@ -24,7 +24,7 @@ data class FeedPage(
     @SerialName("next_cursor")
     val nextCursor: String? = null,
     /**
-     * The pinned rules post (D-P1): on the first page of Latest only, while one is pinned and the caller may see it. Show it on top, once: it may
+     * Spiral's pinned post (D-P1): on the first page of Latest only, while one is pinned and the caller may see it. Show it on top, once: it may
      * also be in `items` (dedupe by `id`).
      */
     val pinned: FeedPost? = null,

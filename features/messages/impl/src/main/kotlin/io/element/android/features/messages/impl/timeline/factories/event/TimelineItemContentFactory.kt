@@ -29,6 +29,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParse
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseStateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.LegacyCallInviteContent
 import io.element.android.libraries.matrix.api.timeline.item.event.LiveLocationContent
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
@@ -69,6 +70,9 @@ class TimelineItemContentFactory(
             senderProfile = eventTimelineItem.senderProfile,
             timestamp = eventTimelineItem.timestamp, // AGENT-PLATFORM
             rawJson = { eventTimelineItem.timelineItemDebugInfoProvider().originalJson }, // AGENT-PLATFORM
+            // AGENT-PLATFORM (1.0.5): a ring the send queue gave up on rings for nobody (Rust's `spiralCallOfContent`)
+            sendFailed = (eventTimelineItem.localSendState as? LocalEventSendState.Failed)?.isRecoverable == false,
+            cameInClear = eventTimelineItem.cameInClear, // AGENT-PLATFORM: rings-and-clear-posts-1.0.5 § B1
         )
     }
 
@@ -80,9 +84,23 @@ class TimelineItemContentFactory(
         senderProfile: ProfileDetails,
         timestamp: Long = 0, // AGENT-PLATFORM
         rawJson: (() -> String?)? = null, // AGENT-PLATFORM: null where there is no event to read, as in a thread's latest reply
+        sendFailed: Boolean = false, // AGENT-PLATFORM (1.0.5): for a call's ring
+        cameInClear: Boolean = false, // AGENT-PLATFORM: a post's or a draft's fact; where nothing runs (a reply, a summary) it isn't read
     ): TimelineItemEventContent {
         // AGENT-PLATFORM: Spiral's rows first (W3 § 2.1); a hidden one never gets here, but in a reply or a summary it reads as unsupported
-        when (val spiral = spiralContentFactory.create(itemContent, eventId, sender, senderProfile.getDisambiguatedDisplayName(sender), timestamp, rawJson)) {
+        val spiralSenderName = senderProfile.getDisambiguatedDisplayName(sender)
+        when (
+            val spiral = spiralContentFactory.create(
+                content = itemContent,
+                eventId = eventId,
+                sender = sender,
+                senderName = spiralSenderName,
+                timestamp = timestamp,
+                cameInClear = cameInClear,
+                rawJson = rawJson,
+                sendFailed = sendFailed,
+            )
+        ) {
             is SpiralContentFactory.Result.Row -> return spiral.content
             is SpiralContentFactory.Result.Text -> return spiral.content // AGENT-PLATFORM: our own marker's text, no phone links
             SpiralContentFactory.Result.Hidden -> return TimelineItemUnknownContent

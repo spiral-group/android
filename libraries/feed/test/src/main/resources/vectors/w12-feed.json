@@ -56,7 +56,7 @@
     [403, "/errors/feed-suspended", "Suspended"], [403, "/errors/forbidden", "Forbidden"], [429, "/errors/too-many-requests", "RateLimited"], [429, null, "RateLimited"],
     [401, null, "Unauthorized"], [500, "/errors/internal", "Server(500)"]
   ],
-  "rulesOutdated": { "app": "2026-10-27", "cases": [[null, false], ["2026-10-26", false], ["2026-10-27", false], ["2026-10-28", true]] },
+  "rulesOutdated": { "app": "2026-12-20", "cases": [[null, false], ["2026-10-27", false], ["2026-12-20", false], ["2026-12-21", true]] },
   "name": [
     ["@ann:spiral.md", "Ann", false, "Ann"], ["@ann:spiral.md", "", false, "ann"], ["@ann:spiral.md", null, false, "ann"],
     ["@ann:spiral.md", "Ann", true, "<screen_feed_author_withheld_name>"], ["ann", null, false, "ann"]

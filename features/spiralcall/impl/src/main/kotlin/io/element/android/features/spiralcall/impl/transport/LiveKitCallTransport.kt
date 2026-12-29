@@ -13,11 +13,11 @@ import io.element.android.features.spiralcall.core.TransportParticipant
 import io.element.android.features.spiralcall.core.TransportTrack
 import io.element.android.features.spiralcall.core.videoQuality
 import io.element.android.libraries.core.extensions.runCatchingExceptions
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallLink
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcCredentials
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcKey
 import io.livekit.android.LiveKit
 import io.livekit.android.e2ee.E2EEState
-import io.livekit.android.e2ee.SpiralFrameCryptors
 import io.livekit.android.events.DisconnectReason
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.Room
@@ -28,6 +28,7 @@ import io.livekit.android.room.participant.RemoteParticipant
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.DataPublishReliability
 import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoQuality
@@ -49,6 +50,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import livekit.LivekitModels
 import livekit.org.webrtc.HardwareVideoEncoderFactory
 import timber.log.Timber
 import java.util.Collections
@@ -78,6 +80,11 @@ class LiveKitCallTransport internal constructor(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
     private val isPowerSaveMode: () -> Boolean,
+    /**
+     * Rust's rule (`spiral_call_media_is_unencrypted`) for a track its publisher declared encrypted or not, in this call: asked by the
+     * walk of the track it meets, so one published after the plan was derived is refused by the same walk (iOS `isUnencrypted`).
+     */
+    private val isMediaUnencrypted: (isTrackEncrypted: Boolean) -> Boolean,
     callbackDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
 ) : CallTransport {
     private sealed interface Signal {
@@ -97,12 +104,21 @@ class LiveKitCallTransport internal constructor(
 
     // The rest is confined to the session's dispatcher.
     private var link: LinkState? = null
+
+    /** What the last [snapshot] said of the link. */
+    private var toldLink: SpiralCallLink? = null
     private val heldIdentities = mutableSetOf<String>()
     private var isAnnouncedHeld = false
     private var plan: SubscriptionPlan? = null
 
     /** The layer last asked of each subscribed video, by publication sid. */
     private val requestedQuality = mutableMapOf<String, VideoQuality>()
+
+    /** Rust's gains as the last look gave them, by publication sid. */
+    private var trackGains: Map<String, Float> = emptyMap()
+
+    /** The gain last written, by publication sid, with the track it was written to: a resubscribed one is another track. */
+    private val writtenGains = mutableMapOf<String, Pair<RemoteAudioTrack, Float>>()
 
     /** The side we last turned our camera to: LiveKit's own options say it only once the first frame from there came. */
     private var cameraTurn: Pair<LocalVideoTrack, CameraPosition>? = null
@@ -145,6 +161,7 @@ class LiveKitCallTransport internal constructor(
     override val events: Flow<TransportEvent> = inbox.receiveAsFlow().mapNotNull(::handle)
 
     override fun snapshot(): TransportSnapshot {
+        val linkBefore = roomLink()
         val remotes = room.remoteParticipants.mapNotNull { participant -> participant.identity?.value?.let { it to participant } }
         val publications = remotes.flatMap { (identity, participant) ->
             participant.trackPublications.values.filterIsInstance<RemoteTrackPublication>().map { identity to it }
@@ -157,7 +174,12 @@ class LiveKitCallTransport internal constructor(
         tracks.filter { it.streamState == Track.StreamState.ACTIVE }.forEach(streamedTracks::add)
         val local = room.localParticipant
         ownFailingTracks.retainAll(local.trackPublications.keys)
+        // LiveKit says the link is down before it empties its roster, in its own thread: read on both sides of the roster, a link that went
+        // meanwhile is told with the people it took
+        val toldLink = if (linkBefore == SpiralCallLink.Up) roomLink() else linkBefore
+        this.toldLink = toldLink
         return TransportSnapshot(
+            link = toldLink,
             localIdentity = local.identity?.value,
             participants = remotes.map { (identity, participant) -> participant.toTransport(identity, isOnHold = identity in heldIdentities) },
             tracks = publications.mapNotNull { (identity, publication) -> publication.toTransport(identity, streamedTracks) },
@@ -177,6 +199,8 @@ class LiveKitCallTransport internal constructor(
         if (credentials.identity != ownIdentity) throw TransportException.ConnectionFailed("credentials_identity")
         heldIdentities.clear()
         requestedQuality.clear()
+        trackGains = emptyMap()
+        writtenGains.clear()
         // A new connection: none of the old one's publications, and nothing asked of it yet
         localMedia.startConnection()
         lastDisconnectReason.set(null)
@@ -267,7 +291,7 @@ class LiveKitCallTransport internal constructor(
         val videoCount = subscribedVideoCount(plan, publications)
         var isApplied = true
         for ((identity, publication) in publications) {
-            val wants = plan.wants(identity, publication)
+            val wants = allows(plan, identity, publication)
             // Only where it changes something: each call is a request to the server
             if (publication.isDesired != wants) publication.setSubscribed(wants)
             // Subscribed turns true when the track arrives; a track not allowed to us counts as done
@@ -280,9 +304,46 @@ class LiveKitCallTransport internal constructor(
         return isApplied
     }
 
+    override fun setTrackGains(gains: Map<String, Float>) {
+        trackGains = gains
+        writeGains()
+    }
+
+    /**
+     * Each remote audio track's gain, written where that track object doesn't have it yet. At once and with no ramp: Rust's gain is static.
+     * A write that throws isn't remembered, so the next change of the call tries it again and nobody stays quiet for it.
+     */
+    private fun writeGains() {
+        if (isReleased) return
+        val tracks = remotePublications().mapNotNull { (_, publication) -> (publication.track as? RemoteAudioTrack)?.let { publication.sid to it } }
+        writtenGains.keys.retainAll(tracks.map { (sid, _) -> sid }.toSet())
+        // One newer than the last look has no gain yet: the event that brought it is a look too
+        for ((sid, track) in tracks) trackGains[sid]?.let { writeGain(sid, track, it) }
+    }
+
+    private fun writeGain(sid: String, track: RemoteAudioTrack, gain: Float) {
+        val written = writtenGains[sid]
+        if (written?.first === track && written.second == gain) return
+        runCatchingExceptions { track.setVolume(gain.toDouble()) }
+            .onSuccess {
+                writtenGains[sid] = track to gain
+                // Neither the identity nor the name, which carry who speaks and in what language
+                Timber.i("Track %s plays at gain %s", sid, gain)
+            }
+            .onFailure { Timber.w("Track %s didn't take gain %s: %s", sid, gain, it.javaClass.simpleName) }
+    }
+
     override suspend fun announceHold(held: Boolean) {
         isAnnouncedHeld = held
         sendHold(held)
+    }
+
+    /** LiveKit's own state alone, which any thread may read: nothing of this transport's. A released room is no more connected. */
+    override fun voiceLevel(identity: String): Double {
+        if (roomLink() != SpiralCallLink.Up) return 0.0
+        val local = room.localParticipant
+        val participant = if (local.identity?.value == identity) local else room.remoteParticipants.firstOrNull { it.identity?.value == identity }
+        return participant?.voiceLevel() ?: 0.0
     }
 
     override suspend fun release() {
@@ -304,9 +365,17 @@ class LiveKitCallTransport internal constructor(
         // A full reconnect LiveKit began is opened before anything that follows it is read
         localMedia.sync()
         return when (signal) {
-            Signal.Look -> linkChange()
+            // A link that went and came back before this was read is no change to tell, but the last snapshot may say it is down
+            Signal.Look -> linkChange() ?: TransportEvent.Changed.takeIf { toldLink != null && toldLink != roomLink() }
             is Signal.Event -> onRoomEvent(signal.event, signal.isDuringConnect)
         }
+    }
+
+    private fun roomLink(): SpiralCallLink = when (room.state.value) {
+        Room.State.RECONNECTING -> SpiralCallLink.Reconnecting
+        Room.State.CONNECTED -> if (room.isResuming.value) SpiralCallLink.Reconnecting else SpiralCallLink.Up
+        // For a new connection after a drop too, as LiveKit has it: Rust tells them apart
+        Room.State.CONNECTING, Room.State.DISCONNECTED -> SpiralCallLink.Connecting
     }
 
     /**
@@ -314,10 +383,10 @@ class LiveKitCallTransport internal constructor(
      * whose connected state before it wasn't seen.
      */
     private fun linkChange(): TransportEvent? {
-        val now = when (room.state.value) {
-            Room.State.RECONNECTING -> LinkState.RECONNECTING
-            Room.State.CONNECTED -> if (room.isResuming.value) LinkState.RECONNECTING else LinkState.CONNECTED
-            Room.State.CONNECTING, Room.State.DISCONNECTED -> null
+        val now = when (roomLink()) {
+            SpiralCallLink.Up -> LinkState.CONNECTED
+            SpiralCallLink.Reconnecting -> LinkState.RECONNECTING
+            SpiralCallLink.Connecting -> null
         }
         val before = link
         link = if (before == null && now == LinkState.RECONNECTING) null else now
@@ -343,6 +412,8 @@ class LiveKitCallTransport internal constructor(
         is RoomEvent.TrackE2EEStateEvent -> onEncryptionState(event)
         is RoomEvent.TrackSubscribed -> {
             (event.publication as? RemoteTrackPublication)?.let { askQualityAgain(event.participant, it) }
+            // Before the session looks again: a new track may come with the volume of the one its receiver had before
+            writeGains()
             TransportEvent.Changed
         }
         is RoomEvent.TrackPublicationFailed -> {
@@ -430,7 +501,7 @@ class LiveKitCallTransport internal constructor(
     private fun askQualityAgain(participant: RemoteParticipant, publication: RemoteTrackPublication) {
         val plan = plan ?: return
         val identity = participant.identity?.value ?: return
-        if (publication.kind != Track.Kind.VIDEO || !plan.wants(identity, publication)) return
+        if (publication.kind != Track.Kind.VIDEO || !allows(plan, identity, publication)) return
         val quality = videoQuality(identity, plan.stagedVideoIdentities, subscribedVideoCount(plan, remotePublications()))
         askQuality(publication, quality.toLiveKit())
     }
@@ -452,7 +523,14 @@ class LiveKitCallTransport internal constructor(
 
     /** Video publications the plan subscribes, not identities: an audio-only agent has no tile (iOS audit C7). */
     private fun subscribedVideoCount(plan: SubscriptionPlan, publications: List<Pair<String, RemoteTrackPublication>>) =
-        publications.count { (identity, publication) -> publication.kind == Track.Kind.VIDEO && plan.wants(identity, publication) }
+        publications.count { (identity, publication) -> publication.kind == Track.Kind.VIDEO && allows(plan, identity, publication) }
+
+    /**
+     * Whether the walk subscribes [publication]: the plan wants it, and Rust doesn't refuse it as unencrypted media in this call. An
+     * encrypted call plays encrypted media only, read against the track itself rather than the plan's list (iOS `isUnencrypted`).
+     */
+    private fun allows(plan: SubscriptionPlan, identity: String, publication: RemoteTrackPublication): Boolean =
+        plan.wants(identity, publication) && !isMediaUnencrypted(isDeclaredEncrypted { publication.encryptionType })
 
     private fun resendHold() {
         if (isReleased) return
@@ -499,12 +577,17 @@ class LiveKitCallTransport internal constructor(
          * @param ownIdentity the MatrixRTC session's: our keys are installed, and looked up by every peer, under it.
          * @param encryptMedia the room is encrypted: without it there are no keys at all.
          * @param scope the call's work scope, on the session's dispatcher; it must outlive the call's screen.
+         * @param isMediaUnencrypted Rust's rule for this call, of a track declared encrypted or not.
          */
-        fun create(context: Context, ownIdentity: String, encryptMedia: Boolean, scope: CoroutineScope): LiveKitCallTransport {
+        fun create(
+            context: Context,
+            ownIdentity: String,
+            encryptMedia: Boolean,
+            scope: CoroutineScope,
+            isMediaUnencrypted: (isTrackEncrypted: Boolean) -> Boolean,
+        ): LiveKitCallTransport {
             val appContext = context.applicationContext
             LiveKit.init(appContext)
-            // LiveKit's own log is off: a build that lost what releases the cryptors' observers says so here (it names nothing)
-            if (!SpiralFrameCryptors.areObserversReleasable) Timber.w("This build can't release LiveKit's cryptor observers: each call leaks them")
             val keys = if (encryptMedia) SpiralKeyProvider(ownIdentity) else null
             val room = LiveKit.create(appContext, spiralRoomOptions(keys, videoCodec), spiralLiveKitOverrides())
             val power = appContext.getSystemService(PowerManager::class.java)
@@ -515,6 +598,7 @@ class LiveKitCallTransport internal constructor(
                 scope = scope,
                 ioDispatcher = Dispatchers.IO,
                 isPowerSaveMode = { power?.isPowerSaveMode == true },
+                isMediaUnencrypted = isMediaUnencrypted,
             )
         }
     }
@@ -531,9 +615,16 @@ internal object HoldMessage {
     }.getOrNull()
 }
 
+/** A level the SFU said before the mute stands until its next word, so what is muted is asked of the publications. */
+private fun Participant.voiceLevel(): Double {
+    if (!isSpeaking || trackPublications.values.none { it.kind == Track.Kind.AUDIO && !it.muted }) return 0.0
+    val level = audioLevel.toDouble()
+    return if (level.isFinite()) level.coerceIn(0.0, 1.0) else 0.0
+}
+
 private fun SubscriptionPlan.wants(identity: String, publication: RemoteTrackPublication): Boolean =
     identity in authorizedIdentities &&
-        !isTrackExcluded(identity, publication.name, publication.kind.toCore() ?: CoreKind.AUDIO, publication.sid, publication.source.toCore())
+        !isTrackExcluded(identity, publication.name, publication.kind.toCore() ?: CoreKind.AUDIO, publication.sid)
 
 private fun RemoteParticipant.toTransport(identity: String, isOnHold: Boolean) = TransportParticipant(
     identity = identity,
@@ -558,7 +649,23 @@ private fun RemoteTrackPublication.toTransport(identity: String, streamed: Set<T
         isMuted = muted,
         // Paused by the SFU only after it streamed once: LiveKit's first PAUSED is a track still starting
         isStreamPaused = track?.let { it.streamState == Track.StreamState.PAUSED && it in streamed } == true,
+        // What its publisher declared; Rust decides what that means for the call (`spiral_call_media_is_unencrypted`)
+        isEncrypted = isDeclaredEncrypted { encryptionType },
     )
+}
+
+/**
+ * Whether the publisher declared the track encrypted (LiveKit's `encryptionType`), compared with LiveKit's own constant `NONE`, never by
+ * name, which R8 may rename. A newer kind LiveKit doesn't know (`UNRECOGNIZED`) is encrypted, as on iOS (`!= .none`). A value that can't
+ * be read is not: Rust then keeps the track out and the call says it is waiting for keys, rather than letting through media it can't vouch
+ * for.
+ */
+internal fun isDeclaredEncrypted(read: () -> LivekitModels.Encryption.Type?): Boolean {
+    val type = runCatchingExceptions { read() }.getOrElse {
+        Timber.w("A track's declared encryption couldn't be read: ${it.javaClass.simpleName}")
+        null
+    }
+    return type != null && type != LivekitModels.Encryption.Type.NONE
 }
 
 private fun Track.Kind.toCore(): CoreKind? = when (this) {

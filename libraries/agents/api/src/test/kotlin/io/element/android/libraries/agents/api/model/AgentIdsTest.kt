@@ -14,7 +14,6 @@ class AgentIdsTest {
     fun `an id is lower-case`() {
         assertThat(AgentId.of("01933F2A").value).isEqualTo("01933f2a")
         assertThat(ApprovalId.of("AP1")).isEqualTo(ApprovalId.of("ap1"))
-        assertThat(VerificationId.of("V1").toString()).isEqualTo("v1")
     }
 
     @Test

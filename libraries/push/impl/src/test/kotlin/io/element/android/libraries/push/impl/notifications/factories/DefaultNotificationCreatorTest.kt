@@ -17,13 +17,16 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.appconfig.NotificationConfig
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.enterprise.test.FakeEnterpriseService
+import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.meta.BuildMeta
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
 import io.element.android.libraries.matrix.test.A_COLOR_INT
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.A_SESSION_ID_2
 import io.element.android.libraries.matrix.test.A_THREAD_ID
 import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.ui.components.aMatrixUser
@@ -47,6 +50,8 @@ import io.element.android.libraries.push.impl.notifications.model.InviteNotifiab
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.SimpleNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.shortcut.createShortcutId
+import io.element.android.libraries.push.impl.notifications.spiral.spiralNotificationAccountLabel
+import io.element.android.libraries.sessionstorage.test.aSessionData
 import io.element.android.services.toolbox.test.sdk.FakeBuildVersionSdkIntProvider
 import io.element.android.services.toolbox.test.strings.FakeStringProvider
 import io.element.android.services.toolbox.test.systemclock.A_FAKE_TIMESTAMP
@@ -326,6 +331,39 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
             events = listOf(aNotifiableMessageEvent()),
         )
         result.commonAssertions()
+        assertThat(result.actions?.map { it.title }).isEqualTo(
+            listOfNotNull(
+                MARK_AS_READ_ACTION_TITLE.takeIf { NotificationConfig.SHOW_MARK_AS_READ_ACTION },
+                QUICK_REPLY_ACTION_TITLE.takeIf { NotificationConfig.SHOW_QUICK_REPLY_ACTION },
+            )
+        )
+    }
+
+    @Test
+    fun `test createMessagesListNotification when user cannot send message does not add quick reply action`() = runTest {
+        val sut = createNotificationCreator()
+        val result = sut.createMessagesListNotification(
+            notificationAccountParams = aNotificationAccountParams(),
+            roomInfo = RoomEventGroupInfo(
+                sessionId = A_SESSION_ID,
+                roomId = A_ROOM_ID,
+                roomDisplayName = "roomDisplayName",
+                canSendMessage = false,
+            ),
+            threadId = null,
+            largeIcon = null,
+            lastMessageTimestamp = 123_456L,
+            tickerText = "tickerText",
+            existingNotification = null,
+            imageLoader = FakeImageLoader(),
+            events = listOf(aNotifiableMessageEvent(canSendMessage = false)),
+        )
+        result.commonAssertions()
+        assertThat(result.actions?.map { it.title }).isEqualTo(
+            listOfNotNull(
+                MARK_AS_READ_ACTION_TITLE.takeIf { NotificationConfig.SHOW_MARK_AS_READ_ACTION },
+            )
+        )
     }
 
     @Test
@@ -450,14 +488,49 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     @Test
     fun `test createMessagesListNotification for a room joined by another account is not a conversation and shows the account info`() = runTest {
         val sut = createNotificationCreator()
+        // AGENT-PLATFORM (1.0.5, Q11): the production label; two accounts show the same name, whatever its case, so the ID shows
+        val sessions = listOf(
+            aSessionData(sessionId = A_SESSION_ID.value, userDisplayName = "Alice"),
+            aSessionData(sessionId = A_SESSION_ID_2.value, userDisplayName = "ALICE"),
+        )
         val result = sut.createRoomNotification(
             events = listOf(aNotifiableMessageEvent()),
-            notificationAccountParams = aNotificationAccountParams(showSessionId = true),
+            notificationAccountParams = aNotificationAccountParams(
+                showSessionId = true,
+                accountLabel = sessions.spiralNotificationAccountLabel(A_SESSION_ID), // AGENT-PLATFORM (1.0.5, Q11)
+            ),
             showSessionId = true,
         )
         assertThat(NotificationCompat.getShortcutId(result)).isNull()
         assertThat(result.subText()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069") // AGENT-PLATFORM: isolated left to right
         assertThat(result.conversationTitle()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069 · roomDisplayName") // AGENT-PLATFORM: isolated
+    }
+
+    // AGENT-PLATFORM (1.0.5, Q11): the account's name, «Olena», rather than its ID, wherever the account is shown.
+    @Test
+    fun `a room joined by another account shows the account by its name`() = runTest {
+        val sut = createNotificationCreator()
+        val result = sut.createRoomNotification(
+            events = listOf(aNotifiableMessageEvent()),
+            notificationAccountParams = aNotificationAccountParams(showSessionId = true, accountLabel = OLENA_LABEL),
+            showSessionId = true,
+        )
+        assertThat(result.subText()).isEqualTo(OLENA_LABEL)
+        assertThat(result.conversationTitle()).isEqualTo("$OLENA_LABEL · roomDisplayName")
+    }
+
+    @Test
+    fun `the summary and the unregistration notice show the account by its name`() {
+        val sut = createNotificationCreator()
+        val params = aNotificationAccountParams(showSessionId = true, accountLabel = OLENA_LABEL)
+        val summary = sut.createSummaryListNotification(
+            notificationAccountParams = params,
+            compatSummary = "compatSummary",
+            noisy = false,
+            lastMessageTimestamp = 123_456L,
+        )
+        assertThat(summary.subText()).isEqualTo(OLENA_LABEL)
+        assertThat(sut.createUnregistrationNotification(params).subText()).isEqualTo(OLENA_LABEL)
     }
 
     @Test
@@ -473,8 +546,8 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
             showSessionId = true,
         )
         assertThat(NotificationCompat.getShortcutId(sharedResult)).isNull()
-        assertThat(sharedResult.subText()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069") // AGENT-PLATFORM: isolated left to right
-        assertThat(sharedResult.conversationTitle()).isEqualTo("\u2066${A_SESSION_ID.value}\u2069 · roomDisplayName") // AGENT-PLATFORM: isolated
+        assertThat(sharedResult.subText()).isEqualTo(ALICE_LABEL) // AGENT-PLATFORM (1.0.5, Q11): the account's saved name
+        assertThat(sharedResult.conversationTitle()).isEqualTo("$ALICE_LABEL · roomDisplayName") // AGENT-PLATFORM (1.0.5, Q11)
         val notSharedResult = sut.createRoomNotification(
             events = listOf(aNotifiableMessageEvent(eventId = AN_EVENT_ID_2, body = "Another message")),
             existingNotification = sharedResult,
@@ -484,6 +557,106 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
         assertThat(notSharedResult.subText()).isNull()
         assertThat(notSharedResult.conversationTitle()).isEqualTo("roomDisplayName")
     }
+
+    // AGENT-PLATFORM (1.0.1): a room's notification is updated in place, and the update has its own sound
+    @Test
+    fun `a message with a sound after a quiet one takes the channel with the sound and alerts`() = runTest {
+        val sut = createNotificationCreator(notificationChannels = channelsBySound())
+        val quiet = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent(body = "A translation", noisy = false)))
+        assertThat(quiet.channelId).isEqualTo(A_QUIET_CHANNEL_ID)
+        val result = sut.createRoomNotification(
+            events = listOf(aNotifiableMessageEvent(eventId = AN_EVENT_ID_2, body = "A message", noisy = true)),
+            existingNotification = quiet,
+        )
+        assertThat(result.channelId).isEqualTo(A_CHANNEL_ID)
+        assertThat(result.alertsAgain()).isTrue()
+        assertThat(result.messageTexts()).containsExactly("A translation", "A message")
+    }
+
+    @Test
+    fun `a quiet message after one with a sound keeps the channel and doesn't alert again`() = runTest {
+        val sut = createNotificationCreator(notificationChannels = channelsBySound())
+        val noisy = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent(body = "A message", noisy = true)))
+        assertThat(noisy.channelId).isEqualTo(A_CHANNEL_ID)
+        val result = sut.createRoomNotification(
+            events = listOf(aNotifiableMessageEvent(eventId = AN_EVENT_ID_2, body = "A translation", noisy = false)),
+            existingNotification = noisy,
+        )
+        assertThat(result.channelId).isEqualTo(A_CHANNEL_ID)
+        assertThat(result.alertsAgain()).isFalse()
+        assertThat(result.messageTexts()).containsExactly("A message", "A translation")
+    }
+
+    @Test
+    fun `a message with a sound that is already shown doesn't make a quiet one alert`() = runTest {
+        val sut = createNotificationCreator(notificationChannels = channelsBySound())
+        val shown = aNotifiableMessageEvent(body = "A message", noisy = true)
+        val result = sut.createRoomNotification(
+            events = listOf(shown, aNotifiableMessageEvent(eventId = AN_EVENT_ID_2, body = "A translation", noisy = false)),
+            existingNotification = sut.createRoomNotification(events = listOf(shown)),
+        )
+        assertThat(result.channelId).isEqualTo(A_CHANNEL_ID)
+        assertThat(result.alertsAgain()).isFalse()
+    }
+
+    @Test
+    fun `every message with a sound alerts, also after a quiet one in between`() = runTest {
+        val sut = createNotificationCreator(notificationChannels = channelsBySound())
+        val first = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent(body = "A message", noisy = true)))
+        val second = sut.createRoomNotification(
+            events = listOf(aNotifiableMessageEvent(eventId = AN_EVENT_ID_2, body = "A translation", noisy = false)),
+            existingNotification = first,
+        )
+        val third = sut.createRoomNotification(
+            events = listOf(aNotifiableMessageEvent(eventId = EventId("\$third"), body = "Another message", noisy = true)),
+            existingNotification = second,
+        )
+        assertThat(third.channelId).isEqualTo(A_CHANNEL_ID)
+        assertThat(third.alertsAgain()).isTrue()
+    }
+
+    // AGENT-PLATFORM (1.0.1): with the app's PIN one general notification stands for every message; each with a sound is heard
+    @Test
+    fun `the general notification alerts for every message with a sound`() {
+        val sut = createNotificationCreator(notificationChannels = channelsBySound())
+        val first = sut.createGeneralNotification(noisy = true)
+        val second = sut.createGeneralNotification(noisy = true, existingNotification = first)
+        assertThat(second.channelId).isEqualTo(A_CHANNEL_ID)
+        assertThat(second.alertsAgain()).isTrue()
+        assertThat(second.number).isEqualTo(2)
+    }
+
+    @Test
+    fun `the general notification alerts for a message with a sound after a quiet one`() {
+        val sut = createNotificationCreator(notificationChannels = channelsBySound())
+        val quiet = sut.createGeneralNotification(noisy = false)
+        assertThat(quiet.channelId).isEqualTo(A_QUIET_CHANNEL_ID)
+        val result = sut.createGeneralNotification(noisy = true, existingNotification = quiet)
+        assertThat(result.channelId).isEqualTo(A_CHANNEL_ID)
+        assertThat(result.alertsAgain()).isTrue()
+    }
+
+    @Test
+    fun `a quiet message leaves the general notification's channel and doesn't alert again`() {
+        val sut = createNotificationCreator(notificationChannels = channelsBySound())
+        val noisy = sut.createGeneralNotification(noisy = true)
+        val result = sut.createGeneralNotification(noisy = false, existingNotification = noisy)
+        assertThat(result.channelId).isEqualTo(A_CHANNEL_ID)
+        assertThat(result.alertsAgain()).isFalse()
+        assertThat(result.number).isEqualTo(2)
+    }
+
+    private fun NotificationCreator.createGeneralNotification(noisy: Boolean, existingNotification: Notification? = null) = createFallbackNotification(
+        existingNotification = existingNotification,
+        notificationAccountParams = aNotificationAccountParams(),
+        fallbackNotifiableEvents = listOf(aFallbackNotifiableEvent(noisy = noisy)),
+    )
+
+    private fun channelsBySound() = FakeNotificationChannels(
+        channelIdForMessage = { _, noisy -> if (noisy) A_CHANNEL_ID else A_QUIET_CHANNEL_ID },
+    )
+
+    private fun Notification.alertsAgain() = flags and Notification.FLAG_ONLY_ALERT_ONCE == 0
 
     private suspend fun NotificationCreator.createRoomNotification(
         events: List<NotifiableMessageEvent>,
@@ -497,7 +670,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
             roomId = A_ROOM_ID,
             roomDisplayName = "roomDisplayName",
             hasSmartReplyError = false,
-            shouldBing = false,
+            shouldBing = events.any { it.noisy }, // AGENT-PLATFORM: as RoomGroupMessageCreator
             customSound = null,
             isUpdated = false,
             showSessionId = showSessionId,
@@ -513,6 +686,12 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
 
     private fun Notification.conversationTitle(): String? =
         NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(this)?.conversationTitle?.toString()
+
+    // AGENT-PLATFORM (1.0.5, Q11): an account's name as the prefix shows it, isolated in its own direction
+    private companion object {
+        const val OLENA_LABEL = "\u2068Olena\u2069"
+        const val ALICE_LABEL = "\u2068Alice\u2069"
+    }
 
     private fun Notification.subText(): String? = extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString()
 
@@ -532,6 +711,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
 }
 
 private const val A_CHANNEL_ID = "aChannelId"
+private const val A_QUIET_CHANNEL_ID = "aQuietChannelId" // AGENT-PLATFORM
 
 const val MARK_AS_READ_ACTION_TITLE = "MarkAsReadAction"
 const val QUICK_REPLY_ACTION_TITLE = "QuickReplyAction"
@@ -600,5 +780,6 @@ fun createNotificationChannels(
         context = context,
         enterpriseService = enterpriseService,
         appPreferencesStore = io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore(),
+        coroutineDispatchers = CoroutineDispatchers.Default,
     )
 }

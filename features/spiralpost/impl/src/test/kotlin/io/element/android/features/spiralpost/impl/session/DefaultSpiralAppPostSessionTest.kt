@@ -21,6 +21,7 @@ import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.ProgressCallback
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
@@ -297,12 +298,18 @@ class DefaultSpiralAppPostSessionTest {
         }
 
         private val loader = object : MatrixMediaLoader {
-            override suspend fun loadMediaContent(source: MediaSource) = error("not here")
+            override suspend fun loadMediaContent(source: MediaSource, progressCallback: ProgressCallback?) = error("not here")
             override suspend fun loadMediaThumbnail(source: MediaSource, width: Long, height: Long): Result<ByteArray> {
                 thumbnailLoads++
                 return thumbnail(source)
             }
-            override suspend fun downloadMediaFile(source: MediaSource, mimeType: String?, filename: String?, useCache: Boolean): Result<MediaFile> =
+            override suspend fun downloadMediaFile(
+                source: MediaSource,
+                mimeType: String?,
+                filename: String?,
+                useCache: Boolean,
+                progressCallback: ProgressCallback?,
+            ): Result<MediaFile> =
                 error("not here")
         }
 

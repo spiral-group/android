@@ -4,6 +4,7 @@
 """The checks of the file that goes to the store (security baseline § 17), run on it, not on the source:
 
     tools/spiral/release_check.py [--preflight] <AAB or APK>...
+    tools/spiral/release_check.py --manifest <AndroidManifest.xml>    a merged manifest alone: G1 and G14 (the merge gate)
 
 G1   the manifest's permissions (with their maxSdkVersion), the permissions it declares and its exported components, against
      release-manifest.txt; a manifest read with no permissions or components, or missing most of the list, fails as unread
@@ -30,27 +31,31 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from xml.etree import ElementTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ALLOWED = os.path.join(ROOT, 'tools', 'spiral', 'release-manifest.txt')
 NETWORK_SOURCE = os.path.join(ROOT, 'app', 'src', 'main', 'res', 'xml', 'network_security_config.xml')
 CRL_MARK = 'imported from rustls-platform-verifier'
 ANDROID = 'http://schemas.android.com/apk/res/android'
+PROTECTION_LEVELS = {'normal': '0x00000000', 'dangerous': '0x00000001', 'signature': '0x00000002'}
 COMPONENTS = ('activity', 'activity-alias', 'service', 'receiver', 'provider')
 # Every domain a backup rule can name for the app's own storage (upstream's rule files exclude these five)
 BACKUP_DOMAINS = {'root', 'file', 'database', 'sharedpref', 'external'}
 # G14: what the baseline forbids whatever the list says (location unless Q6 kept it: it didn't, A6; the local network: K2 didn't
-# need it; install packages: N7), and what Play asks a declaration or a form for that v1 doesn't have (play-package.md § 4.2)
+# need it; install packages: N7), and what Play asks a declaration or a form for that Spiral doesn't have (play-package.md § 4.2).
+# Since 1.0.1 it has four of those, each on the list with its reason and in Play's forms: the contacts, read and written (phone
+# lookup and the contact card, operator 2026-12-20 and -21), and Telecom's own calls with their service type (Core-Telecom)
 P = 'android.permission.'
 FORBIDDEN = {P + p for p in (
     'REQUEST_INSTALL_PACKAGES', 'ACCESS_LOCAL_NETWORK',
     'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION',
-    'QUERY_ALL_PACKAGES', 'FOREGROUND_SERVICE_MEDIA_PROJECTION', 'MANAGE_OWN_CALLS', 'SYSTEM_ALERT_WINDOW',
-    'READ_CONTACTS', 'WRITE_CONTACTS', 'READ_CALL_LOG', 'WRITE_CALL_LOG', 'CALL_PHONE', 'READ_PHONE_NUMBERS',
+    'QUERY_ALL_PACKAGES', 'FOREGROUND_SERVICE_MEDIA_PROJECTION', 'SYSTEM_ALERT_WINDOW',
+    'READ_CALL_LOG', 'WRITE_CALL_LOG', 'CALL_PHONE', 'READ_PHONE_NUMBERS',
     'READ_SMS', 'SEND_SMS', 'RECEIVE_SMS', 'RECEIVE_MMS', 'RECEIVE_WAP_PUSH',
     'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_AUDIO', 'READ_MEDIA_VISUAL_USER_SELECTED',
     'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE',
-    'FOREGROUND_SERVICE_DATA_SYNC', 'FOREGROUND_SERVICE_PHONE_CALL', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+    'FOREGROUND_SERVICE_DATA_SYNC', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK',
     'BLUETOOTH_SCAN', 'BLUETOOTH_CONNECT', 'SCHEDULE_EXACT_ALARM',
 )} | {'com.google.android.gms.permission.AD_ID'}
 # G5: written in pieces, so that this file trips neither check_tree.py nor itself. Element's Firebase sender and project, the two
@@ -278,6 +283,33 @@ def crl_pinned(hosts, allowed):
 
 
 # --- the checks: each returns (status, evidence lines), status ok, FAIL or PREFLIGHT ------------------------------------------
+
+def parse_manifest_xml(text):
+    """A merged manifest as the build writes it, as the same tree of Node parse_xmltree makes of a packaged one."""
+    def node(e):
+        n = Node(e.tag)
+        n.attrs = {k.replace('{%s}' % ANDROID, 'android:'): v for k, v in e.attrib.items()}
+        # aapt2 prints a protection level as the number it is packaged as
+        level = n.attrs.get('android:protectionLevel')
+        if level in PROTECTION_LEVELS:
+            n.attrs['android:protectionLevel'] = PROTECTION_LEVELS[level]
+        n.children = [node(c) for c in e if isinstance(c.tag, str)]
+        return n
+    root = Node('#document')
+    root.children.append(node(ElementTree.fromstring(text)))
+    return root
+
+
+def check_manifest(path, allowed):
+    """G1 and G14 alone, on a merged manifest that no store file has been made of yet: the merge gate's."""
+    with open(path, encoding='utf-8') as f:
+        manifest = parse_manifest_xml(f.read())
+    failed = False
+    for name, (status, lines) in (('G1', g1(manifest, allowed)), ('G14', g14(manifest))):
+        print('\n'.join([f'{name} {status}', *lines]))
+        failed |= status == 'FAIL'
+    return 1 if failed else 0
+
 
 def ok_or_fail(good):
     return 'ok' if good else 'FAIL'
@@ -581,7 +613,8 @@ def check(path, allowed, hosts, crl_problem, preflight):
 
 def main(argv):
     preflight = '--preflight' in argv
-    paths = [a for a in argv if a != '--preflight']
+    manifest = '--manifest' in argv
+    paths = [a for a in argv if a not in ('--preflight', '--manifest')]
     if not paths or paths[0] in ('-h', '--help') or any(p.startswith('-') for p in paths):
         print(__doc__.strip())
         return 2
@@ -589,6 +622,8 @@ def main(argv):
     if wrong:
         print('\n'.join(wrong))
         return 2
+    if manifest:
+        return check_manifest(paths[0], allowed)
     crl = crl_hosts(NETWORK_SOURCE)
     hosts = crl | allowed.get('cleartext', set())
     failed = False

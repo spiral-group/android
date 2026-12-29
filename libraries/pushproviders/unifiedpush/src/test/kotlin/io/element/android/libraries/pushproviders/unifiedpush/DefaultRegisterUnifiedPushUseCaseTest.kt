@@ -13,6 +13,7 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
 import io.element.android.libraries.matrix.test.A_SECRET
 import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.pushproviders.api.Distributor
 import io.element.android.libraries.pushproviders.unifiedpush.registration.EndpointRegistrationHandler
 import io.element.android.libraries.pushproviders.unifiedpush.registration.RegistrationResult
@@ -24,6 +25,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 class DefaultRegisterUnifiedPushUseCaseTest : RobolectricTest() {
     @Before
@@ -44,6 +47,19 @@ class DefaultRegisterUnifiedPushUseCaseTest : RobolectricTest() {
         }
         val result = useCase.execute(aDistributor, A_SECRET, A_SESSION_ID)
         assertThat(result.isSuccess).isTrue()
+    }
+
+    // AGENT-PLATFORM: AD57
+    @Test
+    fun `the distributor is told the app's name, never the person's id`() = runTest {
+        val useCase = createDefaultRegisterUnifiedPushUseCase(endpointRegistrationHandler = EndpointRegistrationHandler())
+
+        useCase.execute(Distributor("a.distributor", "aName"), A_SECRET, A_SESSION_ID)
+
+        val told = shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents.filter { it.`package` == "a.distributor" }
+        assertThat(told).isNotEmpty()
+        assertThat(told.map { it.getStringExtra("message") }.toSet()).containsExactly("Spiral")
+        assertThat(told.flatMap { intent -> intent.extras?.keySet().orEmpty().map { intent.extras?.getString(it) } }).doesNotContain(A_SESSION_ID.value)
     }
 
     @Test
@@ -79,6 +95,7 @@ class DefaultRegisterUnifiedPushUseCaseTest : RobolectricTest() {
         return DefaultRegisterUnifiedPushUseCase(
             context = context,
             endpointRegistrationHandler = endpointRegistrationHandler,
+            buildMeta = aBuildMeta(applicationName = "Spiral"), // AGENT-PLATFORM
         )
     }
 }

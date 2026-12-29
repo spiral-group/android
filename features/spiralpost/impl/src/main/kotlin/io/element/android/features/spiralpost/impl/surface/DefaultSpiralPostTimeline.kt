@@ -12,8 +12,10 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,17 +25,24 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -43,12 +52,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.themeColors
+import io.element.android.features.spiralpost.api.LocalSpiralPostListPlace
 import io.element.android.features.spiralpost.api.LocalSpiralPostSelecting
 import io.element.android.features.spiralpost.api.SpiralAppArtifactStore
 import io.element.android.features.spiralpost.api.SpiralAppPostSession
@@ -65,12 +76,14 @@ import io.element.android.features.spiralpost.impl.registry.SpiralPostRegistry
 import io.element.android.features.spiralpost.impl.registry.SpiralPostSlotBroker
 import io.element.android.features.spiralpost.impl.registry.SpiralPostSource
 import io.element.android.features.spiralpost.impl.session.SpiralPostPreviewSession
+import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppPosts
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.spiral.strings.SpiralLanguage
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.spiralrules.posts.SpiralPostPlay
@@ -79,16 +92,23 @@ import io.element.android.services.appnavstate.api.AppForegroundStateService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import timber.log.Timber
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 /**
@@ -102,6 +122,8 @@ class DefaultSpiralPostTimeline(
     private val room: BaseRoom,
     private val viewers: DefaultSpiralPostViewers,
     private val notices: SpiralPostNotices,
+    private val rules: SpiralPostArtifacts,
+    private val kept: SpiralPostKeptViewer,
 ) : SpiralPostTimeline {
     @ContributesBinding(RoomScope::class)
     class Factory(
@@ -117,6 +139,7 @@ class DefaultSpiralPostTimeline(
         private val rules: SpiralPostArtifacts,
         private val feed: SpiralPostFeed,
         private val notices: SpiralPostNotices,
+        private val kept: SpiralPostKeptViewer,
         @ApplicationContext private val context: Context,
     ) : SpiralPostTimeline.Factory {
         override fun create(cap: SpiralPostTimeline.Cap): SpiralPostTimeline = create(maxLive = maxLiveFor(cap, broker.maxLive))
@@ -143,7 +166,7 @@ class DefaultSpiralPostTimeline(
                 isReaderExploring = context::isReaderExploring,
                 isAssistiveOn = context::isAssistiveOn,
             )
-            return DefaultSpiralPostTimeline(registry, context, foreground, room, viewers, notices)
+            return DefaultSpiralPostTimeline(registry, context, foreground, room, viewers, notices, rules, kept)
         }
     }
 
@@ -165,7 +188,11 @@ class DefaultSpiralPostTimeline(
     // The posts the rows show, for the app's own ask to open full screen (`ui.expand`), which names only its event
     private val rows = HashMap<EventId, SpiralPostRef>()
 
-    // The post open full screen; none once the registry closed it (the app went, the room was covered) or the reader did
+    // The posts shown here that came in the clear, kept for the timeline's life (a row gone from the screen may still run its app), until a
+    // row shows a version of one that didn't
+    private val clearPosts = HashSet<EventId>()
+
+    // The post open full screen; none once the registry closed it (its app went and can't start again) or the reader did
     private val open = MutableStateFlow<SpiralPostRef?>(null)
 
     // Back closes the viewer from the moment a post opens, not from its viewer's first frame: a Back in between used to leave the room.
@@ -187,6 +214,16 @@ class DefaultSpiralPostTimeline(
 
     /** The post open full screen in this timeline, as the viewer draws it. */
     internal val openPost: StateFlow<SpiralPostRef?> = open
+
+    // The post whose viewer was open as the screen before this one went (a recreation), to open again once its row is here
+    private val reopening = MutableStateFlow<EventId?>(null)
+
+    /**
+     * The post whose viewer the screen keeps in its saved state, so that a screen made anew opens it again: the one open, or the one still
+     * to open again.
+     */
+    internal val keptOpen: StateFlow<EventId?> = combine(open, reopening) { post, again -> post?.eventId ?: again }
+        .stateIn(scope, SharingStarted.Eagerly, null)
     override val isViewerOpen: StateFlow<Boolean> = registry.expanded.map { it != null }.stateIn(scope, SharingStarted.Eagerly, false)
 
     // Whether this timeline's screen is the one on show (W9 § 4.5.7): until its node starts, and while another screen or the app is over it,
@@ -204,6 +241,21 @@ class DefaultSpiralPostTimeline(
         scope.launch { foreground.hasRingingCall.collect { if (it) closeViewer(returnFocus = false) } }
         scope.launch { isViewerOpen.collect { viewers.report(this@DefaultSpiralPostTimeline, it) } }
         scope.launch { registry.holdsKeyboard.collect { keyboardBack.isEnabled = it } }
+        scope.launch { room.roomInfoFlow.map { it.isEncrypted }.distinctUntilChanged().collect(::refuseClearPosts) }
+    }
+
+    /**
+     * The room's encryption changed: once Rust's answer for what came in the clear is «sent in the clear», those posts stop and leave the
+     * viewer (rings-and-clear-posts-1.0.5 § B3). Their rows show the card by themselves, from the same answer. A failure of the SDK is
+     * no «opens»: they stop too.
+     */
+    private fun refuseClearPosts(isEncrypted: Boolean?) {
+        val opening = runCatchingExceptions { rules.opening(cameInClear = true, isEncrypted = isEncrypted) }.getOrNull()
+        if (opening == SpiralPostOpening.Opens || opening == SpiralPostOpening.RoomNotKnown) return
+        clearPosts.forEach { eventId ->
+            if (open.value?.eventId == eventId) closeViewer()
+            registry.refuse(eventId)
+        }
     }
 
     @Composable
@@ -214,12 +266,56 @@ class DefaultSpiralPostTimeline(
         }
         DisposableEffect(post) { onDispose(track(post)) }
         val place = modifier.then(focusReturn.place(post.eventId))
-        LivePost(registry, post, onExpand = { expand(post) }, onLongClick = onLongClick, modifier = place, cover = cover)
+        LivePost(registry, post, onExpand = { expand(post) }, onAttach = { attached(post) }, onLongClick = onLongClick, modifier = place, cover = cover)
+    }
+
+    /**
+     * The screen before this one went with [eventId] open full screen (an activity recreation, or the process started again): its viewer
+     * opens again once the post's row is here, if that comes within [REOPEN_WINDOW_MILLIS] of the timeline being on show. A row that comes
+     * later is the person scrolling to it, which never opens a viewer by itself.
+     */
+    internal fun restoreViewer(eventId: EventId) {
+        if (open.value != null) return
+        reopening.value = eventId
+        reopenWindow?.cancel()
+        reopenWindow = scope.launch {
+            covered.first { !it }
+            delay(REOPEN_WINDOW_MILLIS)
+            reopening.compareAndSet(eventId, null)
+        }
+    }
+
+    // The reopen's window, ended early by the person closing the viewer (or a call closing it) before the post's row came
+    private var reopenWindow: Job? = null
+
+    /** Whether the screen goes to be made anew (a recreation): the viewer's picture is kept for it then, never otherwise. */
+    internal var isRecreating: () -> Boolean = { false }
+
+    /**
+     * [post]'s row is in the registry: the viewer the screen before had open on it opens again, showing the picture kept of it until the
+     * post draws. Nothing of the person's is recorded: the post gets no touch, no keyboard and no focus by being opened again.
+     */
+    internal fun attached(post: SpiralPostRef) {
+        if (reopening.value != post.eventId) return
+        reopening.value = null
+        reopenWindow?.cancel()
+        val picture = kept.take(room.sessionId, post.eventId)
+        if (open.value == null && registry.reopen(post.eventId, picture)) {
+            setOpen(post)
+        } else {
+            Timber.i("A post's viewer wasn't opened again: another is open, or the post may not run now")
+        }
     }
 
     /** A row shows [post], until the returned forget is called: the app's own ask names only its event. */
     internal fun track(post: SpiralPostRef): () -> Unit {
         rows[post.eventId] = post
+        // A version its sender encrypted replaces one that came in the clear: Rust's answer is «opens» again (§ B2), so it may run
+        if (post.cameInClear) {
+            clearPosts += post.eventId
+        } else if (clearPosts.remove(post.eventId)) {
+            registry.allow(post.eventId)
+        }
         return { if (rows[post.eventId] === post) rows.remove(post.eventId) }
     }
 
@@ -228,6 +324,8 @@ class DefaultSpiralPostTimeline(
      * goes back to the post ([returnFocus]), but not under a ringing call.
      */
     internal fun closeViewer(returnFocus: Boolean = true) {
+        reopenWindow?.cancel()
+        reopening.value = null
         setOpen(null, returnFocus)
         registry.collapse()
     }
@@ -236,7 +334,7 @@ class DefaultSpiralPostTimeline(
         if (registry.expand(post.eventId)) setOpen(post)
     }
 
-    // A close the registry made (the app went, the room was covered) returns the focus too, while the timeline is on show
+    // A close the registry made (its app went and can't start again) returns the focus too, while the timeline is on show
     private fun setOpen(post: SpiralPostRef?, returnFocus: Boolean = true) {
         val was = open.value
         open.value = post
@@ -246,13 +344,19 @@ class DefaultSpiralPostTimeline(
         }
         // Above whatever Back the room added since the screen started (the composer's emoji picker, left open under the viewer)
         if (post != null) registerBack()
-        back.isEnabled = post != null
+        enableBack()
     }
 
     // The screen's Back and its life, while the viewer's place is composed
     private var backHost: Pair<OnBackPressedDispatcher, LifecycleOwner>? = null
 
     // The viewer's Back, then the keyboard's on top of it: with both on, Back closes the keyboard first
+    // Back closes the open viewer only while this screen is on show: a screen over it, or an overlay that keeps it started (the media
+    // viewer), has its own Back, which never closes a viewer out of sight
+    private fun enableBack() {
+        back.isEnabled = open.value != null && !covered.value
+    }
+
     private fun registerBack() {
         val (dispatcher, lifecycleOwner) = backHost ?: return
         back.remove()
@@ -277,6 +381,27 @@ class DefaultSpiralPostTimeline(
                 back.remove()
                 keyboardBack.remove()
             }
+        }
+        // Which post's viewer to open again in a screen made anew (a recreation, the process started again); the post's own state is its own
+        var saved by rememberSaveable { mutableStateOf<String?>(null) }
+        // A process started again made this screen without its saved state: the activity's keeps the post too
+        val activity = LocalActivity.current as? ComponentActivity
+        val restored = remember { kept.restoredFor(activity, room.sessionId, room.roomId, Snapshot.withoutReadObservation { saved }) }
+        DisposableEffect(activity) {
+            // The kept picture is for a screen made anew only: a recreation, which the activity says as it goes
+            val going = activity?.let(::WeakReference)
+            isRecreating = { going?.get()?.isChangingConfigurations == true }
+            onDispose {}
+        }
+        DisposableEffect(Unit) {
+            // Before the list lays out its rows, so the post's row finds it asked for
+            restored?.let { restoreViewer(EventId(it)) }
+            onDispose {}
+        }
+        val keep = keptOpen.collectAsState().value
+        SideEffect {
+            saved = keep?.value
+            kept.report(this, room.sessionId, room.roomId, keep)
         }
         val post = open.collectAsState().value
         SpiralPostViewerLayer(isOpen = post != null, over = over) { line ->
@@ -304,6 +429,7 @@ class DefaultSpiralPostTimeline(
 
     override fun setCovered(covered: Boolean) {
         this.covered.value = covered
+        enableBack()
         // Another screen or the app over this one: a close not yet acted on is dropped, so it never pulls the focus on the way back
         if (covered) focusReturn.drop()
         registry.setCovered(covered)
@@ -334,6 +460,9 @@ class DefaultSpiralPostTimeline(
     }
 
     override fun close() {
+        // The screen goes with a post open full screen (a recreation): its picture stands in for it in the screen made anew
+        if (isRecreating()) open.value?.let { post -> registry.viewerStandIn(post.eventId)?.let { kept.keep(room.sessionId, post.eventId, it) } }
+        kept.report(this, room.sessionId, room.roomId, null)
         // A notice belongs to its room: one still on show would outlive it over the room list for up to 2 s
         toast?.cancel()
         toast = null
@@ -348,12 +477,15 @@ class DefaultSpiralPostTimeline(
 
 private val notAttached: StateFlow<SpiralPostLiveState> = MutableStateFlow(SpiralPostLiveState.Initial)
 
+/** How long after a screen made anew is first on show the row of the post its viewer had open may come and open it again. */
+internal const val REOPEN_WINDOW_MILLIS = 5_000L
+
 /**
  * What a post's page is drawn on (iOS `SpiralAppPostFrame.surfaceColor`): the kit draws no background, so `:posts` paints this under the
  * page. The theme's, never an own bubble's ink: the page's text follows the theme alone. The cards that cover it in `:features:messages`
  * draw on the same, so nothing changes colour as the post starts.
  */
-private val postGround: Color
+internal val postGround: Color
     @Composable get() = ElementTheme.themeColors.bgSubtleSecondary
 
 /** The app shows in its row: the cover lifts and the expand disc shows. Open full screen, the app is the viewer's and the row keeps its cover. */
@@ -381,6 +513,7 @@ private fun LivePost(
     registry: SpiralPostRegistry,
     post: SpiralPostRef,
     onExpand: () -> Unit,
+    onAttach: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     cover: @Composable (SpiralPostCover) -> Unit,
@@ -390,10 +523,12 @@ private fun LivePost(
     val context = LocalContext.current
     // One view per row, never reused for another post: a reused SurfaceView would hold the last post's surface
     val row = remember(context) { SpiralPostRowView(context) }
+    val attach by rememberUpdatedState(onAttach)
     var states by remember { mutableStateOf(notAttached) }
     DisposableEffect(post, row) {
         val view = row
         states = registry.attach(post.source(), view)
+        attach()
         // The registry says whether each touch goes: only while this post's app shows here, ready (AD68 (1))
         view.touchSink = SpiralPostTouchSink { touch -> registry.touch(post.eventId, view, touch) }
         view.onKeyboardOver = { shown -> registry.keyboardOver(post.eventId, view, shown) }
@@ -409,6 +544,7 @@ private fun LivePost(
     val live by states.collectAsState()
     val isReady = live.showsInRow
     val isSelecting = LocalSpiralPostSelecting.current
+    val listPlace = LocalSpiralPostListPlace.current
     val coverAlpha by animateFloatAsState(
         targetValue = if (isReady) 0f else 1f,
         animationSpec = if (isReady) tween(durationMillis = 200) else snap(),
@@ -422,6 +558,7 @@ private fun LivePost(
                 it.isDark = isDark
                 it.ground = ground
                 it.onHold = onLongClick
+                it.listPlace = listPlace
                 it.isExplorable = isExplorable(isReady = isReady, isSelecting = isSelecting)
             },
             modifier = Modifier
@@ -513,9 +650,32 @@ private fun ExpandedPost(registry: SpiralPostRegistry, post: SpiralPostRef, modi
                 .onGloballyPositioned { viewer.post { registry.viewerMoved(post.eventId, viewer) } },
         )
         if (!isDrawn) {
-            Box(Modifier.matchParentSize().background(ground), contentAlignment = Alignment.Center) {
-                SpiralPostLateMark()
-            }
+            val standIn = remember(live.viewerPicture, live.picture) { ((live.viewerPicture ?: live.picture) as? Bitmap)?.asImageBitmap() }
+            SpiralPostViewerStandIn(standIn, ground, Modifier.matchParentSize())
+        }
+    }
+}
+
+/**
+ * What the viewer shows until the app draws in it (W9 § 4.7): the post's ground and the app's last picture on it — its own full-screen one
+ * when it has one (going away, a recreation), else its row's, whole — with a spinner if the wait runs long. Nothing at all only when no
+ * picture is known (the process started again: pictures are kept in memory only).
+ */
+@Composable
+internal fun SpiralPostViewerStandIn(picture: ImageBitmap?, ground: Color, modifier: Modifier = Modifier) {
+    Box(modifier.background(ground), contentAlignment = Alignment.Center) {
+        if (picture != null) {
+            Image(bitmap = picture, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
+            // In the corner, on a disc of the canvas: it reads on the picture whatever its colours (iOS's mark on a picture)
+            SpiralPostLateMark(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .background(ElementTheme.colors.bgCanvasDefault.copy(alpha = 0.9f), CircleShape)
+                    .padding(6.dp),
+            )
+        } else {
+            SpiralPostLateMark()
         }
     }
 }

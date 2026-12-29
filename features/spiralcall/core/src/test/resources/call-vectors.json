@@ -81,13 +81,6 @@
   {"kind":"audio","name":"lt:uk:@bob:s.org","source":"screenShareAudio","listed":true,"authorized":true,"out":true},
   {"kind":"video","name":"camera","authorized":true,"out":false},
   {"kind":"video","name":"camera","authorized":false,"out":true}],
- "agentDocument": [
-  {"attr":"{\"v\":6,\"agent\":true,\"lifecycle\":\"live\",\"functions\":[{\"kind\":\"recording\",\"active\":true}]}","valid":true,"recording":true},
-  {"attr":"{\"v\":6,\"agent\":true,\"lifecycle\":\"live\",\"functions\":[{\"kind\":\"recording\",\"active\":false}]}","valid":true,"recording":false},
-  {"attr":"{\"v\":6,\"agent\":true,\"functions\":[]}","valid":false},
-  {"attr":"{\"v\":6,\"agent\":false,\"lifecycle\":\"live\"}","valid":false},
-  {"attr":"{\"v\":6,\"agent\":true,\"lifecycle\":\"napping\",\"functions\":[]}","valid":true,"recording":false},
-  {"attr":"","valid":false}],
  "groupFocus": [{"steps":[
   {"t":0,"c":["a","b"],"s":[],"focus":"a","next":null},{"t":1,"c":["a","b"],"s":["b"],"focus":"a","next":2},
   {"t":2,"c":["a","b"],"s":["b"],"focus":"b","next":null},{"t":3,"c":["a","b"],"s":["a","b"],"focus":"b","next":9},

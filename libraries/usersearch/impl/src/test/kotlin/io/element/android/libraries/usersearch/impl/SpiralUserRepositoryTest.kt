@@ -10,8 +10,11 @@ import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.FakeMatrixClient
+import io.element.android.libraries.matrix.test.spiral.FakeSpiralClient
+import io.element.android.libraries.matrix.test.spiral.accountKinds
 import io.element.android.libraries.usersearch.api.UserListDataSource
 import io.element.android.libraries.usersearch.api.UserSearchResult
 import io.element.android.libraries.usersearch.api.UserSearchResultState
@@ -23,6 +26,27 @@ class SpiralUserRepositoryTest {
     private val alicia = MatrixUser(UserId("@alicia:spiral.md"), "Alicia")
     private val agent = MatrixUser(UserId("@agent-alice:spiral.md"), "Alice's agent")
     private val foreign = MatrixUser(UserId("@telegrambot:other.org"), "A person elsewhere")
+
+    /** What Rust answers for these ids; anyone else is a person. */
+    private val kinds = accountKinds(
+        agent.userId.value to SpiralAccountKind.AGENT,
+        "@Assistant-Olena:SPIRAL.MD" to SpiralAccountKind.ASSISTANT,
+        "@telegram_123:spiral.md" to SpiralAccountKind.BRIDGE,
+        "@spiral:spiral.md" to SpiralAccountKind.SERVICE,
+        "@_lk_jwt_service:spiral.md" to SpiralAccountKind.SERVICE,
+    )
+
+    @Test
+    fun `who is a person is Rust's answer, whatever the id looks like`() = runTest {
+        val puppet = MatrixUser(UserId("@olena:spiral.md"), "Olena on Telegram")
+        val person = MatrixUser(UserId("@telegram_fan:spiral.md"), "A person")
+        val rust = accountKinds(puppet.userId.value to SpiralAccountKind.BRIDGE)
+        assertThat(last(RecordingDataSource(found = listOf(puppet, person)), "olena", rust)).isEqualTo(state(person))
+        val typed = RecordingDataSource(known = listOf(puppet))
+        assertThat(last(typed, puppet.userId.value, rust)).isEqualTo(state())
+        assertThat(typed.searches + typed.profiles).isEmpty()
+        assertThat(last(RecordingDataSource(known = listOf(person)), person.userId.value, rust)).isEqualTo(state(person))
+    }
 
     @Test
     fun `a name finds people only`() = runTest {
@@ -100,15 +124,19 @@ class SpiralUserRepositoryTest {
 
     private fun state(vararg users: MatrixUser) = UserSearchResultState(users.map { UserSearchResult(it) }, isSearching = false)
 
-    private suspend fun last(dataSource: RecordingDataSource, query: String): UserSearchResultState {
+    private suspend fun last(
+        dataSource: RecordingDataSource,
+        query: String,
+        accountKind: (String) -> SpiralAccountKind = kinds,
+    ): UserSearchResultState {
         var last: UserSearchResultState? = null
-        createRepository(dataSource).search(query).collect { last = it }
+        createRepository(dataSource, accountKind).search(query).collect { last = it }
         return last!!
     }
 
-    private fun createRepository(dataSource: UserListDataSource): SpiralUserRepository {
-        val client = FakeMatrixClient(sessionId)
-        return SpiralUserRepository(client, dataSource, MatrixUserRepository(client, dataSource))
+    private fun createRepository(dataSource: UserListDataSource, accountKind: (String) -> SpiralAccountKind = kinds): SpiralUserRepository {
+        val client = FakeMatrixClient(sessionId, spiral = FakeSpiralClient(accountKindResult = accountKind))
+        return SpiralUserRepository(client, MatrixUserRepository(client, dataSource), SpiralPeopleDirectory(client, dataSource))
     }
 
     private val sessionId = SessionId("@me:spiral.md")

@@ -20,6 +20,7 @@ import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.spiral.timeline.CallSummary
 import io.element.android.libraries.spiral.timeline.SpiralNotice
 import io.element.android.libraries.spiralrules.people.SpiralAgentId
+import io.element.android.libraries.spiralrules.push.SpiralOneLine
 import java.util.Locale
 
 /**
@@ -60,11 +61,30 @@ object SpiralPlainText {
     fun postTitle(type: InteractivePostMessageType, titles: SpiralTemplateTitles): String = titles.title(type.appId) ?: type.title
 
     /**
-     * A push's words for a message type the SDK doesn't know (W1 § 3, decision 371, as iOS's notification extension): a call summary, of
-     * any sender, is its body; anything else, every other notice included, shows nothing (`null`).
+     * A push's words for a message type the SDK doesn't know (W1 § 3, as iOS's notification extension): a call summary, of any sender, is
+     * its body (decision 371); a notice that notifies ([SpiralNotice.notifies]) is its card's title, only from an agent of the reader's
+     * server, since anybody can send the type; anything else shows nothing (`null`).
+     *
+     * A relayed note is one line after who it is from, «From Olena: …»: alone, or on a line of its own, it could read just like a security
+     * card. Their name chose its words too: it is isolated, and without one it is their ID.
+     *
+     * @param type the message's type.
+     * @param sender who sent it.
+     * @param ownUserId the reader.
+     * @param words the strings, from whatever the caller reads them with.
      */
-    fun pushCallSummary(type: OtherMessageType): String? =
-        type.body.takeIf { type.msgType == SpiralNotice.MSGTYPE && CallSummary.parse(type.data) != null }
+    fun push(type: OtherMessageType, sender: UserId, ownUserId: UserId, words: Words): String? {
+        if (type.msgType != SpiralNotice.MSGTYPE) return null
+        if (CallSummary.parse(type.data) != null) return type.body
+        val notice = SpiralNotice.parse(type.data)
+            ?.takeIf { it.notifies && SpiralAgentId.isLocalAgent(sender.value, ownUserId.value) }
+            ?: return null
+        if (notice !is SpiralNotice.RelayedToOwner) return title(notice, isFromMe = false, relayedSenderName = null, words = words)
+        // The ID left to right (LRI), the name in its own direction (FSI), each closed by a PDI
+        val name = notice.fromDisplayName?.let { "\u2068$it\u2069" } ?: "\u2066${SpiralOneLine.name(notice.fromUserId)}\u2069"
+        val title = title(notice, isFromMe = notice.fromUserId == ownUserId.value, relayedSenderName = name, words = words)
+        return words.get(SpiralStrings.screen_feed_activity_quote, title, SpiralOneLine.of(notice.note))
+    }
 
     private fun noticeLine(type: OtherMessageType): ((Words) -> String)? {
         if (CallSummary.parse(type.data) != null) return { type.body }
@@ -86,7 +106,9 @@ object SpiralPlainText {
         is SpiralNotice.PhraseChanged -> words.get(SpiralStrings.notice_phrase_changed_title)
         SpiralNotice.AppleLinked -> words.get(SpiralStrings.notice_apple_linked_title)
         SpiralNotice.GoogleLinked -> words.get(SpiralStrings.notice_google_linked_title)
+        SpiralNotice.PhoneNumberMoved -> words.get(SpiralStrings.notice_phone_number_moved_title)
         SpiralNotice.ReplyFailed -> words.get(SpiralStrings.notice_reply_failed_title)
+        SpiralNotice.ActionDoneReplyFailed -> words.get(SpiralStrings.notice_action_done_reply_failed_title)
         SpiralNotice.ReplyWithheld -> words.get(SpiralStrings.notice_reply_withheld_title)
         is SpiralNotice.AiBudgetReached -> words.get(SpiralStrings.notice_ai_budget_reached_title)
         // Until W5 brings the pause line with its date, the category alone
@@ -150,7 +172,8 @@ object SpiralPlainText {
         is ToolsRowLine.Snapshot -> if (line.tools.isEmpty()) {
             words.get(SpiralStrings.state_event_spiral_tools_off, agentName)
         } else {
-            words.get(SpiralStrings.state_event_spiral_tools_active, agentName, line.tools.joinToString(separator = " · ") { toolName(it, locale, words) })
+            val separator = words.get(SpiralStrings.common_call_length_separator)
+            words.get(SpiralStrings.state_event_spiral_tools_active, agentName, line.tools.joinToString(separator) { toolName(it, locale, words) })
         }
         ToolsRowLine.Updated -> words.get(SpiralStrings.state_event_spiral_tools_updated, agentName)
     }

@@ -27,6 +27,12 @@ interface MediaTimeline {
     suspend fun getTimeline(): Result<Timeline>
     val cache: GroupedMediaItems?
     fun orCache(data: GroupedMediaItems): GroupedMediaItems
+
+    /**
+     * AGENT-PLATFORM: whether the timeline is read for as long as the room is open, and not only while the screen that started it is:
+     * one that the room's screens share is still theirs when the first of them leaves.
+     */
+    val isReadWithTheRoom: Boolean get() = false
 }
 
 /**
@@ -51,6 +57,8 @@ class LiveMediaTimeline(
             Result.success(currentTimeline)
         }
     }
+
+    override val isReadWithTheRoom = true // AGENT-PLATFORM: Media and files opened again, and the viewer, find it as it was
 
     // No cache for LiveMediaTimeline
     override val cache = null

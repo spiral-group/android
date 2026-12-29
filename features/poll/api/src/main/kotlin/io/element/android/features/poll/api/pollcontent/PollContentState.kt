@@ -22,6 +22,7 @@ import kotlinx.collections.immutable.ImmutableList
  * @property isPollEditable whether the poll is editable.
  * @property isPollEnded whether the poll is ended.
  * @property isMine whether the poll has been created by me.
+ * @property isEnding whether the person's end of the poll is on its way (Spiral, 1.0.5).
  */
 data class PollContentState(
     val eventId: EventId?,
@@ -32,6 +33,8 @@ data class PollContentState(
     val isPollEditable: Boolean,
     val isPollEnded: Boolean,
     val isMine: Boolean,
+    // AGENT-PLATFORM (1.0.5): an end sent directly has no local echo; the End button waits for it
+    val isEnding: Boolean,
 ) {
     val isMultipleSelection = maxSelections > 1u
 }

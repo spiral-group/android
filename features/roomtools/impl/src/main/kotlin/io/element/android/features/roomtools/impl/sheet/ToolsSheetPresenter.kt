@@ -23,7 +23,6 @@ import dev.zacsweers.metro.AssistedInject
 import io.element.android.features.roomtools.api.RoomToolsWriter
 import io.element.android.features.roomtools.api.ToolWriteResult
 import io.element.android.features.roomtools.impl.common.RoomPeople
-import io.element.android.features.roomtools.impl.common.offered
 import io.element.android.libraries.agents.api.AgentsRead
 import io.element.android.libraries.agents.api.AgentsResource
 import io.element.android.libraries.agents.api.AgentsStore
@@ -239,8 +238,8 @@ class ToolsSheetPresenter(
             ToolRowTap.UnavailableDialog -> toolId?.let { SheetDialog.Unavailable(agentId, it) }
             ToolRowTap.NeedsUpdateDialog -> toolId?.let { SheetDialog.NeedsUpdate(agentId, it) }
             ToolRowTap.NotEditableHereDialog -> toolId?.let { SheetDialog.NotEditableHere(agentId, it) }
-            // Not in this version (AD38): only off
-            ToolRowTap.CallTranslation -> toolId?.let { SheetDialog.CallTranslationLater(agentId, it) }
+            // It has its own screen, which reads the chat again
+            ToolRowTap.CallTranslation -> null.also { navigator.openForm(agentId, RoomToolKind.LiveTranslate, toolId) }
         }
     }
 }
@@ -249,7 +248,6 @@ private fun SheetDialog.toolId(): String? = when (this) {
     is SheetDialog.Unavailable -> toolId
     is SheetDialog.NeedsUpdate -> toolId
     is SheetDialog.NotEditableHere -> toolId
-    is SheetDialog.CallTranslationLater -> toolId
     is SheetDialog.ConfirmRemove, is SheetDialog.RemoveFailed, is SheetDialog.TurnOffFailed, is SheetDialog.ConfirmRemoveFromChat,
     is SheetDialog.RemoveFromChatFailed -> null
 }
@@ -345,6 +343,6 @@ private fun addRows(rules: RoomToolsRules, agent: RoomToolsAgent, catalog: Agent
     else -> when (catalog) {
         null, AgentsRead.Loading -> if (isJoining) AddRows.CatalogJoining else AddRows.CatalogLoading
         is AgentsRead.Failed -> AddRows.CatalogFailed
-        is AgentsRead.Loaded -> rules.offered(catalog.value).let { AddRows.Quick(it.quick.toImmutableList(), it.hasMoreThanQuick) }
+        is AgentsRead.Loaded -> rules.offer(catalog.value.availableToolKinds).let { AddRows.Quick(it.quick.toImmutableList(), it.hasMoreThanQuick) }
     }
 }

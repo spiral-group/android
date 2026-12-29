@@ -8,7 +8,9 @@ package io.element.android.features.spiralcall.impl.ui
 
 import io.element.android.features.spiralcall.core.CallMedia
 import io.element.android.features.spiralcall.core.CallScope
+import io.element.android.features.spiralcall.core.CallVoiceLevels
 import io.element.android.features.spiralcall.core.Slots
+import io.element.android.features.spiralcall.impl.agentcenter.CallAssistantControls
 import io.element.android.features.spiralcall.impl.registry.CallRegistry
 import io.element.android.features.spiralcall.impl.registry.CallSnapshot
 import io.element.android.features.spiralcall.impl.registry.CallStart
@@ -16,9 +18,11 @@ import io.element.android.features.spiralcall.impl.registry.IncomingRing
 import io.element.android.features.spiralcall.impl.registry.WaitingRing
 import io.element.android.features.spiralcall.impl.session.CallSession
 import io.element.android.features.spiralcall.impl.session.CallSessionState
+import io.element.android.features.spiralcall.impl.session.CallTranslationControls
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.spiral.agentcenter.AssistantJob
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -31,6 +35,13 @@ class FakeCallRegistry : CallRegistry {
     override val ended = MutableStateFlow<Map<String, CallSnapshot>>(emptyMap())
     override val waitingRing = MutableStateFlow<WaitingRing?>(null)
     val hungUp = mutableListOf<String>()
+
+    /** The calls a start ends now, whatever its room. */
+    val endedByStart = MutableStateFlow<List<String>>(emptyList())
+
+    override fun endedByStart(sessionId: SessionId, roomId: RoomId) = endedByStart.value
+
+    override fun followEndedByStart(sessionId: SessionId, roomId: RoomId) = endedByStart
 
     /** Whether the call screen said it is in front, last. */
     var isCallScreenShown: Boolean? = null
@@ -148,7 +159,54 @@ class FakeCallRegistry : CallRegistry {
 
     override suspend fun endAll() = Unit
 
-    override fun session(id: String): CallSession? = null
+    /** The call's session, for a test of what reaches it; null when it asks for none. */
+    var session: CallSession? = null
+
+    override fun session(id: String): CallSession? = session
+
+    /** Whose voices were read for a drawing: the call's id, and the person's, or null for the loudest. */
+    val voicesRead = mutableSetOf<Pair<String, String?>>()
+
+    /** The calls whose voices a screen or a bar took. */
+    val voicesGiven = mutableListOf<String>()
+
+    override fun voiceLevelsOf(id: String): CallVoiceLevels {
+        voicesGiven += id
+        return object : CallVoiceLevels {
+            override fun levelOf(userId: String): Double {
+                voicesRead += id to userId
+                return 0.0
+            }
+
+            override val loudest: Double
+                get() {
+                    voicesRead += id to null
+                    return 0.0
+                }
+        }
+    }
+
+    /** What the screens asked of the calls' translations, in order. */
+    val translations = mutableListOf<String>()
+
+    /** What the assistants of any call were asked, in order. */
+    val assistants = FakeCallAssistantControls()
+
+    override fun assistantsOf(id: String): CallAssistantControls = assistants
+
+    override fun translationOf(id: String) = object : CallTranslationControls {
+        override fun listenTo(language: String?) = tell("listen $language")
+
+        override fun markLanguagesSeen() = tell("seen")
+
+        override fun setCapsuleSeen(seen: Boolean) = tell("capsule ${if (seen) "seen" else "unseen"}")
+
+        override fun capsuleDone(id: Long) = tell("done $id")
+
+        private fun tell(what: String) {
+            translations += "$id: $what"
+        }
+    }
 
     /** What the screens asked of the stage hold, in order: «<id>:<held>». */
     val stageHolds = mutableListOf<String>()
@@ -158,4 +216,39 @@ class FakeCallRegistry : CallRegistry {
     }
 
     override fun ringIdOf(eventId: EventId): String? = null
+}
+
+/** Keeps what was asked, in order; [writes] without the sheet's coming and going. */
+class FakeCallAssistantControls : CallAssistantControls {
+    val asked = mutableListOf<String>()
+    val writes: List<String> get() = asked.filterNot { it == "opened" || it == "closed" || it == "readAgain" || it.startsWith("taken") }
+
+    override fun sheetOpened() = add("opened")
+    override fun sheetClosed() = add("closed")
+    override fun readAgain() = add("readAgain")
+    override fun cameBack() = add("cameBack")
+
+    /** Whose job each [set] was for. */
+    val setFor = mutableListOf<String?>()
+
+    override fun set(job: AssistantJob, isOn: Boolean, agentUserId: String?) {
+        setFor += agentUserId
+        add("$job $isOn")
+    }
+    override fun startTranslation() = add("translate")
+    override fun stopTranslation() = add("translate off")
+    override fun undoChatTool() = add("undo the chat's tool")
+    override fun translateInto(language: String) = add("into $language")
+    override fun continueTranslation(language: String) = add("continue $language")
+    override fun tryAgain(job: AssistantJob) = add("tryAgain $job")
+    override fun pick(agentId: String, job: AssistantJob) = add("pick $agentId $job")
+    override fun pickNeighbour(language: String) = add("neighbour $language")
+    override fun remove(sessionId: String) = add("remove $sessionId")
+    override fun resume(agentId: String) = add("resume $agentId")
+    override fun removeFromChat(agentUserId: String) = add("removeFromChat $agentUserId")
+    override fun requestTaken(id: Long) = add("taken $id")
+
+    private fun add(what: String) {
+        asked += what
+    }
 }

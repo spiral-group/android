@@ -40,10 +40,6 @@ object AgentProfileRules {
         SpiralAgentId.Kind.Agent -> AgentRoleLine.Agent
     }
 
-    /** Not the person's own agent, nor one that may yet turn out to be. A failed read offers it: it protects the person. */
-    fun offersVerify(ownership: AgentOwnershipState): Boolean =
-        ownership == AgentOwnershipState.SomeoneElses || ownership == AgentOwnershipState.ReadFailed
-
     /**
      * Only someone else's agent, as far as a complete read says (operator, 2026-11-26: an agent whose owner can't be read is not blocked,
      * as AD62 keeps its Leave); one blocked before keeps its way back.

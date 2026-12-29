@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<resources>
+    <!-- The account's name and its type's label in the phone's settings: one account, not the MXID (core-telecom-and-contacts.md § 4). -->
+    <string name="spiral_contact_card_account_name" translatable="false">Spiral</string>
+</resources>

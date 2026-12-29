@@ -108,8 +108,12 @@ private fun monogramBrush(size: Dp): Brush = with(ElementTheme.spiralColors) {
     )
 }
 
+/** The monogram's, of an avatar of any large size. */
 @Composable
-private fun agentBrush(agentId: String): Brush {
+internal fun monogramFieldBrush(): Brush = monogramBrush(SpiralAvatarSize.medium)
+
+@Composable
+internal fun agentBrush(agentId: String): Brush {
     val gradient = AgentAvatarPalette.gradient(agentId, isLight = ElementTheme.isLightTheme)
     return Brush.verticalGradient(listOf(gradient.top, gradient.bottom))
 }

@@ -18,14 +18,20 @@ import io.element.android.libraries.agentplatform.api.model.VoiceSessionView
 import io.element.android.libraries.agentplatform.api.rest.VoiceSessionsApi
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.simulateLongTask
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 
 class FakeVoiceSessionsApi(
     private val attachResult: (String, AttachRequest) -> AgentPlatformResult<AttachResponse> = { _, _ -> lambdaError() },
+    private val attachRawResult: (String, RequestBody) -> AgentPlatformResult<ResponseBody?> = { _, _ -> lambdaError() },
     private val joinCheckResult: (String, String) -> AgentPlatformResult<JoinCheckResponse> = { _, _ -> lambdaError() },
+    private val joinCheckRawResult: (String, String) -> AgentPlatformResult<ResponseBody?> = { _, _ -> lambdaError() },
     private val listForOwnerResult: (Long?, String?) -> AgentPlatformResult<ListSessionsResponse> = { _, _ -> lambdaError() },
+    private val listForOwnerRawResult: (Long?, String?) -> AgentPlatformResult<ResponseBody?> = { _, _ -> lambdaError() },
     private val fetchSessionResult: (String) -> AgentPlatformResult<VoiceSessionView> = { lambdaError() },
+    private val fetchSessionRawResult: (String) -> AgentPlatformResult<ResponseBody?> = { lambdaError() },
     private val endOrPurgeResult: (String, Boolean?) -> AgentPlatformResult<PurgeResponse?> = { _, _ -> lambdaError() },
+    private val endOrPurgeRawResult: (String, Boolean?) -> AgentPlatformResult<ResponseBody?> = { _, _ -> lambdaError() },
     private val exportResult: (String) -> AgentPlatformResult<ResponseBody> = { lambdaError() },
 ) : VoiceSessionsApi {
     override suspend fun attach(
@@ -35,11 +41,25 @@ class FakeVoiceSessionsApi(
         attachResult(id, body)
     }
 
+    override suspend fun attachRaw(
+        id: String,
+        body: RequestBody,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        attachRawResult(id, body)
+    }
+
     override suspend fun joinCheck(
         id: String,
         roomId: String,
     ): AgentPlatformResult<JoinCheckResponse> = simulateLongTask {
         joinCheckResult(id, roomId)
+    }
+
+    override suspend fun joinCheckRaw(
+        id: String,
+        roomId: String,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        joinCheckRawResult(id, roomId)
     }
 
     override suspend fun listForOwner(
@@ -49,10 +69,23 @@ class FakeVoiceSessionsApi(
         listForOwnerResult(limit, cursor)
     }
 
+    override suspend fun listForOwnerRaw(
+        limit: Long?,
+        cursor: String?,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        listForOwnerRawResult(limit, cursor)
+    }
+
     override suspend fun fetchSession(
         sessionId: String,
     ): AgentPlatformResult<VoiceSessionView> = simulateLongTask {
         fetchSessionResult(sessionId)
+    }
+
+    override suspend fun fetchSessionRaw(
+        sessionId: String,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        fetchSessionRawResult(sessionId)
     }
 
     override suspend fun endOrPurge(
@@ -60,6 +93,13 @@ class FakeVoiceSessionsApi(
         purge: Boolean?,
     ): AgentPlatformResult<PurgeResponse?> = simulateLongTask {
         endOrPurgeResult(sessionId, purge)
+    }
+
+    override suspend fun endOrPurgeRaw(
+        sessionId: String,
+        purge: Boolean?,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        endOrPurgeRawResult(sessionId, purge)
     }
 
     override suspend fun export(

@@ -33,10 +33,10 @@ class DefaultSpiralRefusalSendsTest {
             Result.success(EventId("\$post"))
         }
 
-        val result = DefaultSpiralRefusalSends().rawSend(room, { _, _ -> error("not asked") }).send("{\"msgtype\":\"m.text\"}")
+        val result = DefaultSpiralRefusalSends().rawSend(room, { _, _ -> error("not asked") }).send("""{"msgtype":"m.text"}""")
 
         assertThat(result.getOrNull()).isEqualTo(EventId("\$post"))
-        assertThat(sent).containsExactly("m.room.message" to "{\"msgtype\":\"m.text\"}")
+        assertThat(sent).containsExactly("m.room.message" to """{"msgtype":"m.text"}""")
     }
 
     @Test

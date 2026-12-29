@@ -55,6 +55,7 @@ import io.element.android.libraries.matrix.api.scanner.ContentScanner
 import io.element.android.libraries.matrix.api.search.SearchBackfillStrategy
 import io.element.android.libraries.matrix.api.spaces.SpaceService
 import io.element.android.libraries.matrix.api.spiral.AccountEnd // AGENT-PLATFORM
+import io.element.android.libraries.matrix.api.spiral.SignOutUnreachableException
 import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.matrix.api.user.MatrixSearchUserResults
 import io.element.android.libraries.matrix.api.user.MatrixUser
@@ -90,8 +91,12 @@ import io.element.android.libraries.matrix.impl.search.RustMessageSearchService
 import io.element.android.libraries.matrix.impl.search.RustSearchBackfillService
 import io.element.android.libraries.matrix.impl.spaces.RustSpaceService
 import io.element.android.libraries.matrix.impl.spiral.RustSpiralClient
+import io.element.android.libraries.matrix.impl.spiral.SpiralRoomNames // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.spiral.SpiralStringsLanguage
+import io.element.android.libraries.matrix.impl.spiral.answersBeforeSignOut
+import io.element.android.libraries.matrix.impl.spiral.ofNotification // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.spiral.platform.RustSpiralPlatform // AGENT-PLATFORM
+import io.element.android.libraries.matrix.impl.spiral.profile.SpiralOwnProfileGate // AGENT-PLATFORM
 import io.element.android.libraries.matrix.impl.sync.RustSyncService
 import io.element.android.libraries.matrix.impl.user.UserSearchResultMapper
 import io.element.android.libraries.matrix.impl.user.into
@@ -108,8 +113,9 @@ import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable // AGENT-PLATFORM
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -117,7 +123,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -180,10 +185,11 @@ class RustMatrixClient(
     clock: SystemClock,
     timelineEventFilterFactory: TimelineEventFilterFactory,
     private val featureFlagService: FeatureFlagService,
-    private val analyticsService: AnalyticsService,
+    analyticsService: AnalyticsService,
     private val workManagerScheduler: WorkManagerScheduler,
-    private val searchBackfillServiceFactory: RustSearchBackfillService.Factory,
+    searchBackfillServiceFactory: RustSearchBackfillService.Factory,
     spiralStringsLanguage: SpiralStringsLanguage, // AGENT-PLATFORM: the room list's line of a post's move
+    spiralRoomNames: SpiralRoomNames, // AGENT-PLATFORM: an empty chat's name
 ) : MatrixClient {
     @AssistedFactory
     interface Factory {
@@ -204,7 +210,7 @@ class RustMatrixClient(
     override val sessionCoroutineScope = appCoroutineScope.childScope(dispatchers.main, "Session-$sessionId")
     private val sessionDispatcher = dispatchers.io.limitedParallelism(64)
 
-    override val spiral = RustSpiralClient(innerClient, sessionDispatcher) // AGENT-PLATFORM
+    override val spiral = RustSpiralClient(innerClient, sessionDispatcher, ownServerName = sessionId.value.substringAfter(':')) // AGENT-PLATFORM
 
     // AGENT-PLATFORM: Spiral's platform sync (R1), here so that every sign-out stops it before its request (see logout).
     val spiralPlatform = RustSpiralPlatform(innerClient, sessionId.value)
@@ -227,7 +233,10 @@ class RustMatrixClient(
     )
     private val notificationProcessSetup = NotificationProcessSetup.SingleProcess(innerSyncService)
     private val innerNotificationClient = runBlocking { innerClient.notificationClient(notificationProcessSetup) }
-    override val notificationService = RustNotificationService(sessionId, innerNotificationClient, dispatchers, clock)
+    override val notificationService = RustNotificationService(sessionId, innerNotificationClient, dispatchers, clock) { roomId, info ->
+        // AGENT-PLATFORM: an empty chat's name in the reader's language
+        spiralRoomNames.ofNotification(innerClient, roomId, info)
+    }
     override val notificationSettingsService = RustNotificationSettingsService(innerClient, sessionCoroutineScope, dispatchers)
     override val encryptionService = RustEncryptionService(
         client = innerClient,
@@ -248,6 +257,8 @@ class RustMatrixClient(
 
     private val roomSyncSubscriber: RoomSyncSubscriber = RoomSyncSubscriber(innerRoomListService, dispatchers)
 
+    private val roomInfoMapper = RoomInfoMapper(spiralRoomNames) // AGENT-PLATFORM: above the room list, which maps with it too
+
     override val roomListService: RoomListService = RustRoomListService(
         innerRoomListService = innerRoomListService,
         sessionCoroutineScope = sessionCoroutineScope,
@@ -256,6 +267,7 @@ class RustMatrixClient(
             innerRoomListService = innerRoomListService,
             analyticsService = analyticsService,
             language = spiralStringsLanguage, // AGENT-PLATFORM
+            roomInfoMapper = roomInfoMapper, // AGENT-PLATFORM
         ),
         roomSyncSubscriber = roomSyncSubscriber,
     )
@@ -283,8 +295,6 @@ class RustMatrixClient(
         sessionCoroutineScope = sessionCoroutineScope,
         sessionDispatcher = sessionDispatcher,
     )
-
-    private val roomInfoMapper = RoomInfoMapper()
 
     private val roomFactory = RustRoomFactory(
         roomListService = roomListService,
@@ -318,6 +328,11 @@ class RustMatrixClient(
 
     private var clientDelegateTaskHandle: TaskHandle? = innerClient.setDelegate(sessionDelegate)
 
+    private val homeserverCapabilitiesLazy = lazy {
+        RustHomeserverCapabilitiesProvider(innerClient.homeserverCapabilities(), sessionDispatcher)
+    }
+    override val homeserverCapabilities: HomeserverCapabilitiesProvider by homeserverCapabilitiesLazy
+
     override val searchBackfillService = searchBackfillServiceFactory.create(innerClient)
 
     private val _userProfile: MutableStateFlow<MatrixUser> = MutableStateFlow(
@@ -332,8 +347,11 @@ class RustMatrixClient(
 
     private var ownProfileTaskHandle: TaskHandle? = null
 
+    private val ownProfileGate = SpiralOwnProfileGate() // AGENT-PLATFORM: the store's empty first value keeps the saved name (1.0.5, Q11)
+
     private val ownProfileListener = object : ProfileListener {
         override fun onUpdate(profile: UserProfile) {
+            if (!ownProfileGate.isLoaded(profile)) return // AGENT-PLATFORM: 1.0.5, Q11
             val matrixUser = profile.map()
             _userProfile.tryEmit(matrixUser)
             sessionCoroutineScope.launch(sessionDispatcher) {
@@ -427,12 +445,6 @@ class RustMatrixClient(
             }
             .getOrNull()
             ?: sessionId.value.substringAfter(":")
-    }
-
-    override suspend fun getUrl(url: String): Result<ByteArray> = withContext(sessionDispatcher) {
-        runCatchingExceptions {
-            innerClient.getUrl(url)
-        }.mapFailure { it.mapClientException() }
     }
 
     override suspend fun getRoom(roomId: RoomId): BaseRoom? = withContext(sessionDispatcher) {
@@ -613,7 +625,7 @@ class RustMatrixClient(
     override suspend fun searchUsers(searchTerm: String, limit: Long): Result<MatrixSearchUserResults> =
         withContext(sessionDispatcher) {
             runCatchingExceptions {
-                innerClient.searchUsers(searchTerm, limit.toULong()).let(UserSearchResultMapper::map)
+                UserSearchResultMapper.map(innerClient.searchUsers(searchTerm, limit.toULong()))
             }
         }
 
@@ -782,6 +794,10 @@ class RustMatrixClient(
         innerSpaceService.close()
         notificationService.close()
         encryptionService.close()
+        if (homeserverCapabilitiesLazy.isInitialized()) {
+            homeserverCapabilitiesLazy.value.close()
+        }
+        spiral.destroy() // AGENT-PLATFORM: the call history's handle, before the client it is of
         innerClient.close()
     }
 
@@ -832,7 +848,14 @@ class RustMatrixClient(
         }
         // Once the server is asked, the answer is acted on whatever happens to the caller (a recreated screen, a closed one)
         withContext(NonCancellable) {
-            val failure = withContext(sessionDispatcher) { runCatchingExceptions { innerClient.logout() }.exceptionOrNull() }
+            val failure = withContext(sessionDispatcher) {
+                // Asked before the sign-out's own request, which can't be taken back once it is away: nothing has gone for who stays
+                if (ignoreSdkError || innerClient.answersBeforeSignOut(sessionDelegate)) {
+                    runCatchingExceptions { innerClient.logout() }.exceptionOrNull()
+                } else {
+                    SignOutUnreachableException()
+                }
+            }
             if (failure != null) {
                 if (ignoreSdkError) {
                     Timber.e(failure, "Fail to call logout on HS. Still delete local files.")
@@ -908,6 +931,22 @@ class RustMatrixClient(
         }
     }
 
+    /**
+     * Restores the session after a failed account deactivation, which removed the delegate and stopped the sync.
+     * AGENT-PLATFORM: Spiral's logout keeps the delegate and holds auth errors instead (see logout). The SDK refuses this second
+     * setDelegate («Delegate already initialized»), so a refused deactivation would throw; unreachable with MAS, where
+     * canDeactivateAccount is false, so the code stays upstream's (decided 2026-12-19).
+     */
+    private suspend fun restoreSessionAfterFailedShutdown() {
+        spiralPlatform.resumeAfterFailedSignOut() // AGENT-PLATFORM: R1, as for a refused sign-out; deactivateAccount is the one caller
+        // Restore the delegate so we keep receiving auth errors, then mark the session as usable again
+        clientDelegateTaskHandle = innerClient.setDelegate(sessionDelegate)
+        _isShuttingDown.set(false)
+        // Restart the sync stopped before the request. This also lets the SyncOrchestrator, which ignored any state
+        // change while the client was shutting down, evaluate the new state and stop the sync again if the app is not active.
+        syncService.startSync()
+    }
+
     override fun canDeactivateAccount(): Boolean {
         return runCatchingExceptions {
             innerClient.canDeactivateAccount()
@@ -924,18 +963,38 @@ class RustMatrixClient(
         clientDelegateTaskHandle?.cancelAndDestroy()
         clientDelegateTaskHandle = null
         spiralPlatform.pauseForSignOut() // AGENT-PLATFORM: R1, as for a sign-out (see logout)
-        runCatchingExceptions {
-            innerClient.deactivateAccount(
-                password = password,
-                eraseData = eraseData,
-            )
-            destroy()
-            deleteSessionDirectory()
-            sessionStore.removeSession(sessionId.value)
-        }.onFailure {
-            spiralPlatform.resumeAfterFailedSignOut() // AGENT-PLATFORM: R1, as above
-            Timber.e(it, "Failed to deactivate account")
+        // Stop the sync first so it doesn't race the invalidation of the access token
+        syncService.stopSync()
+
+        @Suppress("SuspendFunSwallowedCancellation")
+        val deactivationResult = try {
+            runCatchingExceptions {
+                innerClient.deactivateAccount(
+                    password = password,
+                    eraseData = eraseData,
+                )
+            }
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { restoreSessionAfterFailedShutdown() }
+            throw e
         }
+        deactivationResult.fold(
+            onSuccess = {
+                // The account is gone, so the session can't be restored even if the cleanup fails
+                runCatchingExceptions {
+                    destroy()
+                    deleteSessionDirectory()
+                    sessionStore.removeSession(sessionId.value)
+                }.onFailure { exception ->
+                    Timber.e(exception, "Failed to clean up the session after deactivating the account")
+                }
+            },
+            onFailure = {
+                Timber.e(it, "Failed to deactivate account")
+                restoreSessionAfterFailedShutdown()
+                Result.failure(it)
+            },
+        )
     }
 
     override suspend fun getAccountManagementUrl(action: AccountManagementAction?): Result<String?> = withContext(sessionDispatcher) {
@@ -1123,10 +1182,6 @@ class RustMatrixClient(
         sessionCoroutineScope.launch { workManagerScheduler.submit(request) }
     }
 
-    override fun homeserverCapabilities(): HomeserverCapabilitiesProvider {
-        return RustHomeserverCapabilitiesProvider(innerClient.homeserverCapabilities(), sessionDispatcher)
-    }
-
     override fun totalUnreadCount(): Result<Long> = runCatchingExceptions {
         innerClient.totalUnreadNotifications().toLong()
     }
@@ -1157,14 +1212,14 @@ private fun defaultRoomCreationPowerLevels(isPublic: Boolean, isSpace: Boolean) 
     redact = null,
     invite = if (isPublic) 0 else 50,
     notifications = null,
-    users = mapOf(),
+    users = emptyMap(),
     events = if (!isSpace) {
         mapOf(
             "m.call.member" to 0,
             "org.matrix.msc3401.call.member" to 0,
         )
     } else {
-        mapOf()
+        emptyMap()
     }
 )
 

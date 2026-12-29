@@ -7,6 +7,7 @@
 package io.element.android.features.signedout.impl.spiral
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.signedout.impl.SignedOutEvent
 import io.element.android.features.signedout.impl.SignedOutState
@@ -48,6 +50,8 @@ fun SpiralAccountDeletedView(
     HeaderFooterPage(
         modifier = modifier
             .fillMaxSize()
+            // Drawn over the root's splash, as Element's signed-out page: the background behind the system bars too
+            .background(ElementTheme.colors.bgCanvasDefault)
             .systemBarsPadding()
             .imePadding(),
         isScrollable = true,

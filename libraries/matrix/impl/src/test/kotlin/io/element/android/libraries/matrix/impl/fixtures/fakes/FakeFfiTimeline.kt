@@ -37,9 +37,22 @@ class FakeFfiTimeline : Timeline(NoHandle) {
         paginationStatusListener!!.onUpdate(status)
     }
 
+    var paginateBackwardsResult: suspend () -> Boolean = { true }
     override suspend fun paginateBackwards(numEvents: UShort): Boolean {
-        return true
+        return paginateBackwardsResult()
+    }
+
+    var paginateForwardsResult: suspend () -> Boolean = { true }
+    override suspend fun paginateForwards(numEvents: UShort): Boolean {
+        return paginateForwardsResult()
     }
 
     override suspend fun fetchMembers() = Unit
+
+    // AGENT-PLATFORM: a poll's vote and end, sent directly (1.0.5)
+    var spiralSendPollResponseLambda: suspend (String, List<String>) -> Unit = { _, _ -> }
+    override suspend fun spiralSendPollResponse(pollStartEventId: String, answers: List<String>) = spiralSendPollResponseLambda(pollStartEventId, answers)
+
+    var spiralEndPollLambda: suspend (String, String) -> Unit = { _, _ -> }
+    override suspend fun spiralEndPoll(pollStartEventId: String, text: String) = spiralEndPollLambda(pollStartEventId, text)
 }

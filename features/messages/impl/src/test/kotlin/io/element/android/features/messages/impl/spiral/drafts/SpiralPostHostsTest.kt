@@ -45,12 +45,14 @@ import io.element.android.libraries.designsystem.utils.snackbar.collectSnackbarM
 import io.element.android.libraries.designsystem.utils.snackbar.rememberSnackbarHostState
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.spiral.events.SpiralRawSendException
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
@@ -130,6 +132,26 @@ class SpiralPostHostsTest : RobolectricTest() {
         onNodeWithText(starting).assertExists()
 
         h.started.complete(SpiralThreadStart.Failed)
+        waitForIdle()
+        onNodeWithText(starting).assertDoesNotExist()
+    }
+
+    // D11: a post's start asked from another chat, held while this DM was an invite, runs now that the person accepted it here
+    @Test
+    fun `«Starting chat…» shows over the DM while a start held for its accept runs there, and goes when it is done`() = runAndroidComposeUiTest {
+        setSafeContent { hosts.Overlays() }
+        val starting = activity!!.getString(CommonStrings.common_starting_chat)
+        val done = CompletableDeferred<Unit>()
+
+        h.scope.launch { h.afterAccept.startingIn(RoomId("!another-dm:server.org")) { done.await() } }
+        waitForIdle()
+        onNodeWithText(starting).assertDoesNotExist()
+
+        h.scope.launch { h.afterAccept.startingIn(group) { done.await() } }
+        waitForIdle()
+        onNodeWithText(starting).assertExists()
+
+        done.complete(Unit)
         waitForIdle()
         onNodeWithText(starting).assertDoesNotExist()
     }

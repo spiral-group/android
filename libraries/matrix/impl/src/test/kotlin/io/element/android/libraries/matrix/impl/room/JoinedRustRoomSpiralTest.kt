@@ -14,6 +14,7 @@ import io.element.android.libraries.matrix.api.room.RoomMembershipObserver
 import io.element.android.libraries.matrix.api.room.StateEventType
 import io.element.android.libraries.matrix.api.room.join.JoinRule
 import io.element.android.libraries.matrix.api.spiral.SpiralAgentGrantException
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomInfo
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoom
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListService
@@ -176,7 +177,7 @@ class JoinedRustRoomSpiralTest {
                 roomSyncSubscriber = RoomSyncSubscriber(FakeFfiRoomListService(), dispatchers),
                 roomMembershipObserver = RoomMembershipObserver(),
                 sessionCoroutineScope = backgroundScope,
-                roomInfoMapper = RoomInfoMapper(),
+                roomInfoMapper = aRoomInfoMapper(),
                 initialRoomInfo = aRoomInfo(),
             ),
             liveInnerTimeline = FakeFfiTimeline(),

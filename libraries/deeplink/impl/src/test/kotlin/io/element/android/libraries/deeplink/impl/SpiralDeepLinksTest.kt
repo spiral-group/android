@@ -27,10 +27,11 @@ class SpiralDeepLinksTest : RobolectricTest() {
     fun `every target is read back as it was made, ids with any character`() {
         val targets = listOf(
             SpiralTarget.Approval("a1"),
-            SpiralTarget.Verification("v/1 ?#"),
-            SpiralTarget.Post("p1"),
+            SpiralTarget.Post("v/1 ?#"),
             SpiralTarget.Notices,
             SpiralTarget.Activity,
+            SpiralTarget.Agent(AN_AGENT_ID),
+            SpiralTarget.AgentLimit(AN_AGENT_ID),
             null,
         )
         for (target in targets) {
@@ -44,7 +45,15 @@ class SpiralDeepLinksTest : RobolectricTest() {
     fun `a missing, blank or unknown part opens the app as it was in that session`() {
         assertThat(parse("elementx://spiral/%40alice%3Aspiral.md/approval")).isEqualTo(DeeplinkData.Spiral(alice, null))
         assertThat(parse("elementx://spiral/%40alice%3Aspiral.md/approval/")).isEqualTo(DeeplinkData.Spiral(alice, null))
+        assertThat(parse("elementx://spiral/%40alice%3Aspiral.md/agent-limit/")).isEqualTo(DeeplinkData.Spiral(alice, null))
+        // An agent's id is a UUID, whoever sends the link
+        for (id in listOf("pa-1", "..", "%2E%2E%2Fme", "${AN_AGENT_ID}0")) {
+            assertThat(parse("elementx://spiral/%40alice%3Aspiral.md/agent/$id")).isEqualTo(DeeplinkData.Spiral(alice, null))
+            assertThat(parse("elementx://spiral/%40alice%3Aspiral.md/agent-limit/$id")).isEqualTo(DeeplinkData.Spiral(alice, null))
+        }
         assertThat(parse("elementx://spiral/%40alice%3Aspiral.md/a-newer-screen/x")).isEqualTo(DeeplinkData.Spiral(alice, null))
+        // The tap of a notification an earlier build left in the shade: the page it named is gone
+        assertThat(parse("elementx://spiral/%40alice%3Aspiral.md/verification/v1")).isEqualTo(DeeplinkData.Spiral(alice, null))
     }
 
     @Test
@@ -61,8 +70,12 @@ class SpiralDeepLinksTest : RobolectricTest() {
 
     @Test
     fun `its text names the kind only, never the account or an id`() {
-        val targets = listOf(SpiralTarget.Approval("a1"), SpiralTarget.Post("p1"), SpiralTarget.Notices, null)
+        val targets = listOf(SpiralTarget.Approval("a1"), SpiralTarget.Post("p1"), SpiralTarget.Notices, SpiralTarget.AgentLimit(AN_AGENT_ID), null)
         val texts = targets.map { DeeplinkData.Spiral(alice, it).toString() }
-        assertThat(texts).containsExactly("Spiral(Approval)", "Spiral(Post)", "Spiral(Notices)", "Spiral(app)").inOrder()
+        assertThat(texts).containsExactly("Spiral(Approval)", "Spiral(Post)", "Spiral(Notices)", "Spiral(AgentLimit)", "Spiral(app)").inOrder()
+    }
+
+    private companion object {
+        const val AN_AGENT_ID = "01a29d32-3d4a-77c6-b5f7-e1388264c2a0"
     }
 }

@@ -13,17 +13,20 @@ import io.element.android.libraries.agentplatform.api.model.SessionControlsCatal
 import io.element.android.libraries.agentplatform.api.model.SessionControlsResponse
 import io.element.android.libraries.agentplatform.api.model.SetControlRequest
 import io.element.android.libraries.agentplatform.api.model.SetControlResponse
-import io.element.android.libraries.agentplatform.api.model.VoiceLanguagesResponse
 import io.element.android.libraries.agentplatform.api.rest.SessionControlsApi
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.simulateLongTask
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
 
 class FakeSessionControlsApi(
     private val getAgentControlsCatalogResult: (String) -> AgentPlatformResult<SessionControlsCatalogResponse> = { lambdaError() },
     private val getSessionControlsResult: (String) -> AgentPlatformResult<SessionControlsResponse> = { lambdaError() },
+    private val getSessionControlsRawResult: (String) -> AgentPlatformResult<ResponseBody?> = { lambdaError() },
     private val putSessionControlResult: (String, String, SetControlRequest) -> AgentPlatformResult<SetControlResponse> = { _, _, _ -> lambdaError() },
+    private val putSessionControlRawResult: (String, String, RequestBody) -> AgentPlatformResult<ResponseBody?> = { _, _, _ -> lambdaError() },
     private val deleteSessionControlResult: (String, String) -> AgentPlatformResult<SetControlResponse> = { _, _ -> lambdaError() },
-    private val getVoiceLanguagesResult: () -> AgentPlatformResult<VoiceLanguagesResponse> = { lambdaError() },
+    private val getVoiceLanguagesResult: () -> AgentPlatformResult<ResponseBody> = { lambdaError() },
 ) : SessionControlsApi {
     override suspend fun getAgentControlsCatalog(
         id: String,
@@ -37,12 +40,26 @@ class FakeSessionControlsApi(
         getSessionControlsResult(sessionId)
     }
 
+    override suspend fun getSessionControlsRaw(
+        sessionId: String,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        getSessionControlsRawResult(sessionId)
+    }
+
     override suspend fun putSessionControl(
         sessionId: String,
         control: String,
         body: SetControlRequest,
     ): AgentPlatformResult<SetControlResponse> = simulateLongTask {
         putSessionControlResult(sessionId, control, body)
+    }
+
+    override suspend fun putSessionControlRaw(
+        sessionId: String,
+        control: String,
+        body: RequestBody,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        putSessionControlRawResult(sessionId, control, body)
     }
 
     override suspend fun deleteSessionControl(
@@ -52,7 +69,7 @@ class FakeSessionControlsApi(
         deleteSessionControlResult(sessionId, control)
     }
 
-    override suspend fun getVoiceLanguages(): AgentPlatformResult<VoiceLanguagesResponse> = simulateLongTask {
+    override suspend fun getVoiceLanguages(): AgentPlatformResult<ResponseBody> = simulateLongTask {
         getVoiceLanguagesResult()
     }
 }

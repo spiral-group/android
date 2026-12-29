@@ -89,7 +89,7 @@ fun UserProfileHeaderSection(
                     enabled = avatarUrl != null,
                     onClickLabel = stringResource(CommonStrings.action_view),
                 ) {
-                    openAvatarPreview(avatarUrl!!)
+                    avatarUrl?.let(openAvatarPreview)
                 }
                 .testTag(TestTags.memberDetailAvatar)
         )

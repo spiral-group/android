@@ -7,6 +7,7 @@
 package io.element.android.features.roomtools.impl.data
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.roomtools.api.ToolAnswer
 import io.element.android.features.roomtools.api.ToolWriteResult
 import io.element.android.libraries.agentplatform.api.AgentPlatformError
 import io.element.android.libraries.agentplatform.api.AgentPlatformResult
@@ -33,6 +34,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -218,6 +221,19 @@ class DefaultRoomToolsWriterTest {
         assertThat(writer.turnOff(AGENT, ROOM, "t1")).isEqualTo(ToolWriteResult.Done)
         assertThat(ids).containsExactly("t1")
         assertThat(store.reread).containsExactly(AgentsResource.RoomTools(ROOM))
+    }
+
+    @Test
+    fun `a turn-off for the SDK to read hands over what came back as it is, and the room is read again once it was taken`() = runTest {
+        var answer: AgentPlatformResult<ResponseBody?> = AgentPlatformResult.Success("""{"status":"awaiting_consent"}""".toResponseBody(), status = 202)
+        val writer = writer(FakeToolsApi(deleteToolRawResult = { _, _, _ -> answer }))
+        assertThat(writer.turnOffAnswer(AGENT, ROOM, "t1")).isEqualTo(ToolAnswer(202, """{"status":"awaiting_consent"}"""))
+        assertThat(store.reread).containsExactly(AgentsResource.RoomTools(ROOM))
+        answer = AgentPlatformResult.Failure(AgentPlatformError.Http(404, body = "not here"))
+        assertThat(writer.turnOffAnswer(AGENT, ROOM, "t1")).isEqualTo(ToolAnswer(404, "not here"))
+        answer = AgentPlatformResult.Failure(AgentPlatformError.Network("IOException", mayHaveBeenSent = true))
+        assertThat(writer.turnOffAnswer(AGENT, ROOM, "t1")).isEqualTo(ToolAnswer(0, ""))
+        assertThat(store.reread).hasSize(1)
     }
 
     @Test

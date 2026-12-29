@@ -20,8 +20,8 @@ class RingSpendVectorsTest {
     private val slotRows = SlotRows(callsOf(file))
 
     @Test
-    fun `the vector file holds its 18 rows`() {
-        assertWithMessage("rows").that(file.getValue("rows").rows.size).isEqualTo(18)
+    fun `the vector file holds its 19 rows`() {
+        assertWithMessage("rows").that(file.getValue("rows").rows.size).isEqualTo(19)
     }
 
     @Test

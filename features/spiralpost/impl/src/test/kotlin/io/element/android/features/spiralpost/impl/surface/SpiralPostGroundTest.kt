@@ -28,6 +28,7 @@ import io.element.android.features.spiralpost.impl.registry.SpiralPostWorld
 import io.element.android.features.spiralpost.impl.session.DefaultSpiralPostNotices
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.test.advanceTimeBy
@@ -64,6 +65,8 @@ class SpiralPostGroundTest : RobolectricTest() {
                 room = FakeBaseRoom(userDisplayNameResult = { Result.success("Alice") }, userAvatarUrlResult = { Result.success(null) }),
                 viewers = DefaultSpiralPostViewers(),
                 notices = DefaultSpiralPostNotices(),
+                rules = FakeSpiralPostArtifacts(),
+                kept = SpiralPostKeptViewer(backgroundScope),
             )
             // The post as the world shows it, its title too: a new title would mount the running app again
             val post = world.post("a").let { SpiralPostRef(it.eventId, it.sha256, it.code, it.runtime, UserId("@alice:server.org"), it.title) }

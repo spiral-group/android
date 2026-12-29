@@ -64,12 +64,12 @@ internal suspend fun askPerUser(refusal: SpiralRawSendException, room: BaseRoom,
 internal fun SpiralRawSendException.perUser(): List<SpiralRawSendException> = when (this) {
     is SpiralRawSendException.InsecureDevices -> devices.map { (user, ids) -> SpiralRawSendException.InsecureDevices(mapOf(user to ids), this) }
     is SpiralRawSendException.IdentityViolations -> userIds.map { SpiralRawSendException.IdentityViolations(listOf(it), this) }
-    else -> emptyList()
+    is SpiralRawSendException.CrossVerificationRequired, is SpiralRawSendException.MaybeSent, is SpiralRawSendException.Other -> emptyList()
 }
 
 /** Sets aside what [part] names: its user's devices, or its user's verification. */
 internal suspend fun resolve(part: SpiralRawSendException, room: BaseRoom): Result<Unit> = when (part) {
     is SpiralRawSendException.InsecureDevices -> room.spiral.events.ignoreDeviceTrust(part.devices)
     is SpiralRawSendException.IdentityViolations -> room.spiral.events.withdrawVerification(part.userIds)
-    else -> Result.failure(part)
+    is SpiralRawSendException.CrossVerificationRequired, is SpiralRawSendException.MaybeSent, is SpiralRawSendException.Other -> Result.failure(part)
 }

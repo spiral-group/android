@@ -23,32 +23,32 @@
       </trusted-artifacts>
    </configuration>
    <components>
-      <component group="org.matrix.rustcomponents" name="sdk-android" version="26.11.17-spiral.37">
-         <artifact name="sdk-android-26.11.17-spiral.37.aar">
-            <sha256 value="6345284132758b2ab2c1ba3d5d9ab54409d7ca8a1e311be60f17a05f1ebbee1b" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+      <component group="org.matrix.rustcomponents" name="sdk-android" version="26.12.17-spiral.19">
+         <artifact name="sdk-android-26.12.17-spiral.19.aar">
+            <sha256 value="77e696213fd8fca723c18a3b5191f9bec386dc34aedffee8ddc732babd5fed53" origin="PROVENANCE.json of sdk-26.12.17-spiral.19"/>
          </artifact>
-         <artifact name="sdk-android-26.11.17-spiral.37.module">
-            <sha256 value="3180aa99ccd4d92ac32d8092d45931d40cc596eef83357bbc36620448fe9f13a" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+         <artifact name="sdk-android-26.12.17-spiral.19.module">
+            <sha256 value="3a056a860108d5ccefc903ac5fff6e9431024b0ee25a6c5dbb9339e0728f9f91" origin="PROVENANCE.json of sdk-26.12.17-spiral.19"/>
          </artifact>
-         <artifact name="sdk-android-26.11.17-spiral.37.pom">
-            <sha256 value="0452be91ea2288835511a16756e65b03dc5d2c158a1906a64b3227ce244e3a26" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+         <artifact name="sdk-android-26.12.17-spiral.19.pom">
+            <sha256 value="417593f1cb3bae9b51e8deaa4e77058dabcb613f406fc2cd48deef90caa00660" origin="PROVENANCE.json of sdk-26.12.17-spiral.19"/>
          </artifact>
-         <artifact name="sdk-android-26.11.17-spiral.37-sources.jar">
-            <sha256 value="ab88643a62e2fbb12f014eec84245dcf9816d967d1cb4f5a84f89ba769712c2f" origin="PROVENANCE.json of sdk-26.11.17-spiral.37"/>
+         <artifact name="sdk-android-26.12.17-spiral.19-sources.jar">
+            <sha256 value="b115dc1558dbb4c31da78ed1c5a9b17c8ad5f8f4a62d9873b061f3684fc2a8ed" origin="PROVENANCE.json of sdk-26.12.17-spiral.19"/>
          </artifact>
       </component>
-      <component group="io.livekit" name="livekit-android" version="2.31.0-spiral.7">
-         <artifact name="livekit-android-2.31.0-spiral.7.aar">
-            <sha256 value="b7330c6ddeed76df125565f0a27c1d43f20928e888b69d81ab57aa5ecd9ed89b" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+      <component group="io.livekit" name="livekit-android" version="2.32.0-spiral.3">
+         <artifact name="livekit-android-2.32.0-spiral.3.aar">
+            <sha256 value="f8b651a130779c9f323b7ed0b95bde1b1f302e1c731eaea5371f042530d8a9ae" origin="build/dist of client-sdk-android spiral/2.32.0 (Tools/Release/build-dist.sh)"/>
          </artifact>
-         <artifact name="livekit-android-2.31.0-spiral.7.module">
-            <sha256 value="6df46dbc73e7c9dd81c71af70a9806f9a17e7f377a7e19871cf82f52beb5a618" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+         <artifact name="livekit-android-2.32.0-spiral.3.module">
+            <sha256 value="e330ada54d1e8daa6c34d885f0fe35a2b2e125562ba1fe22f21ea228d2ff7f3d" origin="build/dist of client-sdk-android spiral/2.32.0 (Tools/Release/build-dist.sh)"/>
          </artifact>
-         <artifact name="livekit-android-2.31.0-spiral.7.pom">
-            <sha256 value="06b48836ab1fa4ee5bc7bda83cbfe16c178d4d4580b634e7b2f1cc5cfb04041a" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+         <artifact name="livekit-android-2.32.0-spiral.3.pom">
+            <sha256 value="d3eb08ce20390339257569f4da597f8a09e35cfa3e3557d591526e1e6d0ee50e" origin="build/dist of client-sdk-android spiral/2.32.0 (Tools/Release/build-dist.sh)"/>
          </artifact>
-         <artifact name="livekit-android-2.31.0-spiral.7-sources.jar">
-            <sha256 value="87bdf417b24990873c7d00107d4fa468c7198f17750de232b1c25cdf8abc47e4" origin="build/dist of client-sdk-android spiral/2.31.0 (Tools/Release/build-dist.sh)"/>
+         <artifact name="livekit-android-2.32.0-spiral.3-sources.jar">
+            <sha256 value="6022e2abef6c7d0f0759bd4fb36b9d95eed3ba99e3eb79827dc494b6990f3306" origin="build/dist of client-sdk-android spiral/2.32.0 (Tools/Release/build-dist.sh)"/>
          </artifact>
       </component>
       <component group="com.github.davidliu" name="audioswitch" version="039a35aefab7747c557242fa216c9ea11743b604">

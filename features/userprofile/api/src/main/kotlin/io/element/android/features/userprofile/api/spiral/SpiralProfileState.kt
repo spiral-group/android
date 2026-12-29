@@ -30,13 +30,15 @@ data class SpiralProfileState(
     val unblockAsked: AgentBlockRow?,
     /** What the server says of the person's or the agent's presence, an owner's paused agent marked so (W10 § 7.5); `null` while not known. */
     val presence: Presence?,
+    /** The page has a line for the presence: not one's own, and not whom Rust calls a bridge's bot or puppet. */
+    val hasPresenceLine: Boolean,
     val eventSink: (SpiralProfileEvent) -> Unit,
 ) {
     /** What the page shows under the name. */
     val displayName: String get() = profile.userName ?: profile.userId.value
 
-    /** Verify is offered to a person, and to an agent as W10 § 7.4 says. */
-    val offersVerify: Boolean get() = agent?.offersVerify ?: true
+    /** Verify is offered to a person, never to an agent: nobody is at its other end to compare the emoji. */
+    val offersVerify: Boolean get() = agent == null
 }
 
 /** An agent as its page shows it; see `AgentProfileRules`. */
@@ -46,7 +48,6 @@ data class SpiralAgentProfile(
     /** Whose it is isn't known yet: nothing is offered that may go. */
     val isReadingOwnership: Boolean,
     val isOwn: Boolean,
-    val offersVerify: Boolean,
 )
 
 @Immutable

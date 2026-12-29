@@ -37,9 +37,12 @@ import io.element.android.features.messages.impl.spiral.notice.SpiralNoticeState
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralNoticeContent
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.test.room.aRoomMember
+import io.element.android.libraries.matrix.ui.messages.ProvideRoomMemberProfiles
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.spiral.timeline.SpiralNotice
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import kotlinx.collections.immutable.persistentListOf
 import org.junit.Rule
 import org.junit.Test
 import java.time.ZoneOffset
@@ -54,10 +57,11 @@ class SpiralNoticeCardTest : RobolectricTest() {
 
     private fun relayed(roomId: String) = SpiralNoticeContent(SpiralNotice.RelayedToOwner("Friday?", "@olena:spiral.md", roomId), plainBody = null)
 
-    private fun state(readerAi: SpiralNoticeState.ReaderAi, roomName: String? = null, isPlaceholderAllowed: Boolean = false) =
+    private fun state(readerAi: SpiralNoticeState.ReaderAi, roomName: String? = null, personName: String? = null, isPlaceholderAllowed: Boolean = false) =
         SpiralNoticeState(
             readerAi = readerAi,
             relayedRoomName = roomName,
+            relayedPersonName = personName,
             isPlaceholderAllowed = isPlaceholderAllowed,
             eventSink = { events += it },
         )
@@ -176,6 +180,42 @@ class SpiralNoticeCardTest : RobolectricTest() {
         onNode(hasClickAction()).performClick()
         onNode(hasClickAction()).performClick()
         assertThat(events).containsExactly(SpiralNoticeEvent.OpenAiSettings)
+        Unit
+    }
+
+    @Test
+    fun `a relayed note says whom it is from by name, and by address only while no name is known`() = with(rule) {
+        var name by mutableStateOf<String?>(null)
+        setContent { Card(relayed("!team:spiral.md"), state(SpiralNoticeState.ReaderAi.Unknown, personName = name)) }
+        assertThat(texts()).contains(activity.getString(SpiralStrings.notice_relayed_to_owner_title, "@olena:spiral.md"))
+        name = "Olena Koval"
+        waitForIdle()
+        assertThat(texts()).contains(activity.getString(SpiralStrings.notice_relayed_to_owner_title, "Olena Koval"))
+        assertThat(texts().filter { "@olena" in it }).isEmpty()
+    }
+
+    @Test
+    fun `a relayed note has the name it came with until the one on the profile is read`() = with(rule) {
+        val note = SpiralNotice.RelayedToOwner("Friday?", "@olena:spiral.md", "!team:spiral.md", fromDisplayName = "Olena")
+        var name by mutableStateOf<String?>(null)
+        setContent { Card(SpiralNoticeContent(note, plainBody = null), state(SpiralNoticeState.ReaderAi.Unknown, personName = name)) }
+        assertThat(texts()).contains(activity.getString(SpiralStrings.notice_relayed_to_owner_title, "Olena"))
+        name = "Olena Koval"
+        waitForIdle()
+        assertThat(texts()).contains(activity.getString(SpiralStrings.notice_relayed_to_owner_title, "Olena Koval"))
+        Unit
+    }
+
+    @Test
+    fun `a member's name in this room goes before the one on their profile, a blank one doesn't`() = with(rule) {
+        var members by mutableStateOf(persistentListOf(aRoomMember(UserId("@olena:spiral.md"), displayName = "Olena from here")))
+        setContent {
+            ProvideRoomMemberProfiles(members) { Card(relayed("!team:spiral.md"), state(SpiralNoticeState.ReaderAi.Unknown, personName = "Olena Koval")) }
+        }
+        assertThat(texts()).contains(activity.getString(SpiralStrings.notice_relayed_to_owner_title, "Olena from here"))
+        members = persistentListOf(aRoomMember(UserId("@olena:spiral.md"), displayName = " "))
+        waitForIdle()
+        assertThat(texts()).contains(activity.getString(SpiralStrings.notice_relayed_to_owner_title, "Olena Koval"))
         Unit
     }
 

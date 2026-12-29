@@ -28,7 +28,7 @@ class KonsistSpiralContentLinksTest {
             "$utils/browser/ChromeCustomTab.kt" to "fun Activity.openUrlInChromeCustomTab(",
         )
         ways.forEach { (path, signature) ->
-            assertWithMessage(path).that(firstStatement(File(root, path).readText(), signature)).matches("val \\w+ = contentLink\\(this, url\\) \\?: return")
+            assertWithMessage(path).that(firstStatement(File(root, path).readText(), signature)).matches("""val \w+ = contentLink\(this, url\) \?: return""")
         }
     }
 
@@ -99,13 +99,17 @@ class KonsistSpiralContentLinksTest {
         "app/src/main/kotlin/io/element/android/x/intent/DefaultIntentProvider.kt",
         // A direct notification's intent to the app's own activity, by its class, with the app's own deep link (A13 § 8)
         "app/src/main/kotlin/io/element/android/x/spiral/DefaultSpiralMainIntentProvider.kt",
+        // A tap on a contact card's row: reads the action of the contacts app's intent, then opens the app's own launcher activity, by
+        // its component, with the app's own deep link (core-telecom-and-contacts.md § 4)
+        "features/spiralcontactcard/impl/src/main/kotlin/io/element/android/features/spiralcontactcard/impl/ContactActionIntent.kt",
+        "features/spiralcontactcard/impl/src/main/kotlin/io/element/android/features/spiralcontactcard/impl/ContactActionActivity.kt",
         // A downloaded file, by the app's FileProvider
         "libraries/mediaviewer/impl/src/main/kotlin/io/element/android/libraries/mediaviewer/impl/local/AndroidLocalMediaActions.kt",
         // A geo: URI the app builds from coordinates
         "features/location/impl/src/main/kotlin/io/element/android/features/location/impl/common/actions/AndroidLocationActions.kt",
         // A constant learn-more page
         "features/login/impl/src/main/kotlin/io/element/android/features/login/impl/util/Util.kt",
-        // The identity page the server names, in a browser named by its package (W10 § 8.2)
+        // The identity page the server names, in a browser named by its package (W10 § 8.2), or in the default one when none has tabs
         "features/spiralaccount/impl/src/main/kotlin/io/element/android/features/spiralaccount/impl/owner/IdentityPageOpener.kt",
     )
 

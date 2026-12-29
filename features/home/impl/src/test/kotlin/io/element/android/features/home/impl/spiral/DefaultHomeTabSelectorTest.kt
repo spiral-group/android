@@ -40,6 +40,15 @@ class DefaultHomeTabSelectorTest {
     }
 
     @Test
+    fun `ignores a tab that isn't available, also one kept from before`() {
+        val selector = DefaultHomeTabSelector(contributions = lazyOf(setOf(FakeHomeTabContribution(HomeTab.Calls, isAvailable = false))))
+        selector.select(HomeTab.Calls)
+        selector.onTabClick(HomeTab.Calls)
+        selector.showRoot(HomeTab.Calls)
+        assertThat(selector.selected.value).isEqualTo(HomeTab.Chats)
+    }
+
+    @Test
     fun `a tap on another tab selects it, a tap on the same one reselects it`() = runTest {
         val selector = createSelector(HomeTab.Settings)
         selector.reselected.test {

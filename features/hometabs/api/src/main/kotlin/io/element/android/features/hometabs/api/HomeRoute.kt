@@ -36,6 +36,9 @@ sealed interface HomeRoute {
     /** A person, room or message link tapped on a tab without a room (the feed's posts): as a link from outside (W2 § 5.1). */
     data class Link(val permalink: PermalinkData) : HomeRoute
 
+    /** The chat [roomId], at [eventId] if there is one, over the tab it was asked from, Back returning there: a call's chat, at the call. */
+    data class Chat(val roomId: RoomId, val eventId: EventId? = null) : HomeRoute
+
     /**
      * The generation thread [threadId] of the DM [roomId] over the chat [overRoomId] it was opened from, Back returning there (I6 § 2.2
      * step 7).
@@ -59,6 +62,7 @@ sealed interface HomeRoute {
 enum class SettingsTarget {
     EditProfile,
     InviteToSpiral,
+    PhoneNumber,
     Encryption,
     ScreenLock,
     Security,

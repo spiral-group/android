@@ -17,6 +17,10 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class InviteResponse(
+    /**
+     * Seats in all, never below `used`: an app may draw `max_uses - used` free ones. Ten, or `used` when the limit was put back after more people
+     * came (the link is full); for an unlimited link `used` + 10. Read `unlimited` first.
+     */
     @SerialName("max_uses")
     val maxUses: Int,
     /**
@@ -33,4 +37,8 @@ data class InviteResponse(
     val used: Int,
     @SerialName("expires_at")
     val expiresAt: Instant? = null,
+    /**
+     * The link takes any number of people: ignore `max_uses`.
+     */
+    val unlimited: Boolean? = null,
 )

@@ -112,7 +112,7 @@ private fun MediaViewerTitle(
                 val subtitle = listOfNotNull(
                     day,
                     position?.let { stringResource(SpiralStrings.screen_media_viewer_position, it.number, it.count) },
-                ).joinToString(" · ")
+                ).joinToString(stringResource(SpiralStrings.common_call_length_separator))
                 if (subtitle.isNotEmpty()) {
                     Text(
                         text = subtitle,

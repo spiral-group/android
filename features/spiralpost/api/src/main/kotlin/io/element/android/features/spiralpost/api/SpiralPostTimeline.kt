@@ -89,6 +89,9 @@ interface SpiralPostTimeline {
  * [isRehearsal]: a catalogue template tried on its page before it is sent (I7 § 1.4, iOS `SpiralAppExpandedView(isRehearsal:)`), whose
  * code is a [SpiralPostCode.Preview]. Its viewer is named by the template, has no sender and no line under it, and keeps the page's «Try
  * it — nothing is sent»: our own catalogue's code, which nobody sent.
+ *
+ * [cameInClear]: its event reached this device without encryption. It runs only while Rust's answer with the room's encryption is «opens»;
+ * the timeline stops it, and closes its viewer, once the room is encrypted (rings-and-clear-posts-1.0.5 § B3).
  */
 @Immutable
 data class SpiralPostRef(
@@ -99,6 +102,7 @@ data class SpiralPostRef(
     val senderId: UserId,
     val title: String,
     val isRehearsal: Boolean = false,
+    val cameInClear: Boolean = false,
 )
 
 /** Where a post's code comes from, and so what kind of session it plays in. */
@@ -145,7 +149,7 @@ data class SpiralPostCover(
     val picture: ImageBitmap? = null,
 )
 
-/** Why a live post's start failed (W9 § 4.10; iOS `SpiralAppSlot.Failure`). Both offer Retry. */
+/** Why a live post's start failed (W9 § 4.10; iOS `SpiralAppSlot.Failure`). All but [FileGone] offer Retry. */
 enum class SpiralPostFailure {
     /** Its code couldn't be had, or the runtime didn't take it: «Couldn't start this post». */
     FailedToStart,
@@ -155,6 +159,13 @@ enum class SpiralPostFailure {
      * lost, or `:posts` couldn't be bound or prepared this time: «Couldn't open this post right now. Try again».
      */
     Temporary,
+
+    /** The server no longer has its file (D10): «This post can't be opened.», as a draft's gone file, and no Retry, which can't bring it back. */
+    FileGone,
+    ;
+
+    /** Whether the card offers Retry for it. */
+    val offersRetry: Boolean get() = this != FileGone
 }
 
 /** The timeline the rows below it belong to; none where posts only show their card (previews, a screen without a timeline). */
@@ -165,3 +176,26 @@ val LocalSpiralPostTimeline = staticCompositionLocalOf<SpiralPostTimeline?> { nu
  * explores a post's own nodes.
  */
 val LocalSpiralPostSelecting = compositionLocalOf { false }
+
+/**
+ * Where a timeline's list shows in the window, in pixels, as its last layout put it: a post's row reads it when a field of its post asks
+ * for the keyboard, to tell whether the field can stay in sight above the keyboard (a room in landscape keeps no room for a row). Written by
+ * the list's layout and read on the main thread; nothing is drawn from it, so it is no state.
+ */
+interface SpiralPostListPlace {
+    val top: Int
+    val bottom: Int
+
+    /** Laid out with a height. */
+    val isKnown: Boolean get() = bottom > top
+}
+
+/** The list place its layout writes ([SpiralPostListPlace]); rows only read it. */
+class MutableSpiralPostListPlace : SpiralPostListPlace {
+    override var top = 0
+    override var bottom = 0
+}
+
+/** The place of the list the rows below it are in; none outside a room's timeline, where a row decides as it always did. */
+@Suppress("CompositionLocalAllowlist") // Set once by the room's chat background; upstream's timeline passes nothing down to its rows
+val LocalSpiralPostListPlace = staticCompositionLocalOf<SpiralPostListPlace?> { null }

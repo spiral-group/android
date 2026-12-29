@@ -6,9 +6,6 @@
 
 package io.element.android.features.messages.impl.spiral.ui
 
-import android.icu.text.MeasureFormat
-import android.icu.util.Measure
-import android.icu.util.MeasureUnit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -40,20 +39,25 @@ import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.R
+import io.element.android.features.messages.impl.spiral.calltile.SpiralCallTileState
+import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
+import io.element.android.features.messages.impl.timeline.di.rememberPresenter
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.SpiralCallTileContent
+import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarRow
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.eventformatter.api.SpiralCallWords
+import io.element.android.libraries.eventformatter.api.SpiralPlainText
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.notification.CallIntent
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.ui.messages.rememberRoomMember
 import io.element.android.libraries.spiral.strings.SpiralStrings
-import io.element.android.libraries.spiral.timeline.CallLength
-import io.element.android.libraries.spiral.timeline.CallOutcome
-import io.element.android.libraries.spiral.timeline.CallTile
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -64,36 +68,69 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * A call in the timeline (W3 § 9, W7 § 9): a card on the caller's side. Whether the room is a DM is read here, not baked into the row,
- * so an agent joining a chat doesn't make its calls group calls until the row is rebuilt. A running call this device isn't in has Join; a
- * missed one is tapped to call back the same way. [onCall] starts or joins the room's call, voice when its argument is true.
+ * A call in the timeline (W3 § 9, W7 § 9): a card on the caller's side, as Rust says the call went (1.0.5). A running call this device
+ * isn't in has Join; a direct call I missed is tapped to call back the same way. [onCall] starts or joins the room's call, voice when
+ * its argument is true.
  */
 @Composable
 internal fun SpiralCallTileRow(
     event: TimelineItem.Event,
     content: SpiralCallTileContent,
-    isDm: Boolean,
-    ownUserId: UserId,
     isInCallHere: Boolean,
     onCall: (isAudioCall: Boolean) -> Unit,
 ) {
-    val tile = remember(content.facts, isDm, ownUserId) { CallTile.resolve(content.facts, isDm, ownUserId.value) }
-    val isOutgoing = content.facts.sender == ownUserId.value
+    val presenter: Presenter<SpiralCallTileState> = LocalTimelineItemPresenterFactories.current.rememberPresenter(content)
+    SpiralCallTileView(event, content, presenter.present(), isInCallHere, onCall)
+}
+
+@Composable
+internal fun SpiralCallTileView(
+    event: TimelineItem.Event,
+    content: SpiralCallTileContent,
+    state: SpiralCallTileState,
+    isInCallHere: Boolean,
+    onCall: (isAudioCall: Boolean) -> Unit,
+) {
+    val call = state.call
+    val isVoice = call?.kind?.let { it == SpiralCall.Kind.Voice } ?: (content.notify.callIntent == CallIntent.AUDIO)
+    val isOutgoing = call?.direction?.let { it == SpiralCall.Direction.Outgoing } ?: state.isOwnRing
     // In a group, an incoming tile says who rang: the name in it, the avatar beside it (W3 § 9)
-    val caller = if (!isDm && !isOutgoing) rememberRoomMember(event.senderId)?.displayName ?: event.safeSenderName else null
+    val starter = rememberRoomMember(event.senderId)?.displayName ?: event.safeSenderName
+    val caller = if (!state.isDm && !isOutgoing) starter else null
     val avatar: (@Composable () -> Unit)? = caller?.let { { Avatar(avatarData = event.senderAvatar, avatarType = AvatarType.User) } }
-    when (tile) {
-        is CallTile.Running -> RunningTile(
-            event,
-            tile,
-            isOutgoing,
-            content.facts.isVoice,
-            caller,
-            isInCallHere,
-            onJoin = { onCall(content.facts.isVoice) },
-            avatar
+    val resources = LocalContext.current.resources
+    val words = remember(resources) { SpiralPlainText.Words { id, args -> resources.getString(id, *args) } }
+    val running = call?.outcome as? SpiralCall.Outcome.Running
+    if (call != null && (running != null || call.outcome == SpiralCall.Outcome.Ringing)) {
+        // Who rings is in the call they ring for, though the room doesn't have it yet
+        val members = if (running != null) content.notify.activeMembers else listOf(content.sender)
+        RunningTile(
+            event = event,
+            running = running,
+            // The same person counts once, however many devices they are in with
+            members = members.distinct().toImmutableList(),
+            title = SpiralCallWords.title(call, starter, words),
+            starter = starter,
+            isOutgoing = isOutgoing,
+            isVoice = isVoice,
+            caller = caller,
+            isInCallHere = isInCallHere,
+            onJoin = { onCall(isVoice) },
+            avatar = avatar,
         )
-        is CallTile.Ended -> EndedTile(event, tile, content.facts.isVoice, caller, onCallBack = { onCall(content.facts.isVoice) }, avatar)
+    } else {
+        EndedTile(
+            event = event,
+            // No answer: the plain ended tile
+            call = call,
+            isDm = state.isDm,
+            title = call?.let { SpiralCallWords.title(it, starter, words) } ?: stringResource(SpiralStrings.screen_native_call_tile_ended),
+            isOutgoing = isOutgoing,
+            isVoice = isVoice,
+            caller = caller,
+            onCallBack = { onCall(isVoice) },
+            avatar = avatar,
+        )
     }
 }
 
@@ -101,7 +138,11 @@ internal fun SpiralCallTileRow(
 @Composable
 private fun RunningTile(
     event: TimelineItem.Event,
-    tile: CallTile.Running,
+    /** Null while it only rings: nothing to count, time or join. */
+    running: SpiralCall.Outcome.Running?,
+    members: ImmutableList<UserId>,
+    title: String,
+    starter: String,
     isOutgoing: Boolean,
     isVoice: Boolean,
     caller: String?,
@@ -109,12 +150,6 @@ private fun RunningTile(
     onJoin: () -> Unit,
     avatar: (@Composable () -> Unit)?,
 ) {
-    val starter = rememberRoomMember(event.senderId)?.displayName ?: event.safeSenderName
-    val title = when {
-        tile.isGroup -> stringResource(CommonStrings.common_group_call_in_progress)
-        tile.isCallerAlone -> stringResource(CommonStrings.common_user_started_a_call, starter)
-        else -> stringResource(CommonStrings.common_call_in_progress)
-    }
     SpiralCard(
         icon = if (isVoice) CompoundIcons.VoiceCall() else CompoundIcons.VideoCall(),
         iconDescription = null,
@@ -133,34 +168,43 @@ private fun RunningTile(
             verticalArrangement = Arrangement.spacedBy(2.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            CallMembers(tile.members.toImmutableList())
-            if (tile.isGroup) {
+            CallMembers(members)
+            if (running?.isGroup == true) {
                 SpiralCardText(
-                    text = if (tile.isCallerAlone) {
-                        stringResource(CommonStrings.common_user_started_a_call, starter)
-                    } else {
-                        pluralStringResource(R.plurals.screen_timeline_active_call_joined_count, tile.members.size, tile.members.size)
+                    text = when {
+                        !running.isCallerAlone -> pluralStringResource(R.plurals.screen_timeline_active_call_joined_count, members.size, members.size)
+                        isOutgoing -> stringResource(SpiralStrings.screen_native_call_tile_outgoing)
+                        else -> stringResource(CommonStrings.common_user_started_a_call, starter)
                     },
                     color = ElementTheme.colors.textSecondary,
                 )
             }
-            tile.startedTs?.let { startedTs -> CallTimer(startedTs) }
+            running?.startedMillis?.let { startedMillis -> CallTimer(startedMillis) }
         }
-        // Not by the account's membership: only this device in the call hides Join (ANDROID-PLAN K3, the device rule)
-        if (!isInCallHere) JoinButton(onJoin)
+        // Rust says whether there is somebody to join; this device already in the call is the app's to know (ANDROID-PLAN K3)
+        if (running?.canJoin == true && !isInCallHere) JoinButton(onJoin)
     }
 }
 
 /** Up to three of the call's members, overlapping, as the read receipts are drawn. */
 @Composable
-private fun CallMembers(members: ImmutableList<String>) {
+private fun CallMembers(members: ImmutableList<UserId>) {
     val avatars = members.take(MAX_CALL_AVATARS).map { id ->
-        val member = rememberRoomMember(UserId(id))
-        AvatarData(id = id, name = member?.displayName, url = member?.avatarUrl, size = AvatarSize.TimelineReadReceipt)
+        val member = rememberRoomMember(id)
+        AvatarData(id = id.value, name = member?.displayName, url = member?.avatarUrl, size = AvatarSize.TimelineReadReceipt)
     }
     if (avatars.isEmpty()) return
+    // A line of the tile's text high, at any font size: the line a call's end puts in their place doesn't move the chat
+    val lineHeight = with(LocalDensity.current) { ElementTheme.typography.fontBodySmRegular.lineHeight.toDp() }
     // Each face is a member named elsewhere on the tile; to TalkBack they are pictures, not words
-    AvatarRow(avatarDataList = avatars.toImmutableList(), avatarType = AvatarType.User, modifier = Modifier.clearAndSetSemantics {})
+    AvatarRow(
+        avatarDataList = avatars.toImmutableList(),
+        avatarType = AvatarType.User,
+        modifier = Modifier
+            .heightIn(min = lineHeight)
+            .wrapContentHeight(Alignment.CenterVertically)
+            .clearAndSetSemantics {},
+    )
 }
 
 /** Join, as iOS's: the tile's full width, a capsule in the primary action's colour. */
@@ -208,35 +252,37 @@ private const val MAX_CALL_AVATARS = 3
 @Composable
 private fun EndedTile(
     event: TimelineItem.Event,
-    tile: CallTile.Ended,
+    call: SpiralCall?,
+    isDm: Boolean,
+    title: String,
+    isOutgoing: Boolean,
     isVoice: Boolean,
     caller: String?,
     onCallBack: () -> Unit,
     avatar: (@Composable () -> Unit)?,
 ) {
-    val outcome = tile.outcome
-    val length = when (outcome) {
-        is CallOutcome.Answered -> outcome.length
-        is CallOutcome.Group -> outcome.length
-        else -> null
-    }
+    val outcome = call?.outcome
+    // Rust's answer, a group's call too; never by the outcome
+    val isMissed = call?.isMissed == true
+    // A group's only looks missed: calling back would ring everyone in it (2026-12-22)
+    val canCallBack = isMissed && isDm
     val line = listOfNotNull(
-        length?.let { callLengthText(it) },
-        stringResource(SpiralStrings.screen_native_call_tile_not_joined).takeIf { outcome is CallOutcome.Group && !outcome.didIJoin },
-        stringResource(SpiralStrings.screen_native_call_tile_call_back).takeIf { tile.canCallBack },
-    ).joinToString(" · ")
+        call?.let(SpiralCallWords::length)?.let { callLengthText(it) },
+        stringResource(SpiralStrings.screen_native_call_tile_not_joined).takeIf { outcome is SpiralCall.Outcome.Group && !outcome.isOwnJoined },
+        stringResource(SpiralStrings.screen_native_call_tile_call_back).takeIf { canCallBack },
+    ).joinToString(stringResource(SpiralStrings.common_call_length_separator))
     SpiralCard(
-        icon = tile.icon.vector(isVoice),
+        icon = call.tileIcon(isVoice),
         iconDescription = null,
-        title = stringResource(tile.title.text()),
+        title = title,
         time = event.sentTime,
-        isCritical = tile.canCallBack,
-        // Only a missed call is tapped: it calls back the same way (W3 § 9)
-        onClick = onCallBack.takeIf { tile.canCallBack },
-        onClickLabel = stringResource(SpiralStrings.screen_native_call_tile_call_back).takeIf { tile.canCallBack },
-        isOutgoing = tile.isOutgoing,
+        isCritical = isMissed,
+        // Only a missed direct call is tapped: it calls back the same way (W3 § 9)
+        onClick = onCallBack.takeIf { canCallBack },
+        onClickLabel = stringResource(SpiralStrings.screen_native_call_tile_call_back).takeIf { canCallBack },
+        isOutgoing = isOutgoing,
         // The caller of a call nobody answered missed nothing
-        discFill = ElementTheme.colors.iconSecondary.takeIf { outcome == CallOutcome.Cancelled },
+        discFill = ElementTheme.colors.iconSecondary.takeIf { outcome == SpiralCall.Outcome.Cancelled },
         senderName = caller,
         avatar = avatar,
     ) {
@@ -244,37 +290,13 @@ private fun EndedTile(
     }
 }
 
-private fun CallTile.Title.text(): Int = when (this) {
-    CallTile.Title.Declined -> CommonStrings.common_call_declined
-    CallTile.Title.DeclinedByMe -> CommonStrings.common_call_you_declined
-    CallTile.Title.Missed -> SpiralStrings.screen_native_call_tile_missed
-    CallTile.Title.Cancelled -> SpiralStrings.screen_native_call_tile_cancelled
-    CallTile.Title.Outgoing -> SpiralStrings.screen_native_call_tile_outgoing
-    CallTile.Title.Incoming -> SpiralStrings.screen_native_call_tile_incoming
-    CallTile.Title.Group -> SpiralStrings.screen_native_call_tile_group
-    CallTile.Title.Ended -> SpiralStrings.screen_native_call_tile_ended
-}
-
+/** The tile's own look: a declined or missed call hangs up, the rest is the handset or the camera. */
 @Composable
-private fun CallTile.Icon.vector(isVoice: Boolean): ImageVector = when (this) {
-    CallTile.Icon.Declined -> CompoundIcons.EndCall()
-    CallTile.Icon.Missed -> CompoundIcons.EndCall()
-    CallTile.Icon.Outgoing, CallTile.Icon.Plain -> if (isVoice) CompoundIcons.VoiceCall() else CompoundIcons.VideoCall()
+private fun SpiralCall?.tileIcon(isVoice: Boolean): ImageVector = when (this?.let(SpiralCallWords::icon)) {
+    SpiralCallWords.Icon.Declined, SpiralCallWords.Icon.Missed -> CompoundIcons.EndCall()
+    else -> if (isVoice) CompoundIcons.VoiceCall() else CompoundIcons.VideoCall()
 }
 
-/** `2m 20s`, `1h 5s`, `25h 1m 1s`, `0s`: zero units dropped, fractions cut, hours never rolled into days (W3 § 9). */
+/** `2m 20s`, `1h 5s`, `25h 1m 1s`, `0s`, in the app's language (SpiralCallWords.lengthText). */
 @Composable
-internal fun callLengthText(length: Duration): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return formatCallLength(length, locale)
-}
-
-internal fun formatCallLength(length: Duration, locale: Locale): String {
-    val parts = CallLength.of(length)
-    val measures = listOfNotNull(
-        parts.hours?.let { Measure(it, MeasureUnit.HOUR) },
-        parts.minutes?.let { Measure(it, MeasureUnit.MINUTE) },
-        parts.seconds?.let { Measure(it, MeasureUnit.SECOND) },
-    )
-    return MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.NARROW).formatMeasures(*measures.toTypedArray())
-}
+internal fun callLengthText(length: Duration): String = SpiralCallWords.lengthText(length, LocalConfiguration.current.locales[0])

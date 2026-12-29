@@ -25,8 +25,8 @@ interface SyncApi {
      *
      * Events: `ready` (`SyncReady`, first), `changes` (`SyncChanges`, with `id:` = its position), `limited` (`SyncLimited`). Resume with
      * `Last-Event-ID` or `since` (the header wins). The server ends a stream after 30 minutes and at shutdown: resume at once. Keepalive comments
-     * every 15 s. `Accept-Language` picks the translation `feed.post_published` announces by the rule Latest uses (`feed::reader_language`), so
-     * the two never disagree; without it, English.
+     * every 8 s. `Accept-Language` picks the translation `feed.post_published` announces by the rule Latest uses (`feed::reader_language`), so the
+     * two never disagree; without it, English.
      *
      * @param since A `position` this stream gave out (`ready`, `changes` or `limited`); absent: start fresh. `Last-Event-ID` wins over it.
      * @param lastEventId The last `changes` id received; wins over `since`

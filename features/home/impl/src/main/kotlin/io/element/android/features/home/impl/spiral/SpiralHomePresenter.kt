@@ -14,8 +14,11 @@ import androidx.compose.runtime.remember
 import dev.zacsweers.metro.Inject
 import io.element.android.features.home.impl.roomlist.RoomListEvent
 import io.element.android.features.home.impl.search.GlobalSearchEvent
+import io.element.android.features.home.impl.search.GlobalSearchResults
+import io.element.android.features.home.impl.search.GlobalSearchTarget
 import io.element.android.features.home.impl.search.RoomListSearchEvent
 import io.element.android.features.home.impl.spiral.chats.ChatsState
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleSearch
 import io.element.android.features.hometabs.api.HomeRoute
 import io.element.android.features.hometabs.api.HomeTab
 import io.element.android.features.hometabs.api.HomeTabContribution
@@ -47,9 +50,12 @@ class SpiralHomePresenter(
     private val snackbarDispatcher: SnackbarDispatcher,
     private val chatsPresenter: Presenter<ChatsState>,
     private val tabSelector: HomeTabSelector,
-    private val contributions: Set<HomeTabContribution>,
+    contributions: Set<HomeTabContribution>,
     private val chatsBadge: ChatsBadge,
+    private val chatsPeopleSearch: ChatsPeopleSearch,
 ) : Presenter<SpiralHomeState> {
+    private val contributions = contributions.filter { it.isAvailable }
+
     @Composable
     override fun present(): SpiralHomeState {
         val currentUser by client.userProfile.collectAsState()
@@ -61,6 +67,13 @@ class SpiralHomePresenter(
         val tabs by remember { tabsFlow() }.collectAsState(initial = remember { tabs(badges = emptyMap()) })
         val chatsState = chatsPresenter.present()
         val roomListState = chatsState.roomListState
+        val search = roomListState.globalSearchState
+        // «People in Spiral» (1.0.5), only while the Chats segment of an open search is shown
+        val people = chatsPeopleSearch.present(
+            query = search.queryState.text.toString(),
+            isChats = search.isEnabled && search.isSearchActive && search.currentTarget == GlobalSearchTarget.ROOMS,
+            hasChatResults = (search.results.dataOrNull() as? GlobalSearchResults.RoomListResults)?.results?.isNotEmpty() == true,
+        )
 
         fun handleEvent(event: SpiralHomeEvent) {
             when (event) {
@@ -91,6 +104,7 @@ class SpiralHomePresenter(
             currentUser = currentUser,
             chatsState = chatsState,
             snackbarMessage = snackbarMessage,
+            people = people,
             eventSink = ::handleEvent,
         )
     }

@@ -10,6 +10,7 @@ import io.element.android.features.spiralcall.core.ConnectionQuality
 import io.element.android.features.spiralcall.core.SubscriptionPlan
 import io.element.android.features.spiralcall.core.TransportParticipant
 import io.element.android.features.spiralcall.core.TransportTrack
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallLink
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcCredentials
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcKey
 import kotlinx.coroutines.flow.Flow
@@ -17,7 +18,7 @@ import kotlinx.coroutines.flow.Flow
 /**
  * One call's media connection (K1–K3 § 4.2, iOS `NativeCallTransport`). Nothing above it imports LiveKit.
  *
- * Confined to the session's dispatcher: every method is called there, and [events] is collected there, by one collector.
+ * Confined to the session's dispatcher: every method but [voiceLevel] is called there, and [events] is collected there, by one collector.
  */
 interface CallTransport {
     /** One ordered stream for the transport's life; nothing is lost. One collector. */
@@ -57,7 +58,8 @@ interface CallTransport {
     fun silenceMicrophone()
 
     /**
-     * As [setMicrophone] across a reconnect and with no room; an "off" meanwhile stops the capture at once.
+     * As [setMicrophone] across a reconnect and with no room; an "off" meanwhile stops the capture at once. One ask after another: the last
+     * one stands.
      *
      * @throws TransportException.CameraUnavailable a failed publish or mute, or no permission.
      */
@@ -86,11 +88,26 @@ interface CallTransport {
      */
     suspend fun applySubscriptions(plan: SubscriptionPlan): Boolean
 
+    /**
+     * How loud each remote audio track plays from now on, by its publication's SID (Rust's `spiral_call_listening`): written as given to
+     * every track that is here, and to each new track object of those SIDs as it arrives. A track of another SID waits for the next call.
+     */
+    fun setTrackGains(gains: Map<String, Float>)
+
     /** Tells the peers we are held, or no longer are; re-sent while held to whoever joins and after a full reconnect. */
     suspend fun announceHold(held: Boolean)
 
     /** The video [identity] publishes under [trackId], or our own camera when [isLocal]; null when there is none to draw. */
     fun video(identity: String, trackId: String, isLocal: Boolean): CallVideo?
+
+    /**
+     * How loud [identity] speaks at this moment, 0..1, ours or a peer's, as the SFU says it (iOS `NativeCallVoiceLevelReading`): a new
+     * value about every 400 ms, 0 between utterances. 0 too for one who isn't here, sends no unmuted audio, or while the link isn't up:
+     * LiveKit keeps the last value it heard then. A gain or a track we don't play changes nothing. No event tells of it.
+     *
+     * From any thread, several times a second: the one member that isn't bound to the session's dispatcher.
+     */
+    fun voiceLevel(identity: String): Double
 
     /** Once the call is over: frees the room on an IO thread, then the keys. The transport can't connect again. */
     suspend fun release()
@@ -114,6 +131,11 @@ enum class LinkState { CONNECTED, RECONNECTING }
  * What the transport knows now (iOS's transport properties, read at once). Remote only in [participants] and [tracks].
  */
 data class TransportSnapshot(
+    /**
+     * LiveKit's state as it is, never fresher than [participants]: whoever the snapshot no longer has while it says [SpiralCallLink.Up] left
+     * with the link up. An [TransportEvent.Connection] on its way in the inbox comes after it.
+     */
+    val link: SpiralCallLink,
     val localIdentity: String?,
     val participants: List<TransportParticipant>,
     val tracks: List<TransportTrack>,

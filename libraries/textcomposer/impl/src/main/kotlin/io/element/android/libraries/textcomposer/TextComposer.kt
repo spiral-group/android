@@ -503,7 +503,7 @@ private fun StandardLayout(
                 }
                 // AGENT-PLATFORM: a generation thread opened over a room attaches nothing, so no "+" there either (I6 § 2.2 step 7)
                 else if !LocalSpiralComposerAttaches.current -> Spacer(modifier = Modifier.width(SpiralComposer.BAR_PADDING))
-                else -> {
+                MessageComposerMode.Normal, is MessageComposerMode.Reply -> {
                     // AGENT-PLATFORM: the disc 8 from the edge and 8 from the field, on the line's centre (A15 § 9.3)
                     // To avoid loosing keyboard focus, the IconButton has to be defined here and has to be always enabled.
                     IconButton(

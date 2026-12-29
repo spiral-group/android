@@ -10,6 +10,8 @@ import android.app.Application
 import com.google.common.truth.Truth.assertThat
 import dev.zacsweers.metro.createGraphFactory
 import io.element.android.features.ftue.impl.spiral.SpiralFtueEntryPoint
+import io.element.android.features.logout.impl.spiral.SpiralDirectLogoutView
+import io.element.android.features.verifysession.impl.spiral.SpiralOutgoingVerificationEntryPoint
 import io.element.android.libraries.eventformatter.impl.SpiralRoomLatestEventFormatter
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.usersearch.impl.SpiralUserRepository
@@ -32,5 +34,7 @@ class SpiralSessionBindingsTest {
         assertThat(session.roomLatestEventFormatter()).isInstanceOf(SpiralRoomLatestEventFormatter::class.java)
         // SpiralFtueService itself needs the lock screen's encrypted store, which the JVM hasn't: the first run on the emulator shows it
         assertThat(session.ftueEntryPoint()).isInstanceOf(SpiralFtueEntryPoint::class.java)
+        assertThat(session.outgoingVerificationEntryPoint()).isInstanceOf(SpiralOutgoingVerificationEntryPoint::class.java)
+        assertThat(session.directLogoutView()).isInstanceOf(SpiralDirectLogoutView::class.java)
     }
 }

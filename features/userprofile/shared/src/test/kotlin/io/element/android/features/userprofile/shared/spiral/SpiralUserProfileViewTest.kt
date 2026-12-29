@@ -66,7 +66,7 @@ class SpiralUserProfileViewTest : RobolectricTest() {
         show(
             aSpiralProfileState(
                 profile = aUserProfileState(userId = assistant, verificationState = UserProfileVerificationState.UNVERIFIED).copy(offersBlock = false),
-                agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true, offersVerify = false),
+                agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true),
                 memory = EraseMemoryState.Hidden,
             )
         )
@@ -75,6 +75,66 @@ class SpiralUserProfileViewTest : RobolectricTest() {
         onNodeWithText(text(R.string.screen_dm_details_block_user)).assertDoesNotExist()
         onNodeWithText(text(SpiralStrings.screen_room_member_details_erase_assistant_memory)).assertDoesNotExist()
     }
+
+    @Test
+    fun `nobody's assistant offers Verify - someone else's, one of unknown owner`() = runAndroidComposeUiTest<ComponentActivity> {
+        val someoneElses = aSpiralProfileState(
+            profile = aUserProfileState(userId = assistant, verificationState = UserProfileVerificationState.UNVERIFIED).copy(offersBlock = true),
+            agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = false),
+            memory = EraseMemoryState.Offered,
+        )
+        val state = mutableStateOf(someoneElses)
+        setContent {
+            SpiralUserProfileView(
+                state = state.value,
+                onShareUser = {},
+                onOpenDm = {},
+                onStartCall = { _, _ -> },
+                goBack = {},
+                openAvatarPreview = { _, _ -> },
+                onVerifyClick = {},
+            )
+        }
+        onNodeWithText(text(SpiralStrings.screen_room_member_details_erase_assistant_memory)).assertIsDisplayed()
+        onNodeWithText(text(CommonStrings.common_verify_user)).assertDoesNotExist()
+
+        state.value = someoneElses.copy(profile = someoneElses.profile.copy(offersBlock = false), memory = EraseMemoryState.Hidden)
+        waitForIdle()
+        onNodeWithText(text(SpiralStrings.screen_room_member_details_erase_assistant_memory)).assertDoesNotExist()
+        onNodeWithText(text(CommonStrings.common_verify_user)).assertDoesNotExist()
+    }
+
+    /** Verified while it was still offered: withdrawing is the only way out once its identity changes. */
+    @Test
+    fun `an agent verified before keeps its badge, and a changed identity its warning and Withdraw verification`() =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val events = EventsRecorder<UserProfileEvent>()
+            fun verified(verificationState: UserProfileVerificationState) = aSpiralProfileState(
+                profile = aUserProfileState(userId = assistant, userName = "Ann's assistant", verificationState = verificationState, eventSink = events)
+                    .copy(offersBlock = false),
+                agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true),
+                memory = EraseMemoryState.Hidden,
+            )
+            val state = mutableStateOf(verified(UserProfileVerificationState.VERIFIED))
+            setContent {
+                SpiralUserProfileView(
+                    state = state.value,
+                    onShareUser = {},
+                    onOpenDm = {},
+                    onStartCall = { _, _ -> },
+                    goBack = {},
+                    openAvatarPreview = { _, _ -> },
+                    onVerifyClick = {},
+                )
+            }
+            onNodeWithText(text(CommonStrings.common_verified)).assertIsDisplayed()
+
+            state.value = verified(UserProfileVerificationState.VERIFICATION_VIOLATION)
+            waitForIdle()
+            onNodeWithText(activity!!.getString(CommonStrings.crypto_identity_change_profile_pin_violation, "Ann's assistant")).assertIsDisplayed()
+            clickOn(CommonStrings.crypto_identity_change_withdraw_verification_action)
+            events.assertList(listOf(UserProfileEvent.WithdrawVerification))
+        }
 
     @Test
     fun `the own assistant's chat not given back says why, and offers Retry only where it can help`() = runAndroidComposeUiTest<ComponentActivity> {
@@ -105,7 +165,7 @@ class SpiralUserProfileViewTest : RobolectricTest() {
 
     private fun ownAssistantFailing(error: Throwable) = aSpiralProfileState(
         profile = aUserProfileState(userId = assistant).copy(offersBlock = false, startDmActionState = AsyncAction.Failure(error)),
-        agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true, offersVerify = false),
+        agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true),
         memory = EraseMemoryState.Hidden,
     )
 

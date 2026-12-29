@@ -159,6 +159,18 @@ class AgentInRoomToolsTest {
     }
 
     @Test
+    fun `the call translation opens its own page through the tools' screens`() = runTest {
+        givenAgent()
+        store.givenLoaded(toolsResource, aRead(roomSimplify, roomSummary))
+        tap = { ToolRowTap.CallTranslation }
+        createPresenter().testOnScreen {
+            awaitLast().eventSink(AgentInRoomEvent.SelectTool("t1"))
+            assertThat(awaitLast().dialog).isNull()
+            assertThat(opened).containsExactly(AgentToolsTarget(AN_AGENT_ID, room, ToolEdit(RoomToolKind.LiveTranslate, "T1")))
+        }
+    }
+
+    @Test
     fun `a tool that can't be edited here says why and offers only Turn off, which turns it off and reads the chats again`() = runTest {
         givenAgent()
         store.givenLoaded(toolsResource, aRead(roomSimplify, roomSummary))
@@ -166,7 +178,6 @@ class AgentInRoomToolsTest {
             ToolRowTap.UnavailableDialog to AgentToolDialog.Unavailable("T1"),
             ToolRowTap.NeedsUpdateDialog to AgentToolDialog.NeedsUpdate("T1"),
             ToolRowTap.NotEditableHereDialog to AgentToolDialog.NotEditableHere("T1"),
-            ToolRowTap.CallTranslation to AgentToolDialog.CallTranslationLater("T1"),
         )
         createPresenter().testOnScreen {
             cases.forEach { (answer, dialog) ->

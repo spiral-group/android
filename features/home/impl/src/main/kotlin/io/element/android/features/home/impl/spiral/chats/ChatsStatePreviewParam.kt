@@ -43,7 +43,7 @@ open class ChatsStatePreviewParam : PreviewParameterProvider<ChatsState> {
 internal fun aChatsState(
     roomListState: RoomListState = aRoomListState(),
     content: ChatsContentState = roomListState.toChatsContentState(
-        rows = (roomListState.contentState as? RoomListContentState.Rooms)?.toRows(onlinePeople = emptySet()) ?: persistentListOf(),
+        rows = (roomListState.contentState as? RoomListContentState.Rooms)?.toRows(onlinePeople = emptySet()) { it.hasRoomCall } ?: persistentListOf(),
         isPlaceholderDue = true,
         isEmptinessSettled = true,
     ),

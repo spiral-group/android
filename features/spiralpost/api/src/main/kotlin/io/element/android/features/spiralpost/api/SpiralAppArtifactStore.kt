@@ -38,4 +38,10 @@ sealed interface SpiralArtifactOutcome {
 
     /** The bytes came and aren't this artifact, or no container this build reads. Final: remembered for its source, never kept as an artifact. */
     data object Refused : SpiralArtifactOutcome
+
+    /**
+     * The server no longer has the file (D10, iOS `SpiralAppArtifactStoreError.notFound`): a post's media goes up before its event, so missing
+     * is gone, not late. Final as [Refused] is, and said apart: no retry brings it back.
+     */
+    data object NotFound : SpiralArtifactOutcome
 }

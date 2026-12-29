@@ -29,7 +29,6 @@ import io.element.android.features.securebackup.impl.setup.views.RecoveryKeyView
 import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
 import io.element.android.libraries.androidutils.toast.ToastHelper
 import io.element.android.libraries.architecture.Presenter
-import io.element.android.libraries.matrix.api.encryption.EnableRecoveryProgress
 import io.element.android.libraries.matrix.api.encryption.EncryptionService
 import io.element.android.libraries.matrix.api.exception.isNetworkError
 import kotlinx.coroutines.CoroutineScope
@@ -136,31 +135,19 @@ class SecureBackupSetupPresenter(
                 }
             )
         } else {
-            observeEncryptionService(stateAndDispatch)
             Timber.tag(loggerTagSetup.value).d("Calling encryptionService.enableRecovery()")
-            encryptionService.enableRecovery(waitForBackupsToUpload = false).onFailure {
-                Timber.tag(loggerTagSetup.value).e(it, "Failed to enable recovery")
-                if (it is Exception) {
-                    stateAndDispatch.dispatchAction(SecureBackupSetupStateMachine.Event.SdkError(it))
+            // AGENT-PLATFORM: the key this call made. The progress flow outlives the screen, and could still hold the key of an earlier setup
+            encryptionService.enableRecovery(waitForBackupsToUpload = false).fold(
+                onSuccess = {
+                    stateAndDispatch.dispatchAction(SecureBackupSetupStateMachine.Event.SdkHasCreatedKey(it))
+                },
+                onFailure = {
+                    Timber.tag(loggerTagSetup.value).e(it, "Failed to enable recovery")
+                    if (it is Exception) {
+                        stateAndDispatch.dispatchAction(SecureBackupSetupStateMachine.Event.SdkError(it))
+                    }
                 }
-            }
-        }
-    }
-
-    private fun CoroutineScope.observeEncryptionService(
-        stateAndDispatch: StateAndDispatch<SecureBackupSetupStateMachine.State, SecureBackupSetupStateMachine.Event>
-    ) = launch {
-        encryptionService.enableRecoveryProgressStateFlow.collect { enableRecoveryProgress ->
-            Timber.tag(loggerTagSetup.value).d("New enableRecoveryProgress: ${enableRecoveryProgress.javaClass.simpleName}")
-            when (enableRecoveryProgress) {
-                is EnableRecoveryProgress.Starting,
-                is EnableRecoveryProgress.CreatingBackup,
-                is EnableRecoveryProgress.CreatingRecoveryKey,
-                is EnableRecoveryProgress.BackingUp,
-                is EnableRecoveryProgress.RoomKeyUploadError -> Unit
-                is EnableRecoveryProgress.Done ->
-                    stateAndDispatch.dispatchAction(SecureBackupSetupStateMachine.Event.SdkHasCreatedKey(enableRecoveryProgress.recoveryKey))
-            }
+            )
         }
     }
 }

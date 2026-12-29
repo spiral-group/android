@@ -20,6 +20,7 @@ import io.element.android.features.home.impl.search.GlobalSearchPresenter
 import io.element.android.features.home.impl.search.RoomListSearchDataSource
 import io.element.android.features.home.impl.search.history.FakeSearchHistoryStore
 import io.element.android.features.home.impl.spiral.chats.createChatsPresenter
+import io.element.android.features.home.impl.spiral.people.aChatsPeopleSearch
 import io.element.android.features.hometabs.api.HomeTab
 import io.element.android.features.hometabs.test.FakeHomeTabContribution
 import io.element.android.libraries.androidutils.filesize.FakeFileSizeFormatter
@@ -125,6 +126,7 @@ class HomeRootRequestsTest {
             tabSelector = selector,
             contributions = emptySet(),
             chatsBadge = aChatsBadge(),
+            chatsPeopleSearch = aChatsPeopleSearch(),
         )
         val savedState = SpiralHomeSavedState(savedStateMap).apply { restoreTab(selector) }
         val state = backgroundScope.launchMolecule(RecompositionMode.Immediate) { presenter.present() }

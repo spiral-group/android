@@ -48,8 +48,8 @@ private const val MAX_SUGGESTIONS_COUNT = 5
 @AssistedInject
 class RoomSelectSearchDataSource(
     @Assisted coroutineScope: CoroutineScope,
-    @Assisted private val client: MatrixClient,
-    @Assisted private val mode: RoomSelectMode,
+    @Assisted client: MatrixClient,
+    @Assisted mode: RoomSelectMode,
     coroutineDispatchers: CoroutineDispatchers,
 ) {
     @AssistedFactory
@@ -67,7 +67,9 @@ class RoomSelectSearchDataSource(
     }
 
     private val roomList = client.roomListService.createRoomList(
-        pageSize = PAGE_SIZE,
+        // AGENT-PLATFORM: a Spiral filter reads the whole list, as the screen that opened it did: a page it filters to nothing never
+        // changes the visible range, so the next page would never load and a fitting older room would never show
+        pageSize = if ((mode as? RoomSelectMode.Spiral)?.filter != null) Int.MAX_VALUE else PAGE_SIZE,
         source = RoomList.Source.All,
         coroutineScope = coroutineScope
     )
@@ -79,7 +81,7 @@ class RoomSelectSearchDataSource(
         info.currentUserMembership == CurrentUserMembership.JOINED &&
             !info.isSpace &&
             info.id != excludedRoomId &&
-            (mode as? RoomSelectMode.Spiral)?.filter?.accepts(info) != false // AGENT-PLATFORM: Spiral's pickers' own rooms
+            (mode as? RoomSelectMode.Spiral)?.filter?.accepts(info, client.spiral::accountKind) != false // AGENT-PLATFORM: Spiral's pickers' own rooms
     }
 
     /**

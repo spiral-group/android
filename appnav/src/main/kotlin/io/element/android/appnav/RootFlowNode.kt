@@ -10,14 +10,20 @@ package io.element.android.appnav
 
 import android.content.Intent
 import android.os.Parcelable
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment // AGENT-PLATFORM
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.bumble.appyx.core.composable.PermanentChild
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.navigation.NavElements
 import com.bumble.appyx.core.navigation.NavKey
+import com.bumble.appyx.core.navigation.model.permanent.PermanentNavModel
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
 import com.bumble.appyx.core.state.MutableSavedStateMap
@@ -43,6 +49,8 @@ import io.element.android.appnav.session.MatrixSessionCache
 import io.element.android.appnav.spiral.SpiralLinkLookup // AGENT-PLATFORM
 import io.element.android.appnav.spiral.SpiralLinkLookupDialog // AGENT-PLATFORM
 import io.element.android.appnav.spiral.SpiralNoticeFlowNode // AGENT-PLATFORM
+import io.element.android.appnav.spiral.SpiralPhoneLinkNotice // AGENT-PLATFORM
+import io.element.android.appnav.spiral.SpiralPhoneLinkRoute // AGENT-PLATFORM
 import io.element.android.appnav.spiral.SpiralSplashNode // AGENT-PLATFORM
 import io.element.android.appnav.spiral.catalogueRoomSelect // AGENT-PLATFORM
 import io.element.android.appnav.spiral.openCatalogLink // AGENT-PLATFORM
@@ -73,6 +81,7 @@ import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.appyx.rememberDelegateTransitionHandler
 import io.element.android.libraries.architecture.createNode
+import io.element.android.libraries.architecture.spiral.KeptForms // AGENT-PLATFORM
 import io.element.android.libraries.architecture.waitForChildAttached
 import io.element.android.libraries.core.coroutine.withPreviousValue
 import io.element.android.libraries.core.extensions.runCatchingExceptions // AGENT-PLATFORM
@@ -92,8 +101,10 @@ import io.element.android.libraries.oauth.api.OAuthAction
 import io.element.android.libraries.oauth.api.OAuthActionFlow
 import io.element.android.libraries.roomselect.api.RoomSelectEntryPoint // AGENT-PLATFORM
 import io.element.android.libraries.sessionstorage.api.LoggedInState
+import io.element.android.libraries.sessionstorage.api.SessionData // AGENT-PLATFORM
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
+import io.element.android.libraries.spirallinks.PhoneLinkReturn // AGENT-PLATFORM
 import io.element.android.libraries.spirallinks.SignedInInviteOutcome // AGENT-PLATFORM
 import io.element.android.libraries.spirallinks.SpiralRoute // AGENT-PLATFORM
 import io.element.android.libraries.spirallinks.signedInOutcome // AGENT-PLATFORM
@@ -106,6 +117,7 @@ import io.element.android.services.appnavstate.api.ROOM_OPENED_FROM_NOTIFICATION
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job // AGENT-PLATFORM
 import kotlinx.coroutines.async // AGENT-PLATFORM
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -149,9 +161,15 @@ class RootFlowNode(
     private val spiralCatalogLinks: SpiralCatalogLinks, // AGENT-PLATFORM: what a catalogue link's template is to this build (I7 § 5)
     private val roomSelectEntryPoint: RoomSelectEntryPoint, // AGENT-PLATFORM: the catalogue link's room picker
     private val appClosed: AppClosed, // AGENT-PLATFORM: age-signal-check.md § 3
+    private val keptForms: KeptForms, // AGENT-PLATFORM: 1.0.5, the forms of a chat a route waits for
+    private val phoneLinkRoute: SpiralPhoneLinkRoute, // AGENT-PLATFORM: a phone number confirmed in the browser (ADR-0100)
 ) : BaseFlowNode<RootFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.SplashScreen,
+        savedStateMap = null,
+    ),
+    permanentNavModel = PermanentNavModel(
+        navTargets = setOf(NavTarget.SignedOutSessions),
         savedStateMap = null,
     ),
     buildContext = buildContext,
@@ -167,6 +185,13 @@ class RootFlowNode(
     private var pendingPermalinkReplay: Job? = null
     private val spiralLinkLookup = SpiralLinkLookup() // AGENT-PLATFORM
     private var navStateJob: Job? = null // AGENT-PLATFORM: ended while the app is closed
+
+    /**
+     * Whether the root has been restored, if needed, and the nav state is observed. Until then, the changes of the logged in state
+     * may not be applied to the root, see [observeNavState].
+     */
+    @VisibleForTesting
+    internal val isNavStateObserved = MutableStateFlow(false)
 
     override fun onBuilt() {
         pendingPermalink = buildContext.savedStateMap?.get(PENDING_PERMALINK_KEY) as? PermalinkData // AGENT-PLATFORM
@@ -186,6 +211,7 @@ class RootFlowNode(
                 startInstallReferrerAdoption() // AGENT-PLATFORM
                 observeNavState(false)
             }
+            isNavStateObserved.value = true
             observeAppClosed() // AGENT-PLATFORM: last, so that a closing meanwhile takes the place of what was restored
         }
         observeIncomingVerificationRequests()
@@ -203,12 +229,14 @@ class RootFlowNode(
             .distinctUntilChanged()
             .onEach { isClosed ->
                 if (isClosed) {
+                    isNavStateObserved.value = false // AGENT-PLATFORM: no signed-out screen over the closed one
                     navStateJob?.cancel()
                     dropPendingPermalink()
                     spiralLinkLookup.cancel()
                     backstack.safeRoot(NavTarget.SpiralNotice)
                 } else if (isShowingClosed) {
                     observeNavState(false)
+                    isNavStateObserved.value = true // AGENT-PLATFORM
                 }
                 isShowingClosed = isClosed
             }
@@ -280,7 +308,7 @@ class RootFlowNode(
                                 )
                             }
                         } else {
-                            switchToSignedOutFlow(SessionId(navState.loggedInState.sessionId))
+                            onActiveSessionSignedOut()
                         }
                     }
                     LoggedInState.NotLoggedIn -> {
@@ -333,10 +361,12 @@ class RootFlowNode(
 
     // AGENT-PLATFORM: navigateTo waits for Home, so for the first-run flow. Only for a session: signed out it would be stored again.
     private fun replayPendingPermalink() {
-        val hasPendingLink = pendingPermalink != null || pendingFeedPost != null || pendingCatalogTemplate != null
+        val hasPendingLink = pendingPermalink != null || pendingFeedPost != null || pendingCatalogTemplate != null || phoneLinkRoute.hasWaiting()
         if (!hasPendingLink || pendingPermalinkReplay?.isActive == true) return
         pendingPermalinkReplay = lifecycleScope.launch {
             val sessionId = sessionStore.getLatestSessionId() ?: return@launch
+            // Sent before anything waits for Home, and so for the first run: its code dies in ten minutes
+            phoneLinkRoute.sendWaiting(lifecycleScope, ::attachSession)
             pendingPermalink?.let { permalink ->
                 navigateTo(permalink)
                 if (pendingPermalink == permalink) pendingPermalink = null
@@ -361,6 +391,7 @@ class RootFlowNode(
         pendingPermalink = null
         pendingFeedPost = null
         pendingCatalogTemplate = null
+        phoneLinkRoute.drop()
     }
 
     /**
@@ -430,9 +461,13 @@ class RootFlowNode(
         backstack.safeRoot(NavTarget.NotLoggedInFlow)
     }
 
-    private fun switchToSignedOutFlow(sessionId: SessionId) {
+    /**
+     * The signed out screen is displayed on top of everything by [NavTarget.SignedOutSessions], for this session and the other ones.
+     * Just leave the logged in flow of the session, once the signed out session is removed, the nav state will change.
+     */
+    private fun onActiveSessionSignedOut() {
         dropPendingPermalink() // AGENT-PLATFORM
-        setRoot(NavTarget.SignedOutFlow(sessionId))
+        setRoot(NavTarget.SplashScreen)
     }
 
     /**
@@ -498,12 +533,26 @@ class RootFlowNode(
                     is NavTarget.SpiralNotice, // AGENT-PLATFORM
                     is NavTarget.LoggedInFlow -> backstackFader
                     is NavTarget.NotLoggedInFlow -> backstackDissolver // AGENT-PLATFORM: the logo is on both sides of a sign-in
-                    else -> backstackSlider
+                    is NavTarget.AccountSelect,
+                    NavTarget.SignedOutSessions,
+                    NavTarget.BugReport,
+                    is NavTarget.IncomingShare,
+                    is NavTarget.OtherAccountIncomingVerificationRequest,
+                    is NavTarget.OtherAccountSessionVerification,
+                    is NavTarget.CatalogueRoomSelect -> backstackSlider // AGENT-PLATFORM: the catalogue's room picker
                 }
             }
             BackstackView(transitionHandler = transitionHandler)
             announcementService.Render(Modifier)
             SpiralLinkLookupDialog(spiralLinkLookup) // AGENT-PLATFORM
+            SpiralPhoneLinkNotice(phoneLinkRoute, Modifier.align(Alignment.BottomCenter)) // AGENT-PLATFORM
+            // Displayed on top of everything else, renders nothing when no session is signed out.
+            // Wait for the nav state to be observed: on process recreation, the root is restored asynchronously and the first
+            // logged in state is skipped, so removing the active session from the signed out screen before that would be missed.
+            val isNavStateObserved by isNavStateObserved.collectAsState()
+            if (isNavStateObserved) {
+                PermanentChild(permanentNavModel = permanentNavModel, navTarget = NavTarget.SignedOutSessions)
+            }
         }
     }
 
@@ -521,9 +570,10 @@ class RootFlowNode(
             val sessionId: SessionId, val navId: Int
         ) : NavTarget
 
-        @Parcelize data class SignedOutFlow(
-            val sessionId: SessionId
-        ) : NavTarget
+        /**
+         * Permanent child displaying the signed out screens of all the signed out sessions, see [SignedOutEntryPoint].
+         */
+        @Parcelize data object SignedOutSessions : NavTarget
 
         @Parcelize data object BugReport : NavTarget
 
@@ -575,13 +625,13 @@ class RootFlowNode(
                     }
                 }
                 val savedNavState = extractSavedStateForNavTarget(navTarget, this.buildContext.savedStateMap)
-                val buildContext = if (savedNavState != null) {
+                val loggedInBuildContext = if (savedNavState != null) {
                     Timber.d("Creating a $navTarget with restored saved state")
                     buildContext.copy(savedStateMap = savedNavState)
                 } else {
                     buildContext.copy(savedStateMap = savedNavState)
                 }
-                createNode<LoggedInAppScopeFlowNode>(buildContext, plugins = listOf(inputs, callback))
+                createNode<LoggedInAppScopeFlowNode>(loggedInBuildContext, plugins = listOf(inputs, callback))
             }
             is NavTarget.NotLoggedInFlow -> {
                 val callback = object : NotLoggedInFlowNode.Callback {
@@ -595,13 +645,10 @@ class RootFlowNode(
                 }
                 createNode<NotLoggedInFlowNode>(buildContext, plugins = listOf(callback)) // AGENT-PLATFORM: no login params
             }
-            is NavTarget.SignedOutFlow -> {
+            NavTarget.SignedOutSessions -> {
                 signedOutEntryPoint.createNode(
                     parentNode = this,
                     buildContext = buildContext,
-                    params = SignedOutEntryPoint.Params(
-                        sessionId = navTarget.sessionId,
-                    ),
                 )
             }
             // AGENT-PLATFORM
@@ -611,7 +658,7 @@ class RootFlowNode(
                 }
                 createNode<SpiralNoticeFlowNode>(buildContext, plugins = listOf(callback))
             }
-            NavTarget.SplashScreen -> SpiralSplashNode(buildContext) // AGENT-PLATFORM: the splash's logo, not the empty canvas
+            NavTarget.SplashScreen -> SpiralSplashNode(buildContext, sessionStore) // AGENT-PLATFORM: the splash's logo, not the empty canvas
             is NavTarget.OtherAccountIncomingVerificationRequest -> {
                 if (matrixSessionCache.getOrNull(navTarget.sessionId) == null) {
                     Timber.w("Couldn't find session ${navTarget.sessionId} for the incoming verification request")
@@ -730,6 +777,13 @@ class RootFlowNode(
     }
 
     private suspend fun handleIntent(intent: Intent, resolvedIntent: ResolvedIntent) { // AGENT-PLATFORM: upstream's, as its own function
+        if (resolvedIntent is ResolvedIntent.SpiralPhoneLink) return onPhoneLink(resolvedIntent.link) // AGENT-PLATFORM
+        if (!waitWhileSignedOutIsTold()) return // AGENT-PLATFORM: 1.0.5, iOS Q9
+        // AGENT-PLATFORM: 1.0.5 (iOS `75c427dfeb`): a route waits while a chat keeps a form the person is in (Report a message, the recovery
+        // key or reset of this session's verification), and goes on when it closes; of the routes that waited, the newest. A page of the
+        // site opens in the browser and moves nothing here. A form that went because its session was signed out on the server lets the
+        // route go under the notice: the route waits for the notice again.
+        if (resolvedIntent !is ResolvedIntent.SpiralWebPage && !waitForKeptForms()) return
         when (resolvedIntent) {
             is ResolvedIntent.Navigation -> {
                 val openingRoomFromNotification = intent.getBooleanExtra(ROOM_OPENED_FROM_NOTIFICATION, false)
@@ -746,7 +800,25 @@ class RootFlowNode(
             is ResolvedIntent.SpiralFeedPost -> onFeedPostLink(resolvedIntent, isFromInside = intent.getBooleanExtra(OwnLinkIntent.EXTRA_FROM_INSIDE, false))
             is ResolvedIntent.SpiralWebPage -> ownLinkBrowser.open(resolvedIntent.url)
             is ResolvedIntent.SpiralCatalogTemplate -> onCatalogLink(resolvedIntent.route.id)
+            is ResolvedIntent.SpiralPhoneLink -> Unit // AGENT-PLATFORM: it has gone above
         }
+    }
+
+    private suspend fun waitForKeptForms() = keptForms.awaitNone() && waitWhileSignedOutIsTold() // AGENT-PLATFORM
+
+    // AGENT-PLATFORM: 1.0.5 (iOS Q9, `3fc70f2f4d`). The server's sign-out notice ([NavTarget.SignedOutSessions]) shows while a session's
+    // token is refused, and its OK removes the session. Nothing a link, a share or a notification opens comes under it: it waits for the
+    // notice, then goes by the accounts left. With none left a link takes the sign-in's slot, and a share or a notification is dropped.
+    // A refused session is never one an intent opens in or waits for. Of the intents held, only the newest goes on, as on iOS.
+    private var heldIntents = 0
+
+    /** Whether the intent goes on: no notice, or none held after it. On the main thread, as [handleIntent]. */
+    private suspend fun waitWhileSignedOutIsTold(): Boolean {
+        val isRefused: (List<SessionData>) -> Boolean = { sessions -> sessions.any { !it.isTokenValid } }
+        if (!isRefused(sessionStore.sessionsFlow().first())) return true
+        val held = ++heldIntents
+        sessionStore.sessionsFlow().first { !isRefused(it) }
+        return held == heldIntents
     }
 
     // AGENT-PLATFORM: an invitation never takes a seat here. Signed out it is stored, and the start screen shows who invites; signed in
@@ -800,6 +872,17 @@ class RootFlowNode(
             ask = { spiralCatalogLinks.resolve(templateId) },
             then = { target -> openCatalogLink(sessionId, target, toastHelper, ::attachSession) },
         )
+    }
+
+    // AGENT-PLATFORM: ADR-0100 § 1. Its code is sent whatever a newer route does, as one that is dropped stays alive in the browser, and before a
+    // chat's form is waited for; the number's page then waits for the form as any route, and leaves the place to a newer one
+    private suspend fun onPhoneLink(received: PhoneLinkReturn) {
+        val link = phoneLinkRoute.receive(received) ?: return
+        waitWhileSignedOutIsTold()
+        val asked = phoneLinkRoute.send(link, lifecycleScope, ::attachSession)
+        if (phoneLinkRoute.hasWaiting()) return showStartScreen()
+        // Only a page this phone asked for takes the person anywhere
+        if (asked != null && waitForKeptForms()) asked.openPhoneNumber()
     }
 
     // AGENT-PLATFORM: the inviter's profile, over Chats

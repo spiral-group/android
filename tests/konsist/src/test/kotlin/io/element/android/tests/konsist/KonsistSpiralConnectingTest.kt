@@ -11,7 +11,7 @@ import com.lemonappdev.konsist.api.Konsist
 import org.junit.Test
 
 /**
- * «Connecting…» in the room header and in the chats' title comes from one source, SyncConnection, so the two can never disagree
+ * «Connecting…» in the room header, the chats' title and the calls' comes from one source, SyncConnection, so they can never disagree
  * (operator, 2026-12-12, as iOS's `isConnectingPublisher`); Element's offline banner and syncing indicator are gone in its favour.
  */
 class KonsistSpiralConnectingTest {
@@ -20,7 +20,7 @@ class KonsistSpiralConnectingTest {
     @Test
     fun `the screens that say connecting take it from the one source`() {
         val users = files.filter { it.text.contains("syncConnection.isConnecting()") }.map { it.name }
-        assertThat(users).containsExactly("MessagesPresenter", "ChatsPresenter")
+        assertThat(users).containsExactly("MessagesPresenter", "ChatsPresenter", "CallsTabPresenter")
         // Remembered: a stream started on every recomposition would begin at the raw state, skipping the 1 s grace, and a blip
         // would flash «Connecting…»
         val unremembered = files.filter {

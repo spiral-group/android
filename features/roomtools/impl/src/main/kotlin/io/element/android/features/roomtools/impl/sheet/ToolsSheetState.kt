@@ -137,9 +137,6 @@ sealed interface SheetDialog {
     /** The form can't say how it is set (a trigger of the other moment, a call tool for some speakers only), and no update helps: only off. */
     data class NotEditableHere(override val agentId: AgentId, val toolId: String) : SheetDialog
 
-    /** Call translation isn't in this version (AD38); one armed on another device can be turned off. */
-    data class CallTranslationLater(override val agentId: AgentId, val toolId: String) : SheetDialog
-
     data class ConfirmRemove(override val agentId: AgentId, val name: String) : SheetDialog
 
     data class RemoveFailed(override val agentId: AgentId) : SheetDialog

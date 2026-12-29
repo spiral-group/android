@@ -25,6 +25,7 @@ import io.element.android.libraries.oauth.api.OAuthAction
 import io.element.android.libraries.oauth.impl.DefaultOAuthIntentResolver
 import io.element.android.libraries.oauth.impl.DefaultOAuthUrlParser
 import io.element.android.libraries.oauth.test.FakeOAuthIntentResolver
+import io.element.android.libraries.spirallinks.PhoneLinkReturn
 import io.element.android.libraries.spirallinks.SpiralLinks
 import io.element.android.libraries.spirallinks.SpiralRoute
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -90,6 +91,22 @@ class SpiralIntentResolverTest : RobolectricTest() {
         // An https page is never a return
         assertThat(taken.resolve(view("https://spiral.md/@alice"))).isEqualTo(ResolvedIntent.Permalink(aUserLink))
         assertThat(offered).containsExactly(url, url)
+    }
+
+    // ADR-0100 § 1: the way back of the page that confirms a phone number
+
+    @Test
+    fun `the phone page's way back is that whatever it says, and no page for the browser`() {
+        val confirmed = resolver().resolve(view("https://spiral.md/phone/linked#code=$NONCE&nonce=$NONCE"))
+        assertThat(confirmed).isEqualTo(ResolvedIntent.SpiralPhoneLink(PhoneLinkReturn.Confirmed(code = NONCE, nonce = NONCE)))
+        assertThat(confirmed.toString()).doesNotContain(NONCE)
+        val cancelled = resolver().resolve(view("https://spiral.md/phone/linked#result=cancelled&nonce=$NONCE"))
+        assertThat(cancelled).isEqualTo(ResolvedIntent.SpiralPhoneLink(PhoneLinkReturn.Nothing(nonce = NONCE)))
+        assertThat(cancelled.toString()).doesNotContain(NONCE)
+        assertThat(resolver().resolve(view("https://spiral.md/phone/linked"))).isEqualTo(ResolvedIntent.SpiralPhoneLink(PhoneLinkReturn.Nothing(nonce = null)))
+        // Another app may claim the scheme, so nothing comes back through it
+        assertThat(resolver().resolve(view("spiral:///phone/linked#code=$NONCE&nonce=$NONCE"))).isNull()
+        assertThat(parsed).isEmpty()
     }
 
     @Test

@@ -6,6 +6,7 @@
 
 package io.element.android.libraries.agents.api.tools
 
+import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.RoomToolsRead
 import io.element.android.libraries.matrix.api.spiral.SpiralRoom
 
@@ -96,6 +97,32 @@ interface RoomToolsRules {
 
     /** What a tap on [tool]'s row opens; [isMine] is the read's word, never the owner's MXID. */
     fun toolTap(tool: RoomTool, isMine: Boolean, availableToolKinds: List<String>?): ToolRowTap
+
+    // The chat's call translation
+
+    /**
+     * What [room] and this phone's [listenLanguage] say of it. The agent is [agentId] when it is one of the person's in the room, else the
+     * first of theirs there; an armed tool of any of them comes first.
+     */
+    fun callTranslation(room: RoomToolsRead, agentId: AgentId?, listenLanguage: String?): CallTranslationTool
+
+    /**
+     * A store of [wanted] for what the person did; of [wanted] neither [CallTranslationTool.toolId], [CallTranslationTool.isEditable] nor
+     * [CallTranslationTool.blocked] is read. Close it when it ends.
+     */
+    fun callTranslationWrite(wanted: CallTranslationTool, gesture: CallTranslationGesture): CallTranslationWrite
+
+    /**
+     * The reason to show beside «my assistant translates» after a store that ended with [step] for a [gesture]. [shown]: the one shown before it.
+     * [chat]: the call translation as it was read after it; null when it wasn't. A page that opens shows its read's own
+     * [CallTranslationTool.blocked].
+     */
+    fun callTranslationReason(
+        step: CallTranslationStep.End,
+        shown: CallTranslationBlock?,
+        gesture: CallTranslationGesture,
+        chat: CallTranslationTool?,
+    ): CallTranslationBlock?
 
     // The timeline
 

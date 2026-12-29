@@ -71,6 +71,7 @@ import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.push.test.FakePushService
 import io.element.android.libraries.push.test.notifications.FakeNotificationCleaner
 import io.element.android.libraries.push.test.notifications.conversations.FakeNotificationConversationService
+import io.element.android.libraries.spiralcontacts.test.FakePhoneLinks
 import io.element.android.services.analytics.api.watchers.AnalyticsRoomListStateWatcher
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.services.appnavstate.test.FakeAppNavigationStateService
@@ -98,8 +99,11 @@ internal class LoggedInFlowNodeFixture(
         userIdServerNameLambda = { "domain" },
     )
     var homeCallback: HomeEntryPoint.Callback? = null
+    var secureBackupCallback: SecureBackupEntryPoint.Callback? = null
+    var spiralInviteCallback: SpiralInviteEntryPoint.Callback? = null
     val agentsEntryPoint = FakeAgentsEntryPoint()
     val homeRoutes = DefaultHomeRoutes()
+    val phoneLinks = FakePhoneLinks()
     val inviteWelcomeOffers = FakeInviteWelcomeOffers()
     val inviteWelcomeEntryPoint = object : InviteWelcomeEntryPoint {
         var callback: InviteWelcomeEntryPoint.Callback? = null
@@ -159,6 +163,7 @@ internal class LoggedInFlowNodeFixture(
 
     private fun createNode(buildContext: BuildContext, plugins: List<Plugin>): LoggedInFlowNode {
         return LoggedInFlowNode(
+            phoneLinks = phoneLinks,
             buildContext = buildContext,
             plugins = plugins,
             homeEntryPoint = object : HomeEntryPoint {
@@ -191,7 +196,7 @@ internal class LoggedInFlowNodeFixture(
                     buildContext: BuildContext,
                     params: SecureBackupEntryPoint.Params,
                     callback: SecureBackupEntryPoint.Callback,
-                ): Node = node(buildContext) {}
+                ): Node = node(buildContext) {}.also { secureBackupCallback = callback }
             },
             userProfileEntryPoint = object : UserProfileEntryPoint {
                 override fun createNode(
@@ -257,7 +262,10 @@ internal class LoggedInFlowNodeFixture(
             inviteWelcomeOffers = inviteWelcomeOffers,
             inviteWelcomeEntryPoint = inviteWelcomeEntryPoint,
             spiralInviteEntryPoint = object : SpiralInviteEntryPoint {
-                override fun createNode(parentNode: Node, buildContext: BuildContext, callback: SpiralInviteEntryPoint.Callback): Node = node(buildContext) {}
+                override fun createNode(parentNode: Node, buildContext: BuildContext, callback: SpiralInviteEntryPoint.Callback): Node {
+                    spiralInviteCallback = callback
+                    return node(buildContext) {}
+                }
             },
             feedEntryPoint = feedEntryPoint,
             callBarHost = object : CallBarHost {

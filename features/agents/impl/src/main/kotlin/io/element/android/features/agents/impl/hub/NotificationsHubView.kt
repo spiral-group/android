@@ -49,7 +49,6 @@ import io.element.android.libraries.agents.api.model.VisitorMessageKind
 import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
-import io.element.android.libraries.designsystem.text.forMatrixId
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.ListSectionHeader
 import io.element.android.libraries.designsystem.theme.components.Scaffold
@@ -122,12 +121,7 @@ private fun LazyListScope.needsAction(state: NotificationsHubState) {
         NeedsActionRowView(
             row = row,
             state = state,
-            onClick = {
-                when (row) {
-                    is NeedsActionRow.Approval -> state.eventSink(NotificationsHubEvent.SelectApproval(row.id))
-                    is NeedsActionRow.Verification -> state.eventSink(NotificationsHubEvent.SelectVerification(row.id))
-                }
-            },
+            onClick = { state.eventSink(NotificationsHubEvent.SelectApproval(row.id)) },
         )
     }
 }
@@ -139,24 +133,11 @@ private fun NeedsActionRowView(
     state: NotificationsHubState,
     onClick: () -> Unit,
 ) {
-    val kind = when (row) {
-        is NeedsActionRow.Approval -> stringResource(SpiralStrings.screen_notifications_hub_kind_approval)
-        is NeedsActionRow.Verification -> stringResource(SpiralStrings.screen_notifications_hub_kind_verification)
+    val detail = when (val detail = row.detail) {
+        is ApprovalRowDetail.Person -> detail.nameOrId
+        is ApprovalRowDetail.Room -> roomLabelText(detail.label)
+        null -> null
     }
-    val (agentName, preview, detail) = when (row) {
-        is NeedsActionRow.Approval -> Triple(
-            row.agentName,
-            row.preview,
-            when (val detail = row.detail) {
-                is ApprovalRowDetail.Person -> detail.nameOrId
-                is ApprovalRowDetail.Room -> roomLabelText(detail.label)
-                null -> null
-            },
-        )
-        is NeedsActionRow.Verification -> Triple(null, row.requesterId, row.deviceId)
-    }
-    // A verification's two lines are the requester's user ID and a device ID: both laid out left to right, whatever they look like
-    val linesAreIds = row is NeedsActionRow.Verification
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -168,7 +149,7 @@ private fun NeedsActionRowView(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 modifier = Modifier.weight(1f),
-                text = kind,
+                text = stringResource(SpiralStrings.screen_notifications_hub_kind_approval),
                 style = ElementTheme.typography.fontBodyMdMedium,
                 color = ElementTheme.colors.textPrimary,
             )
@@ -179,7 +160,7 @@ private fun NeedsActionRowView(
                 color = ElementTheme.colors.textSecondary,
             )
         }
-        agentName?.let {
+        row.agentName?.let {
             Text(
                 text = it,
                 style = ElementTheme.typography.fontBodySmRegular,
@@ -189,8 +170,8 @@ private fun NeedsActionRowView(
             )
         }
         Text(
-            text = preview,
-            style = ElementTheme.typography.fontBodyMdRegular.let { if (linesAreIds) it.forMatrixId() else it.forMatrixIdIfOne(preview) },
+            text = row.preview,
+            style = ElementTheme.typography.fontBodyMdRegular.forMatrixIdIfOne(row.preview),
             color = ElementTheme.colors.textPrimary,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis
@@ -198,8 +179,8 @@ private fun NeedsActionRowView(
         detail?.takeIf { it.isNotEmpty() }?.let {
             Text(
                 text = it,
-                // A device ID always; a person's ID that stands in for their name
-                style = ElementTheme.typography.fontBodySmRegular.let { style -> if (linesAreIds) style.forMatrixId() else style.forMatrixIdIfOne(it) },
+                // A person's ID that stands in for their name
+                style = ElementTheme.typography.fontBodySmRegular.forMatrixIdIfOne(it),
                 color = ElementTheme.colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

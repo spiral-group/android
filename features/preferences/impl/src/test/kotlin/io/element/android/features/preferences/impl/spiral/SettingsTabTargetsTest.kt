@@ -7,6 +7,8 @@
 package io.element.android.features.preferences.impl.spiral
 
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import com.bumble.appyx.core.modality.AncestryInfo
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.navigation.upnavigation.UpNavigationHandler
@@ -21,18 +23,27 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.features.licenses.test.FakeOpenSourceLicensesEntryPoint
 import io.element.android.features.lockscreen.test.FakeLockScreenEntryPoint
 import io.element.android.features.logout.api.LogoutEntryPoint
+import io.element.android.features.messages.api.timeline.TimelineSampleRenderer
 import io.element.android.features.preferences.api.PreferencesEntryPoint
 import io.element.android.features.preferences.api.PreferencesEntryPoint.InitialTarget
 import io.element.android.features.preferences.impl.PreferencesFlowNode
 import io.element.android.features.preferences.impl.PreferencesFlowNode.NavTarget
+import io.element.android.features.preferences.impl.media.MediaSettingsNode
+import io.element.android.features.preferences.impl.media.MediaSettingsPresenter
+import io.element.android.features.preferences.impl.messagetextsize.MessageTextSizeNode
+import io.element.android.features.preferences.impl.messagetextsize.MessageTextSizePresenter
+import io.element.android.features.preferences.impl.spiral.appearance.SpiralThemePresenter
+import io.element.android.features.preferences.impl.spiral.bio.aProfileBioState
 import io.element.android.features.preferences.impl.toNavTarget
 import io.element.android.features.preferences.impl.user.editprofile.EditUserProfileNavigator
 import io.element.android.features.preferences.impl.user.editprofile.EditUserProfileNode
 import io.element.android.features.preferences.impl.user.editprofile.EditUserProfilePresenter
 import io.element.android.features.spiralaccount.api.SpiralAccountEntryPoint
+import io.element.android.libraries.androidutils.file.OutgoingFiles
 import io.element.android.libraries.architecture.AssistedNodeFactory
 import io.element.android.libraries.architecture.NodeFactoriesBindings
 import io.element.android.libraries.architecture.childNode
+import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
@@ -45,11 +56,15 @@ import io.element.android.libraries.mediaupload.test.FakeMediaPreProcessor
 import io.element.android.libraries.mediaviewer.test.FakeFileViewerEntryPoint
 import io.element.android.libraries.permissions.test.FakePermissionsPresenter
 import io.element.android.libraries.permissions.test.FakePermissionsPresenterFactory
+import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
+import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
 import io.element.android.libraries.troubleshoot.test.FakeNotificationTroubleShootEntryPoint
 import io.element.android.libraries.troubleshoot.test.FakePushHistoryEntryPoint
 import io.element.android.tests.testutils.fake.FakeTemporaryUriDeleter
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.node.FakeParentNode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
 
@@ -119,6 +134,21 @@ class SettingsTabTargetsTest {
         upNavigationHandler.assertInvoked()
     }
 
+    // AGENT-PLATFORM: Appearance & media opens Element's «Message text size» (operator, 2026-12-21)
+    @Test
+    fun `the message text size row of Appearance & media opens Element's page in the flow`() {
+        val flowNode = createFlowNode(initialTarget = InitialTarget.MediaSettings, upNavigationHandler = TestUpNavigationHandler())
+        flowNode.parentNodeTestHelper()
+        flowNode.childNode(NavTarget.MediaSettings)!!
+        checkNotNull(mediaSettingsCallback).navigateToMessageTextSize()
+        assertThat(flowNode.backstack.elements.value.map { it.key.navTarget })
+            .containsExactly(NavTarget.MediaSettings, NavTarget.MessageTextSize)
+            .inOrder()
+        assertThat(flowNode.childNode(NavTarget.MessageTextSize)).isNotNull()
+    }
+
+    private var mediaSettingsCallback: MediaSettingsNode.Callback? = null
+    private val testScope = CoroutineScope(Dispatchers.Unconfined)
     private var logoutCallback: LogoutEntryPoint.Callback? = null
     private val spiralPages = mutableListOf<SpiralAccountEntryPoint.Page>()
     private var spiralCallback: SpiralAccountEntryPoint.Callback? = null
@@ -154,7 +184,28 @@ class SettingsTabTargetsTest {
                             plugins = plugins,
                             presenterFactory = FakeEditUserProfilePresenterFactory,
                         )
-                    }
+                    },
+                    // AGENT-PLATFORM: the real pages, over in-memory stores; their views aren't drawn here, only the callback is looked at
+                    MediaSettingsNode::class to AssistedNodeFactory { buildContext, plugins ->
+                        mediaSettingsCallback = plugins.filterIsInstance<MediaSettingsNode.Callback>().single()
+                        MediaSettingsNode(
+                            buildContext = buildContext,
+                            plugins = plugins,
+                            presenter = MediaSettingsPresenter(InMemorySessionPreferencesStore(), testScope, FakeFeatureFlagService()),
+                            themePresenter = SpiralThemePresenter(InMemoryAppPreferencesStore(), FakeFeatureFlagService(), testScope),
+                        )
+                    },
+                    MessageTextSizeNode::class to AssistedNodeFactory { buildContext, plugins ->
+                        MessageTextSizeNode(
+                            buildContext = buildContext,
+                            plugins = plugins,
+                            presenter = MessageTextSizePresenter(InMemoryAppPreferencesStore(), testScope),
+                            timelineSampleRenderer = object : TimelineSampleRenderer {
+                                @Composable
+                                override fun Render(textSizeSp: Int, modifier: Modifier) = Unit
+                            },
+                        )
+                    },
                 )
             }
         )
@@ -203,9 +254,11 @@ private object FakeEditUserProfilePresenterFactory : EditUserProfilePresenter.Fa
         matrixClient = FakeMatrixClient(),
         mediaPickerProvider = FakePickerProvider(),
         mediaPreProcessor = FakeMediaPreProcessor(),
+        outgoingFiles = OutgoingFiles(java.io.File(System.getProperty("java.io.tmpdir"))), // AGENT-PLATFORM: never written here
         temporaryUriDeleter = FakeTemporaryUriDeleter(),
         mediaOptimizationConfigProvider = FakeMediaOptimizationConfigProvider(),
         permissionsPresenterFactory = FakePermissionsPresenterFactory(FakePermissionsPresenter()),
+        bioPresenter = { aProfileBioState() },
     )
 }
 

@@ -30,6 +30,8 @@ import io.element.android.libraries.agentplatform.test.rest.FakeNotificationsApi
 import io.element.android.libraries.agents.api.AgentsError
 import io.element.android.libraries.agents.api.AgentsResource
 import io.element.android.libraries.agents.api.AgentsResult
+import io.element.android.libraries.agents.api.AgentsStore
+import io.element.android.libraries.agents.api.model.AgentDetail
 import io.element.android.libraries.agents.api.model.AgentEdit
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.AvatarEdit
@@ -84,6 +86,19 @@ class DefaultAgentsRepositoryTest {
         }
         assertThat(store.reread).containsExactly(AgentsResource.Agent(id), AgentsResource.Spaces, AgentsResource.Agent(id), AgentsResource.Spaces).inOrder()
         assertThat(store.editedAgents).isEmpty()
+    }
+
+    @Test
+    fun `an edit the server took is done, though the store breaks over its answer`() = runTest {
+        val broken = object : AgentsStore by store {
+            override fun agentEdited(answer: AgentDetail): Unit = error("The store is closed")
+            override suspend fun reread(resource: AgentsResource<*>): Unit = error("The store is closed")
+        }
+        val answers = listOf(editAnswer, AgentPlatformResult.Failure(AgentPlatformError.Decoding("SerializationException")))
+        for (answer in answers) {
+            editAnswer = answer
+            assertThat(createRepository(store = broken).editAgent(id, AgentEdit(isPaused = false))).isEqualTo(AgentsResult.Success(Unit))
+        }
     }
 
     @Test
@@ -195,6 +210,7 @@ class DefaultAgentsRepositoryTest {
         me: FakeMeApi = FakeMeApi(),
         leave: (String, LeaveRoomRequest) -> AgentPlatformResult<LeaveRoomResponse> =
             { _, _ -> error("not asked") },
+        store: AgentsStore = this.store,
     ) = DefaultAgentsRepository(
         client = FakeAgentPlatformClient(
             agentSpaces = FakeAgentSpacesApi(

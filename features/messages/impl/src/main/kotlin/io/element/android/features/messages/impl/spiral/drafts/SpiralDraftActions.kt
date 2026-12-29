@@ -24,7 +24,10 @@ import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPublishDestination
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralThreadReadException
 import io.element.android.libraries.spiral.strings.SpiralStrings
@@ -62,6 +65,11 @@ sealed interface SpiralLivePostRead {
     data object CouldNotCheck : SpiralLivePostRead
 }
 
+/** What «Code» shows: the draft's title and its code. The code is the agent's: never logged. */
+class SpiralDraftCode(val title: String, val code: String) {
+    override fun toString(): String = "SpiralDraftCode(${code.length} chars)"
+}
+
 /**
  * What a draft's buttons and «Code» do, for the room the drafts are in (I6 § 2.5 to § 2.7; iOS `TimelineViewModel+InteractiveDraft`). It
  * keeps what each generation thread knows of its live post: read from the server when the thread's first card looks, read again at
@@ -81,7 +89,18 @@ class SpiralDraftActions(
     private val openedThreads: SpiralOpenedThreads,
     private val prompts: SpiralRefusalPrompts,
     private val snackbarDispatcher: SnackbarDispatcher,
+    private val postRules: SpiralPostArtifacts,
 ) {
+    /** The room's info, whose encryption decides with a draft's own fact whether it may play and go ([opening]). */
+    val roomInfo: StateFlow<RoomInfo> get() = room.roomInfoFlow
+
+    /**
+     * Whether a draft whose event [cameInClear] plays and goes in this room, whose encryption is [isEncrypted] (null: not known yet): Rust's
+     * answer, as a post's (rings-and-clear-posts-1.0.5 § B2). A failure of the SDK is no «opens»: the draft waits.
+     */
+    fun opening(cameInClear: Boolean, isEncrypted: Boolean? = room.roomInfoFlow.value.isEncrypted): SpiralPostOpening =
+        runCatchingExceptions { postRules.opening(cameInClear, isEncrypted) }.getOrDefault(SpiralPostOpening.RoomNotKnown)
+
     private val publishingNow = MutableStateFlow<Set<EventId>>(emptySet())
 
     /** The drafts being published: «Publishing…» blocks the screen meanwhile. */
@@ -98,25 +117,27 @@ class SpiralDraftActions(
     private val generations = HashMap<EventId, Long>()
     private val attempts = HashSet<EventId>()
 
-    private val codes = MutableStateFlow<SpiralDraft?>(null)
+    private val codes = MutableStateFlow<SpiralDraftCode?>(null)
 
     // What the room says once a thread closing over it is gone: posted earlier, the closing thread's own snackbar would take it and be
     // cut short with it, and the room would say nothing
     private val closingToasts = ConcurrentHashMap<EventId, SnackbarMessage>()
 
-    /** The draft whose code is shown. */
-    val code: StateFlow<SpiralDraft?> = codes.asStateFlow()
+    /** The draft code shown. */
+    val code: StateFlow<SpiralDraftCode?> = codes.asStateFlow()
 
-    fun showCode(draft: SpiralDraft) {
-        codes.value = draft
+    /**
+     * «Code»: the verdicts' code of [draft], the event's or its file's, read now when it isn't yet (iOS `showDraftCode`). A file that
+     * can't be read or doesn't open says so; nothing is shown in its place.
+     */
+    fun showCode(draft: SpiralDraft): Job = room.roomCoroutineScope.launch {
+        val code = verdicts.code(draft) ?: return@launch toast(CommonStrings.error_unknown)
+        codes.value = SpiralDraftCode(title = draft.title, code = code)
     }
 
     fun hideCode() {
         codes.value = null
     }
-
-    /** The code «Code» shows: the verdict's holder's, never the event's field (seam 1, step 2 replaces it). */
-    fun codeOf(draft: SpiralDraft): String = verdicts.code(draft)
 
     /** [draft]'s card looks: its thread's live post is read, once per thread, unless it is known or being read. */
     fun look(draft: SpiralDraft) {
@@ -190,12 +211,19 @@ class SpiralDraftActions(
     }
 
     private suspend fun attempt(draft: SpiralDraft, asNew: Boolean, read: SpiralLivePostRead?) {
+        // A draft that doesn't open here doesn't go either, «Publish as new» included: what came in the clear would go out as the reader's
+        // own post, encrypted (rings-and-clear-posts-1.0.5 § B2). Its buttons are off and its card says why: a stray tap does nothing, as on
+        // the iPhone (`TimelineViewModel+InteractiveDraft.swift`)
+        if (opening(draft.cameInClear) != SpiralPostOpening.Opens) return
         val sendable = when (val verdict = verdicts.verdict(draft)) {
             is SpiralDraftVerdict.Sendable -> verdict
             // A stray tap on the buttons that are off says why (TVD:28-34)
             SpiralDraftVerdict.TooLarge -> return toast(SpiralStrings.screen_room_interactive_post_too_large_to_send)
             SpiralDraftVerdict.BadDigest -> return toast(SpiralStrings.screen_room_interactive_draft_bad_digest)
             SpiralDraftVerdict.Failed -> return toast(CommonStrings.error_unknown)
+            SpiralDraftVerdict.FileGone -> return toast(SpiralStrings.screen_room_interactive_draft_file_gone)
+            // Its card offers Retry; a tap meanwhile is told what iOS tells it
+            SpiralDraftVerdict.Unavailable -> return toast(CommonStrings.error_unknown)
         }
         val live = when {
             asNew -> null
@@ -234,14 +262,19 @@ class SpiralDraftActions(
             }
             SpiralDraftOutcome.TooLarge -> toast(SpiralStrings.screen_room_interactive_post_too_large)
             SpiralDraftOutcome.PublishTooLarge -> toast(SpiralStrings.screen_room_interactive_post_publish_too_large)
-            is SpiralDraftOutcome.NotUpdated -> toast(
-                when (outcome.reason) {
-                    SpiralUpdateRefusal.TooLarge -> SpiralStrings.screen_room_interactive_post_update_too_large
-                    SpiralUpdateRefusal.Gone -> SpiralStrings.screen_room_interactive_post_update_deleted
-                    SpiralUpdateRefusal.NotUpdatable -> SpiralStrings.screen_room_interactive_post_update_not_possible
-                    SpiralUpdateRefusal.TryAgain -> CommonStrings.common_something_went_wrong_message
-                }
-            )
+            is SpiralDraftOutcome.NotUpdated -> {
+                toast(
+                    when (outcome.reason) {
+                        SpiralUpdateRefusal.TooLarge -> SpiralStrings.screen_room_interactive_post_update_too_large
+                        SpiralUpdateRefusal.Gone -> SpiralStrings.screen_room_interactive_post_update_deleted
+                        SpiralUpdateRefusal.NotUpdatable -> SpiralStrings.screen_room_interactive_post_update_not_possible
+                        SpiralUpdateRefusal.TryAgain -> CommonStrings.common_something_went_wrong_message
+                    }
+                )
+                // The thread's read is older than the refusal: its post was deleted since, or its room turned encrypted. Read again, as
+                // reopening the thread would, so its cards stop offering «Update»
+                if (outcome.reason.isLivePostReadAgain) readAgain(draft)
+            }
             SpiralDraftOutcome.NotNow -> Unit
             SpiralDraftOutcome.Failed -> toast(CommonStrings.error_unknown)
         }
@@ -283,6 +316,12 @@ class SpiralDraftActions(
             reads.update { it + (thread to answer) }
             answer
         }
+    }
+
+    /** [draft]'s thread read again now, while its screen is there: a thread whose screen was left meanwhile is read when opened again. */
+    private suspend fun readAgain(draft: SpiralDraft) {
+        val generation = synchronized(lock) { if (draft.threadRoot in generations) begin(draft.threadRoot) else null } ?: return
+        read(draft, generation)
     }
 
     /** The screen keeps what its publish made as the thread's live post, unless the thread's screen was left meanwhile. */

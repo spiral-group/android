@@ -12,6 +12,8 @@ import io.element.android.libraries.agentplatform.api.AgentPlatformResult
 import io.element.android.libraries.agentplatform.api.model.AiConsentRequest
 import io.element.android.libraries.agentplatform.api.model.AiConsentResponse
 import io.element.android.libraries.agentplatform.api.model.AppleLinkResponse
+import io.element.android.libraries.agentplatform.api.model.CompletePhoneRequest
+import io.element.android.libraries.agentplatform.api.model.CompletePhoneResponse
 import io.element.android.libraries.agentplatform.api.model.ContactBlocksResponse
 import io.element.android.libraries.agentplatform.api.model.DeleteMeResponse
 import io.element.android.libraries.agentplatform.api.model.DeleteMemoryResponse
@@ -20,14 +22,22 @@ import io.element.android.libraries.agentplatform.api.model.IgnoredUsersBody
 import io.element.android.libraries.agentplatform.api.model.InviteResponse
 import io.element.android.libraries.agentplatform.api.model.InvitedByResponse
 import io.element.android.libraries.agentplatform.api.model.JoinedResponse
+import io.element.android.libraries.agentplatform.api.model.LookupRequest
+import io.element.android.libraries.agentplatform.api.model.LookupResponse
+import io.element.android.libraries.agentplatform.api.model.PatchPhoneRequest
+import io.element.android.libraries.agentplatform.api.model.PhoneLinkResponse
+import io.element.android.libraries.agentplatform.api.model.PhoneResponse
 import io.element.android.libraries.agentplatform.api.model.PhraseResetResponse
 import io.element.android.libraries.agentplatform.api.model.SignInMethodsResponse
 import io.element.android.libraries.agentplatform.api.rest.MeApi
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.simulateLongTask
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 
 class FakeMeApi(
+    private val lookupContactsResult: (LookupRequest) -> AgentPlatformResult<LookupResponse> = { lambdaError() },
+    private val lookupContactsRawResult: (RequestBody) -> AgentPlatformResult<ResponseBody?> = { lambdaError() },
     private val deleteMeResult: () -> AgentPlatformResult<DeleteMeResponse> = { lambdaError() },
     private val getAiConsentResult: () -> AgentPlatformResult<AiConsentResponse> = { lambdaError() },
     private val putAiConsentResult: (AiConsentRequest) -> AgentPlatformResult<AiConsentResponse> = { lambdaError() },
@@ -37,13 +47,31 @@ class FakeMeApi(
     private val createGoogleLinkResult: () -> AgentPlatformResult<GoogleLinkResponse> = { lambdaError() },
     private val putMyIgnoredUsersResult: (IgnoredUsersBody) -> AgentPlatformResult<Unit> = { lambdaError() },
     private val getMyInviteResult: () -> AgentPlatformResult<InviteResponse> = { lambdaError() },
-    private val listJoinedResult: () -> AgentPlatformResult<JoinedResponse> = { lambdaError() },
+    private val listJoinedResult: (String?, Int?) -> AgentPlatformResult<JoinedResponse> = { _, _ -> lambdaError() },
     private val getInvitedByResult: () -> AgentPlatformResult<InvitedByResponse> = { lambdaError() },
     private val markInviteWelcomedResult: () -> AgentPlatformResult<Unit> = { lambdaError() },
     private val deleteMeMemoryResult: (String) -> AgentPlatformResult<DeleteMemoryResponse> = { lambdaError() },
+    private val getPhoneResult: () -> AgentPlatformResult<PhoneResponse> = { lambdaError() },
+    private val getPhoneRawResult: () -> AgentPlatformResult<ResponseBody?> = { lambdaError() },
+    private val patchPhoneResult: (PatchPhoneRequest) -> AgentPlatformResult<PhoneResponse> = { lambdaError() },
+    private val deletePhoneResult: () -> AgentPlatformResult<Unit> = { lambdaError() },
+    private val createPhoneLinkResult: () -> AgentPlatformResult<PhoneLinkResponse> = { lambdaError() },
+    private val completePhoneResult: (CompletePhoneRequest) -> AgentPlatformResult<CompletePhoneResponse> = { lambdaError() },
     private val createPhraseResetResult: () -> AgentPlatformResult<PhraseResetResponse> = { lambdaError() },
     private val getSignInMethodsResult: () -> AgentPlatformResult<SignInMethodsResponse> = { lambdaError() },
 ) : MeApi {
+    override suspend fun lookupContacts(
+        body: LookupRequest,
+    ): AgentPlatformResult<LookupResponse> = simulateLongTask {
+        lookupContactsResult(body)
+    }
+
+    override suspend fun lookupContactsRaw(
+        body: RequestBody,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        lookupContactsRawResult(body)
+    }
+
     override suspend fun deleteMe(): AgentPlatformResult<DeleteMeResponse> = simulateLongTask {
         deleteMeResult()
     }
@@ -86,8 +114,11 @@ class FakeMeApi(
         getMyInviteResult()
     }
 
-    override suspend fun listJoined(): AgentPlatformResult<JoinedResponse> = simulateLongTask {
-        listJoinedResult()
+    override suspend fun listJoined(
+        cursor: String?,
+        limit: Int?,
+    ): AgentPlatformResult<JoinedResponse> = simulateLongTask {
+        listJoinedResult(cursor, limit)
     }
 
     override suspend fun getInvitedBy(): AgentPlatformResult<InvitedByResponse> = simulateLongTask {
@@ -102,6 +133,34 @@ class FakeMeApi(
         contactMxid: String,
     ): AgentPlatformResult<DeleteMemoryResponse> = simulateLongTask {
         deleteMeMemoryResult(contactMxid)
+    }
+
+    override suspend fun getPhone(): AgentPlatformResult<PhoneResponse> = simulateLongTask {
+        getPhoneResult()
+    }
+
+    override suspend fun getPhoneRaw(): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        getPhoneRawResult()
+    }
+
+    override suspend fun patchPhone(
+        body: PatchPhoneRequest,
+    ): AgentPlatformResult<PhoneResponse> = simulateLongTask {
+        patchPhoneResult(body)
+    }
+
+    override suspend fun deletePhone(): AgentPlatformResult<Unit> = simulateLongTask {
+        deletePhoneResult()
+    }
+
+    override suspend fun createPhoneLink(): AgentPlatformResult<PhoneLinkResponse> = simulateLongTask {
+        createPhoneLinkResult()
+    }
+
+    override suspend fun completePhone(
+        body: CompletePhoneRequest,
+    ): AgentPlatformResult<CompletePhoneResponse> = simulateLongTask {
+        completePhoneResult(body)
     }
 
     override suspend fun createPhraseReset(): AgentPlatformResult<PhraseResetResponse> = simulateLongTask {

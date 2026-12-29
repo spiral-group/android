@@ -25,10 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.spiralColors
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.spiralcall.api.CallBarHost
 import io.element.android.features.spiralcall.core.CallEnd
@@ -48,6 +52,8 @@ import io.element.android.features.spiralcall.core.Slots
 import io.element.android.features.spiralcall.impl.audio.CallAudio
 import io.element.android.features.spiralcall.impl.registry.CallRegistry
 import io.element.android.features.spiralcall.impl.registry.CallSnapshot
+import io.element.android.features.spiralcall.impl.ui.voice.CallRibbon
+import io.element.android.features.spiralcall.impl.ui.voice.ProvideCallVoices
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.di.annotations.ApplicationContext
@@ -85,10 +91,12 @@ class DefaultCallBarHost(
         val call = barCall(calls, slots, isCallScreenInWindow = isInWindow)
         Column(modifier) {
             if (call != null) {
-                CallBar(
-                    state = call.barState(isMicrophoneSilenced = isSilenced),
-                    onClick = { context.startActivity(SpiralCallActivity.openIntent(context, call.id, followsCall = true)) },
-                )
+                ProvideCallVoices(remember(call.id) { registry.voiceLevelsOf(call.id) }) {
+                    CallBar(
+                        state = call.barState(isMicrophoneSilenced = isSilenced),
+                        onClick = { context.startActivity(SpiralCallActivity.openIntent(context, call.id, followsCall = true)) },
+                    )
+                }
             }
             // The bar takes the status bar's inset; the screens under it don't take it again
             Box(Modifier.weight(1f).let { if (call != null) it.consumeWindowInsets(WindowInsets.statusBars) else it }) { content() }
@@ -113,8 +121,6 @@ internal fun CallSnapshot.barState(isMicrophoneSilenced: Boolean) = CallBarState
     isRecording = state.derived?.isRecording == true,
 )
 
-/** A green that white reads on in both themes, as iOS's bar. */
-private val CallBarGreen = Color(0xFF3F7D57) // raw: iOS's call bar green
 private val CallBarInk = Color.White // raw: white on the bar's green, which no token has
 
 @Composable
@@ -126,14 +132,15 @@ fun CallBar(state: CallBarState, onClick: () -> Unit, modifier: Modifier = Modif
         state.isMuted -> stringResource(SpiralStrings.a11y_native_call_participant_muted)
         else -> stringResource(SpiralStrings.spiral_call_microphone_blocked)
     }
-    Row(
+    // How wide the words are, read as the Ribbon is drawn alone
+    var wordsWidth by remember { mutableIntStateOf(0) }
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(CallBarGreen)
+            .background(ElementTheme.spiralColors.successFill) // as iOS's bar: white reads on it in both themes
             .statusBarsPadding()
             .clickable(onClick = onClick)
             .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 6.dp)
             .clearAndSetSemantics {
                 contentDescription = description
                 microphone?.let { stateDescription = it }
@@ -143,33 +150,41 @@ fun CallBar(state: CallBarState, onClick: () -> Unit, modifier: Modifier = Modif
                     true
                 }
             },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        contentAlignment = Alignment.Center,
     ) {
-        if (state.isMicrophoneOffInLiveCall) {
-            Icon(
-                imageVector = CompoundIcons.MicOffSolid(),
-                contentDescription = null,
-                tint = CallBarInk,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Text(
-            text = state.title,
-            style = ElementTheme.typography.fontBodyMdMedium,
-            color = CallBarInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(text = barStatus(state, elapsedRealtime), style = ElementTheme.typography.fontBodyMdRegular, color = CallBarInk, maxLines = 1)
-        if (state.isRecording) {
+        CallRibbon(wordsWidth = { wordsWidth }, color = CallBarInk, modifier = Modifier.matchParentSize())
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).onSizeChanged { wordsWidth = it.width },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (state.isMicrophoneOffInLiveCall) {
+                Icon(
+                    imageVector = CompoundIcons.MicOffSolid(),
+                    contentDescription = null,
+                    tint = CallBarInk,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
             Text(
-                text = stringResource(SpiralStrings.screen_native_call_recording_badge),
-                style = ElementTheme.typography.fontBodySmMedium,
+                text = state.title,
+                style = ElementTheme.typography.fontBodyMdMedium,
                 color = CallBarInk,
-                modifier = Modifier.background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp), // raw: on the bar's green
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            Text(text = barStatus(state, elapsedRealtime), style = ElementTheme.typography.fontBodyMdRegular, color = CallBarInk, maxLines = 1)
+            if (state.isRecording) {
+                Text(
+                    text = stringResource(SpiralStrings.screen_native_call_recording_badge),
+                    style = ElementTheme.typography.fontBodySmMedium,
+                    color = CallBarInk,
+                    modifier = Modifier
+                        .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(4.dp)) // raw: on the bar's green
+                        .padding(horizontal = 4.dp),
+                )
+            }
         }
     }
 }

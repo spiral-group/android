@@ -8,9 +8,22 @@
 
 package io.element.android.libraries.agentplatform.api.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
 data class JoinedResponse(
+    /**
+     * Newest first.
+     */
     val joined: List<JoinedEntry>,
+    /**
+     * Pass back as `cursor` for the next (older) page; null at the end.
+     */
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+    /**
+     * Everyone who joined and still has an account: the length of the whole list, on every page.
+     */
+    val total: Long? = null,
 )

@@ -164,8 +164,9 @@ fun aFeedStanding(
     rulesAccepted: Boolean = true,
     postsPerDay: Int? = 10,
     postsToday: Int = 0,
+    rulesVersion: String = FeedRules.VERSION,
 ) = FeedStanding(
-    rulesVersion = FeedRules.VERSION,
+    rulesVersion = rulesVersion,
     rulesAccepted = rulesAccepted,
     postsPerDay = postsPerDay,
     postsToday = postsToday,

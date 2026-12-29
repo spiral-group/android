@@ -24,6 +24,7 @@ import io.element.android.libraries.matrix.test.auth.FakeMatrixAuthenticationSer
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.FakeRoomLeaveWork
+import io.element.android.libraries.matrix.ui.spiral.SpiralClientTask
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 import io.element.android.services.appnavstate.impl.DefaultActiveRoomsHolder
@@ -124,6 +125,22 @@ class MatrixSessionCacheTest {
         assertThat(matrixSessionCache.matrixClients.value).isEmpty()
     }
 
+    // AGENT-PLATFORM: a push and a worker restore a session with no screen, and what it does by itself starts there too
+    @Test
+    fun `a client opened without a screen is told to Spiral's tasks, once, and a task that breaks spoils nothing`() = runTest {
+        val opened = mutableListOf<MatrixClient>()
+        val fakeMatrixClient = FakeMatrixClient(sessionCoroutineScope = backgroundScope, userIdServerNameLambda = { A_SESSION_ID.value })
+        val fakeAuthenticationService = FakeMatrixAuthenticationService(matrixClientResult = { Result.success(fakeMatrixClient) })
+        val matrixSessionCache = createMatrixSessionCache(
+            authenticationService = fakeAuthenticationService,
+            spiralClientTasks = setOf(SpiralClientTask { error("broken") }, SpiralClientTask { opened += it }),
+        )
+        assertThat(opened).isEmpty()
+        assertThat(matrixSessionCache.getOrRestore(A_SESSION_ID).getOrNull()).isEqualTo(fakeMatrixClient)
+        matrixSessionCache.getOrRestore(A_SESSION_ID)
+        assertThat(opened).containsExactly(fakeMatrixClient)
+    }
+
     // AGENT-PLATFORM: a session's held rooms end with it
     @Test
     fun `a signed-out session's held rooms are destroyed, and another session's stay`() = runTest {
@@ -217,6 +234,7 @@ class MatrixSessionCacheTest {
         appMigrationRunner: AppMigrationRunner = FakeAppMigrationRunner(),
         activeRoomsHolder: ActiveRoomsHolder = FakeActiveRoomsHolder(), // AGENT-PLATFORM: a session's held rooms end with it
         roomLeaveWork: RoomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM: and its left rooms
+        spiralClientTasks: Set<SpiralClientTask> = emptySet(), // AGENT-PLATFORM
     ) = MatrixSessionCache(
         authenticationService = authenticationService,
         syncOrchestratorFactory = syncOrchestratorFactory,
@@ -224,6 +242,7 @@ class MatrixSessionCacheTest {
         appMigrationRunner = appMigrationRunner,
         activeRoomsHolder = activeRoomsHolder, // AGENT-PLATFORM: the same
         roomLeaveWork = roomLeaveWork, // AGENT-PLATFORM: the same
+        spiralClientTasks = spiralClientTasks, // AGENT-PLATFORM
     )
 
     private fun TestScope.createSyncOrchestratorFactory(): SyncOrchestrator.Factory {

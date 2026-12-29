@@ -23,6 +23,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.spiralpost.api.MutableSpiralPostListPlace
 import io.element.android.features.spiralpost.host.ipc.SpiralPostField
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Before
@@ -34,6 +35,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import java.time.Duration
+import kotlin.math.roundToInt
 
 /** A post's row forwards the touches on it (AD68 (1)): to nothing while no post is attached, and the post's window takes the focus only after a tap it had. */
 class SpiralPostRowViewTest : RobolectricTest() {
@@ -447,13 +449,69 @@ class SpiralPostRowViewTest : RobolectricTest() {
         val asked = inList()
         var placed = 0
         row.placeFor(SpiralPostField(10, 20, 50, 40)) { placed++ }
-        // No keyboard seen yet: two fifths of the window
-        val room = row.rootView.height * 2 / 5
+        // No keyboard seen yet: two fifths of the window, but never less than a phone keyboard takes (240 dp)
+        val room = maxOf(row.rootView.height * 2 / 5, (240 * row.resources.displayMetrics.density).roundToInt())
         assertThat(room).isGreaterThan(0)
         assertThat(asked).containsExactly(Rect(10, 20 - room, 50, 40))
         assertThat(placed).isEqualTo(0)
         pass(600)
         assertThat(placed).isEqualTo(1)
+    }
+
+    @Test
+    fun `a field fits above the keyboard only where the list keeps room for it, measured, and always in a viewer or outside a list`() {
+        val field = SpiralPostField(0, 20, 100, 146)
+        // Outside a room's timeline no list place is known: placed as it always was
+        row.isPortraitDisplay = { false }
+        assertThat(row.fitsAboveKeyboard(field)).isTrue()
+        row.keyboardMemory.seen(height = 686, windowHeight = row.rootView.height)
+        row.navigationBarHeight = { 63 }
+        row.keyboardHeight = { 0 }
+        // A room in landscape, measured: 525 pixels of list lose 623 to the keyboard to come
+        row.listPlace = MutableSpiralPostListPlace().apply {
+            top = 231
+            bottom = 756
+        }
+        assertThat(row.fitsAboveKeyboard(field)).isFalse()
+        // A keyboard already up: the list is what is left (the layout shrank it), and a field shown in it stays
+        row.keyboardHeight = { 686 }
+        assertThat(row.fitsAboveKeyboard(field)).isTrue()
+        // The same room tall: room to spare
+        row.keyboardHeight = { 0 }
+        row.listPlace = MutableSpiralPostListPlace().apply {
+            top = 231
+            bottom = 2_076
+        }
+        assertThat(row.fitsAboveKeyboard(field)).isTrue()
+        // A viewer, which the keyboard only shortens, keeps any field
+        row.listPlace = MutableSpiralPostListPlace().apply {
+            top = 231
+            bottom = 300
+        }
+        assertThat(row.fitsAboveKeyboard(field)).isFalse()
+        val viewer = SpiralPostRowView(activity).apply {
+            isViewer = true
+            listPlace = row.listPlace
+        }
+        assertThat(viewer.fitsAboveKeyboard(field)).isTrue()
+    }
+
+    @Test
+    fun `on a display held upright a row keeps every field, as before, however little the list keeps`() {
+        val field = SpiralPostField(0, 20, 100, 1_200)
+        row.keyboardMemory.seen(height = 900, windowHeight = row.rootView.height)
+        row.navigationBarHeight = { 63 }
+        row.keyboardHeight = { 0 }
+        row.listPlace = MutableSpiralPostListPlace().apply {
+            top = 231
+            bottom = 1_100
+        }
+        // A text area taller than the list keeps above the keyboard, or the app in split screen: in landscape, full screen
+        row.isPortraitDisplay = { false }
+        assertThat(row.fitsAboveKeyboard(field)).isFalse()
+        // Upright, the row is placed as it always was
+        row.isPortraitDisplay = { true }
+        assertThat(row.fitsAboveKeyboard(field)).isTrue()
     }
 
     @Test

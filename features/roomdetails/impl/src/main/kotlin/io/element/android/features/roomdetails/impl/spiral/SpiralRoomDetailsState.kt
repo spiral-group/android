@@ -21,6 +21,7 @@ import kotlinx.collections.immutable.ImmutableList
  * `peopleCount`: a group's joined people, the members its hint names left out ([io.element.android.libraries.spiralrules.people.PeopleCount]);
  * `null` until its members are read and in a direct chat. People's row and the header's line hold their places without it.
  * `presence`: a direct chat's other side's presence, an owner's paused agent marked so (W10 § 7.5); `null` while not known, and in a group.
+ * `hasPresenceLine`: a direct chat's other side has a line for their presence: known, and not whom Rust calls a bridge's bot or puppet.
  */
 data class SpiralRoomDetailsState(
     val details: RoomDetailsState,
@@ -35,4 +36,5 @@ data class SpiralRoomDetailsState(
     val agentsCount: Int?,
     val peopleCount: Long?,
     val presence: Presence?,
+    val hasPresenceLine: Boolean,
 )

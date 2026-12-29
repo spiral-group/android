@@ -24,6 +24,7 @@ import io.element.android.libraries.designsystem.theme.components.Icon
 object SpiralIcons {
     val chats = R.drawable.ic_spiral_chats
     val feed = R.drawable.ic_spiral_feed
+    val calls = R.drawable.ic_spiral_calls
     val peek = R.drawable.ic_spiral_peek
     val peekLayers = R.drawable.ic_spiral_peek_layers
 
@@ -38,7 +39,7 @@ internal fun SpiralIconsPreview() = ElementPreview {
         modifier = Modifier.padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        listOf(SpiralIcons.chats, SpiralIcons.feed, SpiralIcons.peek, SpiralIcons.peekLayers).forEach { icon ->
+        listOf(SpiralIcons.chats, SpiralIcons.feed, SpiralIcons.calls, SpiralIcons.peek, SpiralIcons.peekLayers).forEach { icon ->
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,

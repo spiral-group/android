@@ -108,8 +108,8 @@ interface AgentsApi {
     ): AgentPlatformResult<Unit>
 
     /**
-     * Ask the agent to join a Matrix room (must be invited or open join). Records the membership in `agent_rooms` so the worker routes messages in
-     * this room through this agent.
+     * Ask the agent to join a Matrix room (must be invited or open join). The join's member event records the membership in `agent_rooms`, so the
+     * worker routes messages in this room through this agent.
      *
      * @param id Agent id (UUIDv7)
      */

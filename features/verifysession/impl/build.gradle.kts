@@ -33,11 +33,15 @@ dependencies {
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.sessionStorage.api)
+    implementation(projects.features.enterprise.api) // AGENT-PLATFORM: the address of one's own devices
+    implementation(projects.libraries.spiralrules) // AGENT-PLATFORM: an agent is never verified
+    implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
     implementation(projects.libraries.uiStrings)
     api(libs.statemachine)
     api(projects.features.verifysession.api)
 
     testCommonDependencies(libs, true)
+    testImplementation(projects.features.enterprise.test)
     testImplementation(projects.libraries.dateformatter.test)
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.sessionStorage.test)

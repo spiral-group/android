@@ -88,6 +88,17 @@ class CallBarTest : RobolectricTest() {
         assertThat(opened.getBooleanExtra(SpiralCallActivity.EXTRA_FOLLOWS_CALL, false)).isTrue()
     }
 
+    @Test
+    fun `the bar draws the loudest voice of the call it leads back to`() = runAndroidComposeUiTest<ComponentActivity> {
+        val registry = FakeCallRegistry()
+        val host = DefaultCallBarHost(ApplicationProvider.getApplicationContext<Application>(), registry, FakeCallAudio(CallLog()))
+        setContent { host.Render(Modifier) { Text("the chats") } }
+        registry.calls.value = mapOf(PRESENTER_CALL to aSnapshot())
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        assertThat(registry.voicesRead).containsExactly(PRESENTER_CALL to null)
+    }
+
     // C6: muted is a state one can talk into from the chat list without knowing; TalkBack hears it on the bar (iOS question 383)
     @Test
     fun `a muted live call's bar keeps its name and says Muted as its state`() = runAndroidComposeUiTest<ComponentActivity> {

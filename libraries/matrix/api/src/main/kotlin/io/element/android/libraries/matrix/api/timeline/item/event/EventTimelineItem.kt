@@ -26,6 +26,8 @@ data class EventTimelineItem(
     val localSendState: LocalEventSendState?,
     val editSendState: LocalEventSendState?,
     val redactionSendState: LocalEventSendState?,
+    /** The reason given with the redaction of this event, if any: from the server, or from our own redaction while it is still pending. */
+    val redactionReason: String?,
     val reactions: ImmutableList<EventReaction>,
     val receipts: ImmutableList<Receipt>,
     val sender: UserId,
@@ -47,6 +49,11 @@ data class EventTimelineItem(
     val forwarder: UserId?,
     /** If [forwarder] is set, the profile of the forwarding user, if it was cached at the time this `EventTimelineItem` was created. */
     val forwarderProfile: ProfileDetails?,
+    /**
+     * AGENT-PLATFORM: a post or a draft that reached this device without encryption, as the SDK says (`LazyTimelineItemProvider::came_in_clear`:
+     * not a local echo, not undecryptable, no encryption info). Read for those two only; false for anything else.
+     */
+    val cameInClear: Boolean = false,
 ) {
     fun inReplyTo(): InReplyTo? {
         return (content as? MessageContent)?.inReplyTo
@@ -58,7 +65,15 @@ data class EventTimelineItem(
         is StickerContent -> content.threadInfo
         is UnableToDecryptContent -> content.threadInfo
         is RedactedContent -> content.threadInfo
-        else -> null
+        is RoomMembershipContent,
+        is ProfileChangeContent,
+        is StateContent,
+        is FailedToParseMessageLikeContent,
+        is FailedToParseStateContent,
+        is LiveLocationContent,
+        LegacyCallInviteContent,
+        is CallNotifyContent,
+        UnknownContent -> null
     }
 
     fun hasNotLoadedInReplyTo(): Boolean {

@@ -6,8 +6,8 @@
 
 package io.element.android.features.spiralpost.impl.start
 
-import androidx.compose.runtime.MutableState
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.element.android.features.spiralpost.api.SpiralAppArtifactStore
 import io.element.android.features.spiralpost.api.SpiralArtifactOutcome
 import io.element.android.features.spiralpost.api.SpiralChangeRequest
@@ -18,10 +18,8 @@ import io.element.android.features.spiralpost.api.SpiralRefusalAnswer
 import io.element.android.features.spiralpost.api.SpiralSeed
 import io.element.android.features.spiralpost.api.SpiralThreadOpeners
 import io.element.android.features.spiralpost.api.SpiralThreadStart
+import io.element.android.features.startchat.api.AgentChatAnswer
 import io.element.android.features.startchat.api.AgentChatNotGivenBackException
-import io.element.android.features.startchat.api.ConfirmingStartDmWithMatrixUser
-import io.element.android.features.startchat.test.FakeStartDMAction
-import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -34,20 +32,23 @@ import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.spiral.events.SpiralEventWithRelations
 import io.element.android.libraries.matrix.api.spiral.events.SpiralRawSendException
 import io.element.android.libraries.matrix.api.spiral.events.SpiralRelationType
+import io.element.android.libraries.matrix.api.spiral.media.SpiralEncryptedUpload
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppArtifact
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppOrigin
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostAction
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedSeed
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostAgentDm
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOriginCheck
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralRequestMember
-import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedCheck
-import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedRefusal
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedRefusedException
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.aRoomMember
+import io.element.android.libraries.matrix.test.spiral.FakeSpiralClient
 import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoom
 import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoomEvents
 import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
@@ -77,7 +78,17 @@ class DefaultSpiralPostThreadStarterTest {
     private var requestContent: (RequestContentCall) -> String? = { "root" }
     private var seedContent: (SeedContentCall) -> String? = { "seed" }
     private val seedChecks = mutableListOf<SeedCheckCall>()
-    private var seedCheck: () -> SpiralSeedCheck = { SpiralSeedCheck.Ok }
+    private var seedCheck: () -> SpiralSeedRefusal? = { null }
+    private val seedPacks = mutableListOf<String>()
+    private val packedSeed = SpiralPackedSeed(byteArrayOf(9, 9), "ss")
+    private var seedPack: () -> Result<SpiralPackedSeed> = { Result.success(packedSeed) }
+    private val fileChecks = mutableListOf<Pair<String, String>>()
+    private var seedFileCheck: () -> SpiralSeedRefusal? = { null }
+
+    /** Each upload's bytes, and how many messages had gone into the DM before it. */
+    private val uploads = mutableListOf<Pair<ByteArray, Int>>()
+    private var upload: () -> Result<SpiralEncryptedUpload> = { Result.success(SpiralEncryptedUpload("mxc://server.org/seed", SEED_FILE)) }
+    private var ownServer: () -> Result<String> = { Result.success("server.org") }
     private var threadText: (String) -> String? = { "words" }
     private val originChecks = mutableListOf<OriginCheckCall>()
     private var originAnswer: SpiralPostOriginCheck = SpiralPostOriginCheck.Thread
@@ -97,6 +108,14 @@ class DefaultSpiralPostThreadStarterTest {
         seedCheckResult = {
             seedChecks += it
             seedCheck()
+        },
+        seedPackResult = {
+            seedPacks += it
+            seedPack()
+        },
+        seedFileCheckResult = { fileJson, server ->
+            fileChecks += fileJson to server
+            seedFileCheck()
         },
         threadTextResult = { root, inReplyTo, text ->
             assertThat(root).isEqualTo(rootId.value)
@@ -158,7 +177,15 @@ class DefaultSpiralPostThreadStarterTest {
         )
     }
 
-    private fun TestScope.client(dm: FakeJoinedRoom? = dm()) = FakeMatrixClient().apply {
+    private fun TestScope.client(dm: FakeJoinedRoom? = dm()) = FakeMatrixClient(
+        spiral = FakeSpiralClient(
+            ownServerNameResult = { ownServer() },
+            uploadEncryptedMediaResult = { bytes ->
+                uploads += bytes to dmSends.size
+                upload()
+            },
+        ),
+    ).apply {
         givenFindDmResult(Result.success(dmId))
         givenGetRoomResult(dmId, dm)
     }
@@ -166,11 +193,14 @@ class DefaultSpiralPostThreadStarterTest {
     /** The person's own agent's DM, as its read model names it: the owner DM, for an origin's check. */
     private val namedDms: suspend () -> Result<List<SpiralPostAgentDm>> = { Result.success(listOf(SpiralPostAgentDm(agent.value, dmId.value))) }
 
-    /** The agents Message was asked for, and whether it was let create a DM. */
-    private val messageLookups = mutableListOf<Pair<UserId, Boolean>>()
+    /** The agents Message's lookup was asked for. */
+    private val messageLookups = mutableListOf<UserId>()
 
-    /** What Message answers for the agent: by default, the DM [dmId]. */
-    private var message: (MutableState<AsyncAction<RoomId>>) -> Unit = { it.value = AsyncAction.Success(dmId) }
+    /** Whether each lookup waited for an invite to reach the device. */
+    private val lookupWaits = mutableListOf<Boolean>()
+
+    /** What Message's lookup answers for the agent: by default, the DM [dmId]. */
+    private var message: () -> AgentChatAnswer? = { AgentChatAnswer.Open(dmId) }
 
     private fun starter(client: FakeMatrixClient) = DefaultSpiralPostThreadStarter(
         client,
@@ -178,9 +208,10 @@ class DefaultSpiralPostThreadStarterTest {
         artifactStore,
         FakeStringProvider("s:"),
         SpiralAppLanguage { "uk" },
-        FakeStartDMAction { user, createIfDmDoesNotExist, state ->
-            messageLookups += user.userId to createIfDmDoesNotExist
-            message(state)
+        { user, waitsForAnInvite ->
+            messageLookups += user
+            lookupWaits += waitsForAnInvite
+            message()
         },
     )
 
@@ -207,11 +238,13 @@ class DefaultSpiralPostThreadStarterTest {
     }
 
     @Test
-    fun `the thread goes into the DM Message opens with the agent, which is never let make one`() = runTest {
+    fun `the thread goes into the DM Message opens with the agent`() = runTest {
         val start = starter(client()).start(agent, group(), SpiralThreadOpeners(), sheet = null)
 
         assertThat(start).isEqualTo(SpiralThreadStart.Opened(dmRoomId = dmId, threadRoot = rootId, notice = null))
-        assertThat(messageLookups).containsExactly(agent to false)
+        assertThat(messageLookups).containsExactly(agent)
+        // The platform's invite is taken from its answer, not waited for on the device, as iOS's postThreadDM
+        assertThat(lookupWaits).containsExactly(false)
     }
 
     @Test
@@ -281,6 +314,63 @@ class DefaultSpiralPostThreadStarterTest {
     }
 
     @Test
+    fun `a DM the platform has just invited the person back to is an invite to accept, before the sync brings it`() = runTest {
+        // Left on the device, or forgotten: the re-invite's answer is enough, as iOS's postThreadDM (RELEASE-1.0.5, slow connection)
+        message = { AgentChatAnswer.Open(dmId, isPlatformInvite = true) }
+        for (membership in listOf(CurrentUserMembership.LEFT, null)) {
+            val joined = mutableListOf<RoomId>()
+            val created = mutableListOf<UserId>()
+
+            val start = starter(dmClient(membership, joined, created)).start(agent, group(), SpiralThreadOpeners(), sheet = null)
+
+            assertThat(start).isEqualTo(SpiralThreadStart.AcceptInvite(dmId))
+            assertThat(joined).isEmpty()
+            assertThat(created).isEmpty()
+            assertThat(requests).isEmpty()
+            assertThat(dmSends).isEmpty()
+        }
+    }
+
+    @Test
+    fun `a DM the platform says is an invite is one to accept, though the device still holds it joined`() = runTest {
+        // The person left on another device; this one's sync hasn't caught up, and its room would take the root (iOS checks the answer first)
+        message = { AgentChatAnswer.Open(dmId, isPlatformInvite = true) }
+        val joined = mutableListOf<RoomId>()
+        val client = dmClient(CurrentUserMembership.JOINED, joined, mutableListOf()).apply { givenGetRoomResult(dmId, dm()) }
+
+        val start = starter(client).start(agent, group(), SpiralThreadOpeners(), sheet = null)
+
+        assertThat(start).isEqualTo(SpiralThreadStart.AcceptInvite(dmId))
+        assertThat(joined).isEmpty()
+        assertThat(requests).isEmpty()
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
+    fun `change without an origin, after the person left the agent's DM, asks for the accept of the platform's invite`() = runTest {
+        message = { AgentChatAnswer.Open(dmId, isPlatformInvite = true) }
+        val joined = mutableListOf<RoomId>()
+        val created = mutableListOf<UserId>()
+
+        val start = starter(dmClient(CurrentUserMembership.LEFT, joined, created))
+            .change(aChange(), group(), personalAgents = { Result.success(listOf(agent)) }, agentDms = namedDms, sheet = null)
+
+        assertThat(start).isEqualTo(SpiralChangeStart.AcceptInvite(dmId))
+        assertThat(joined).isEmpty()
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
+    fun `change without an origin whose DM the platform didn't give back says why, with whether to retry`() = runTest {
+        message = { AgentChatAnswer.Failed(AgentChatNotGivenBackException(messageResId = 7, canRetry = true)) }
+
+        val start = starter(client()).change(aChange(), group(), personalAgents = { Result.success(listOf(agent)) }, agentDms = namedDms, sheet = null)
+
+        assertThat(start).isEqualTo(SpiralChangeStart.DmNotGiven(7, canRetry = true))
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
     fun `a DM the person left, or one not on the device, is neither joined nor replaced, and the start fails`() = runTest {
         for (membership in listOf(CurrentUserMembership.LEFT, null)) {
             val joined = mutableListOf<RoomId>()
@@ -296,11 +386,45 @@ class DefaultSpiralPostThreadStarterTest {
     }
 
     @Test
+    fun `an agent the lookup doesn't answer for starts in the device's joined DM with it, never a new one`() = runTest {
+        // Message's lookup has no answer (not this platform's agent, or someone else's): the chat is found as with a person
+        message = { null }
+        val device = RoomId("!device:server.org")
+        val client = client().apply {
+            givenFindDmResult(Result.success(device))
+            givenGetRoomResult(device, dm(roomId = device))
+            createDmResult = { _, _ -> error("No DM is made for a thread") }
+        }
+
+        val start = starter(client).start(agent, group(), SpiralThreadOpeners(), sheet = null)
+
+        assertThat(start).isEqualTo(SpiralThreadStart.Opened(dmRoomId = device, threadRoot = rootId, notice = null))
+    }
+
+    @Test
     fun `Message finding no DM it may open fails the start, and no DM is made`() = runTest {
-        // Not one of the person's agents by the store, and no DM with it on the device: Message, not let create, asks to confirm one
-        message = { it.value = ConfirmingStartDmWithMatrixUser(MatrixUser(agent), isUserIdentityUnknown = false) }
+        // Message's lookup has no answer, and the device has no DM with the agent: Message would create one, which a thread never does
+        message = { null }
         val created = mutableListOf<UserId>()
         val client = client().apply {
+            givenFindDmResult(Result.success(null))
+            createDmResult = { user, _ ->
+                created += user
+                Result.success(dmId)
+            }
+        }
+
+        assertThat(starter(client).start(agent, group(), SpiralThreadOpeners(), sheet = null)).isEqualTo(SpiralThreadStart.Failed)
+        assertThat(created).isEmpty()
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
+    fun `a failed read of the device's DM fails the start, never taken as no DM to make one`() = runTest {
+        message = { null }
+        val created = mutableListOf<UserId>()
+        val client = client().apply {
+            givenFindDmResult(Result.failure(IllegalStateException("store closed")))
             createDmResult = { user, _ ->
                 created += user
                 Result.success(dmId)
@@ -314,15 +438,19 @@ class DefaultSpiralPostThreadStarterTest {
 
     @Test
     fun `a DM the platform doesn't give back says why, in Message's words, and sends nothing`() = runTest {
-        message = { it.value = AsyncAction.Failure(AgentChatNotGivenBackException(messageResId = 7, canRetry = false)) }
+        for (canRetry in listOf(true, false)) {
+            message = { AgentChatAnswer.Failed(AgentChatNotGivenBackException(messageResId = 7, canRetry = canRetry)) }
 
-        assertThat(starter(client()).start(agent, group(), SpiralThreadOpeners(), sheet = null)).isEqualTo(SpiralThreadStart.DmNotGiven(7))
+            val start = starter(client()).start(agent, group(), SpiralThreadOpeners(), sheet = null)
+
+            assertThat(start).isEqualTo(SpiralThreadStart.DmNotGiven(7, canRetry = canRetry))
+        }
         assertThat(dmSends).isEmpty()
     }
 
     @Test
     fun `any other failure of Message fails the start`() = runTest {
-        message = { it.value = AsyncAction.Failure(IllegalStateException("offline")) }
+        message = { AgentChatAnswer.Failed(IllegalStateException("offline")) }
 
         assertThat(starter(client()).start(agent, group(), SpiralThreadOpeners(), sheet = null)).isEqualTo(SpiralThreadStart.Failed)
         assertThat(dmSends).isEmpty()
@@ -348,11 +476,57 @@ class DefaultSpiralPostThreadStarterTest {
     }
 
     @Test
+    fun `a roster in hand whose only person is the requester is loaded, and its failed load sends no root (iOS 58681e9661)`() = runTest {
+        // Three in hand, one person: an invited guest, this server's agent and a service member are no people of the root
+        val inHand = persistentListOf(
+            alice,
+            aRoomMember(UserId("@carol:server.org"), displayName = "Carol", membership = RoomMembershipState.INVITE),
+            aRoomMember(UserId("@assistant-alice:server.org"), displayName = "Alice's assistant"),
+            aRoomMember(UserId("@bot:server.org"), displayName = "Bot", isServiceMember = true),
+        )
+        var loads = 0
+        val room = roomOfOne {
+            loads++
+            givenRoomMembersState(RoomMembersState.Error(IllegalStateException("offline"), inHand))
+        }.apply { givenRoomMembersState(RoomMembersState.Ready(inHand)) }
+
+        assertThat(starter(client()).start(agent, room, SpiralThreadOpeners(), sheet = null)).isEqualTo(SpiralThreadStart.Failed)
+        assertThat(loads).isEqualTo(1)
+        assertThat(requests).isEmpty()
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
+    fun `a roster in hand with another person goes on without a load`() = runTest {
+        val bob = aRoomMember(UserId("@bob:server.org"), displayName = "Bob")
+        var loads = 0
+        val room = roomOfOne { loads++ }.apply { givenRoomMembersState(RoomMembersState.Ready(persistentListOf(alice, bob))) }
+
+        assertThat(starter(client()).start(agent, room, SpiralThreadOpeners(), sheet = null)).isInstanceOf(SpiralThreadStart.Opened::class.java)
+        assertThat(loads).isEqualTo(0)
+        assertThat(requests.single().members).containsExactly(SpiralRequestMember("@alice:server.org", "Alice"), SpiralRequestMember("@bob:server.org", "Bob"))
+    }
+
+    @Test
     fun `a roster of one whose load doesn't land sends no root either`() = runTest {
         // A load already running returns at once, the roster still pending; it never lands here
         val room = roomOfOne { givenRoomMembersState(RoomMembersState.Pending(persistentListOf(alice))) }
 
         assertThat(starter(client()).start(agent, room, SpiralThreadOpeners(), sheet = null)).isEqualTo(SpiralThreadStart.Failed)
+        assertThat(requests).isEmpty()
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
+    fun `a roster that can't be read uploads no seed's file, and the start fails as before`() = runTest {
+        // The people are read before the file goes up: a stop here must leave no file nobody names
+        val room = roomOfOne { givenRoomMembersState(RoomMembersState.Error(IllegalStateException("offline"), persistentListOf(alice))) }
+
+        val start = starter(client()).start(agent, room, SpiralThreadOpeners(seed = SpiralSeed("Poll", "1:1", source = "code")), sheet = null)
+
+        assertThat(start).isEqualTo(SpiralThreadStart.Failed)
+        assertThat(uploads).isEmpty()
+        assertThat(fileChecks).isEmpty()
         assertThat(requests).isEmpty()
         assertThat(dmSends).isEmpty()
     }
@@ -396,7 +570,7 @@ class DefaultSpiralPostThreadStarterTest {
         assertThat(start).isEqualTo(SpiralThreadStart.Opened(dmId, rootId, notice = null))
         assertThat(dmSends).containsExactly("root", "marker:\$live@\$root", "seed", "words").inOrder()
         assertThat(seeds.single()).isEqualTo(
-            SeedContentCall(rootId.value, rootId.value, "s:Poll", "Poll", "4:3", "code", "make it blue")
+            SeedContentCall(rootId.value, rootId.value, "s:Poll", "Poll", "4:3", "ss", SEED_FILE, "server.org", "make it blue")
         )
     }
 
@@ -406,14 +580,15 @@ class DefaultSpiralPostThreadStarterTest {
 
         starter(client()).start(agent, group(), SpiralThreadOpeners(seed = seed), sheet = null)
 
-        assertThat(seedChecks.single()).isEqualTo(SeedCheckCall("s:Poll", "Poll", "4:3", "code", "make it blue"))
+        assertThat(seedPacks.single()).isEqualTo("code")
+        assertThat(seedChecks.single()).isEqualTo(SeedCheckCall("s:Poll", "Poll", "4:3", "make it blue"))
         val sent = seeds.single()
-        assertThat(SeedCheckCall(sent.body, sent.title, sent.aspect, sent.source, sent.asks)).isEqualTo(seedChecks.single())
+        assertThat(SeedCheckCall(sent.body, sent.title, sent.aspect, sent.asks)).isEqualTo(seedChecks.single())
     }
 
     @Test
     fun `a seed too large for an encrypted event sends nothing at all, the root neither, and makes no DM`() = runTest {
-        seedCheck = { SpiralSeedCheck.TooLarge }
+        seedCheck = { SpiralSeedRefusal.TooLarge }
         val dmsCreated = mutableListOf<UserId>()
         val client = client().apply {
             givenFindDmResult(Result.success(null))
@@ -458,7 +633,7 @@ class DefaultSpiralPostThreadStarterTest {
 
     @Test
     fun `change of a post whose code is too large to seed sends nothing and says so`() = runTest {
-        seedCheck = { SpiralSeedCheck.TooLarge }
+        seedCheck = { SpiralSeedRefusal.TooLarge }
 
         val start = starter(
             client()
@@ -469,16 +644,94 @@ class DefaultSpiralPostThreadStarterTest {
     }
 
     @Test
-    fun `a seed with no code goes on as before, refused after the root`() = runTest {
-        seedCheck = { SpiralSeedCheck.NoCode }
-        seedContent = { null }
+    fun `a seed with no code sends nothing, uploads nothing, and says the code wasn't sent`() = runTest {
+        seedPack = { Result.failure(SpiralSeedRefusedException(SpiralSeedRefusal.NoCode)) }
 
         val start = starter(
             client()
-        ).start(agent, group(), SpiralThreadOpeners(seed = SpiralSeed("Poll", "1:1", source = "")), sheet = null)
+        ).start(agent, group(), SpiralThreadOpeners(seed = SpiralSeed("Poll", "1:1", source = ""), words = "hi"), sheet = null)
 
-        assertThat(start).isEqualTo(SpiralThreadStart.Opened(dmId, rootId, SpiralOpenerNotice.CodeNotSent))
-        assertThat(dmSends).containsExactly("root")
+        assertThat(start).isEqualTo(SpiralThreadStart.CodeNotSent)
+        assertThat(dmSends).isEmpty()
+        assertThat(uploads).isEmpty()
+        assertThat(messageLookups).isEmpty()
+    }
+
+    @Test
+    fun `code past what a seed carries is too large before anything, the DM's lookup included`() = runTest {
+        seedPack = { Result.failure(SpiralSeedRefusedException(SpiralSeedRefusal.SourceTooLarge(65_537))) }
+
+        val start = starter(client()).start(agent, group(), SpiralThreadOpeners(seed = SpiralSeed("Poll", "1:1", source = "-".repeat(65_537))), sheet = null)
+
+        assertThat(start).isEqualTo(SpiralThreadStart.TooLarge)
+        assertThat(seedChecks).isEmpty()
+        assertThat(dmSends).isEmpty()
+        assertThat(uploads).isEmpty()
+        assertThat(messageLookups).isEmpty()
+    }
+
+    @Test
+    fun `a seed's file goes up before anything is said, and the seed names it on the session's own server`() = runTest {
+        val seed = SpiralSeed(title = "Poll", aspect = "1:1", source = "code")
+
+        val start = starter(client()).start(agent, group(), SpiralThreadOpeners(seed = seed, words = "hi"), sheet = null)
+
+        assertThat(start).isEqualTo(SpiralThreadStart.Opened(dmId, rootId, notice = null))
+        // The packed bytes, uploaded with nothing in the DM yet; then the file checked as the seed will name it
+        assertThat(uploads.single().first).isSameInstanceAs(packedSeed.packed)
+        assertThat(uploads.single().second).isEqualTo(0)
+        assertThat(fileChecks.single()).isEqualTo(SEED_FILE to "server.org")
+        assertThat(dmSends).containsExactly("root", "seed", "words").inOrder()
+        assertThat(seeds.single().sha256).isEqualTo("ss")
+        assertThat(seeds.single().fileJson).isEqualTo(SEED_FILE)
+        assertThat(seeds.single().ownServer).isEqualTo("server.org")
+    }
+
+    @Test
+    fun `a DM still an invite uploads nothing`() = runTest {
+        val start = starter(dmClient(CurrentUserMembership.INVITED, mutableListOf(), mutableListOf()))
+            .start(agent, group(), SpiralThreadOpeners(seed = SpiralSeed("Poll", "1:1", source = "code")), sheet = null)
+
+        assertThat(start).isEqualTo(SpiralThreadStart.AcceptInvite(dmId))
+        assertThat(seedPacks).hasSize(1)
+        assertThat(uploads).isEmpty()
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
+    fun `an upload that fails, a file Rust refuses, or no server name leave no root and say the code wasn't sent`() = runTest {
+        val seed = SpiralSeed(title = "Poll", aspect = "1:1", source = "code")
+        val cases = listOf<Pair<String, () -> Unit>>(
+            "upload" to { upload = { Result.failure(IllegalStateException("offline")) } },
+            "file check" to { seedFileCheck = { SpiralSeedRefusal.BadFile } },
+            "server name" to { ownServer = { Result.failure(IllegalStateException("no user id")) } },
+        )
+        for ((name, breakIt) in cases) {
+            upload = { Result.success(SpiralEncryptedUpload("mxc://server.org/seed", SEED_FILE)) }
+            seedFileCheck = { null }
+            ownServer = { Result.success("server.org") }
+            breakIt()
+            dmSends.clear()
+            requests.clear()
+
+            val start = starter(client()).start(agent, group(), SpiralThreadOpeners(seed = seed, words = "hi"), sheet = null)
+
+            assertWithMessage(name).that(start).isEqualTo(SpiralThreadStart.CodeNotSent)
+            assertWithMessage(name).that(dmSends).isEmpty()
+            assertWithMessage(name).that(requests).isEmpty()
+        }
+    }
+
+    @Test
+    fun `change whose seed can't go says the code wasn't sent`() = runTest {
+        upload = { Result.failure(IllegalStateException("offline")) }
+
+        val start = starter(
+            client()
+        ).change(aChange(), group(), personalAgents = { Result.success(listOf(agent)) }, agentDms = namedDms, sheet = null)
+
+        assertThat(start).isEqualTo(SpiralChangeStart.CodeNotSent)
+        assertThat(dmSends).isEmpty()
     }
 
     @Test
@@ -617,7 +870,7 @@ class DefaultSpiralPostThreadStarterTest {
         assertThat(start).isEqualTo(SpiralChangeStart.Opened(SpiralThreadStart.Opened(dmId, rootId, notice = null)))
         assertThat(originSends).isEmpty()
         assertThat(dmSends).containsExactly("root", "marker:\$live@\$root", "seed").inOrder()
-        assertThat(seeds.single().source).isEqualTo("export default () => null")
+        assertThat(seedPacks.single()).isEqualTo("export default () => null")
     }
 
     @Test
@@ -702,7 +955,7 @@ class DefaultSpiralPostThreadStarterTest {
 
         assertThat(start).isEqualTo(SpiralChangeStart.Opened(SpiralThreadStart.Opened(dmId, rootId, notice = null)))
         assertThat(dmSends).containsExactly("root", "marker:\$live@\$root", "seed").inOrder()
-        assertThat(seeds.single().source).isEqualTo("export default () => null")
+        assertThat(seedPacks.single()).isEqualTo("export default () => null")
         assertThat(seeds.single().title).isEqualTo("Poll")
     }
 
@@ -740,5 +993,35 @@ class DefaultSpiralPostThreadStarterTest {
         assertThat(dmSends).isEmpty()
     }
 
+    @Test
+    fun `change of a post whose file the server no longer has says so, nothing asked or sent (D10)`() = runTest {
+        artifactOutcome = SpiralArtifactOutcome.NotFound
+
+        val start = starter(
+            client()
+        ).change(aChange(), group(), personalAgents = { error("Not expected") }, agentDms = { error("Not expected") }, sheet = null)
+
+        assertThat(start).isEqualTo(SpiralChangeStart.FileGone)
+        assertThat(dmSends).isEmpty()
+    }
+
+    @Test
+    fun `change of a post whose bytes were refused or too large stays a failure`() = runTest {
+        for (outcome in listOf(SpiralArtifactOutcome.Refused, SpiralArtifactOutcome.TooLarge(3_000_000))) {
+            artifactOutcome = outcome
+
+            val start = starter(
+                client()
+            ).change(aChange(), group(), personalAgents = { error("Not expected") }, agentDms = { error("Not expected") }, sheet = null)
+
+            assertThat(start).isEqualTo(SpiralChangeStart.Failed)
+        }
+    }
+
     private fun aChange() = SpiralChangeRequest(eventId = EventId("\$live"), title = "Poll", sha256 = "aa", source = MediaSource("mxc://server.org/a"))
+
+    private companion object {
+        /** An upload's `EncryptedFile`, as the SDK writes it; its key is the test's own. */
+        const val SEED_FILE = """{"v":"v2","url":"mxc://server.org/seed","key":{"k":"test"},"iv":"iv","hashes":{"sha256":"h"}}"""
+    }
 }

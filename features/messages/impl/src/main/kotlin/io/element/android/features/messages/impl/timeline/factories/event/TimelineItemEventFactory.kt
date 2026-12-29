@@ -12,6 +12,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.features.messages.impl.spiral.rows.ContentMemo
+import io.element.android.features.messages.impl.spiral.rows.withAiNotice
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
 import io.element.android.features.messages.impl.timeline.model.AggregatedReaction
@@ -112,7 +113,7 @@ class TimelineItemEventFactory(
             senderAvatar = senderAvatarData,
             // AGENT-PLATFORM: the content made from an equal event is reused
             content = contentMemo.get(currentTimelineItem.uniqueId, currentTimelineItem.event) {
-                spiralContent ?: contentFactory.create(currentTimelineItem.event)
+                spiralContent ?: contentFactory.create(currentTimelineItem.event).withAiNotice(currentTimelineItem.event, matrixClient.sessionId)
             },
             isMine = currentTimelineItem.event.isOwn,
             isEditable = currentTimelineItem.event.isEditable,

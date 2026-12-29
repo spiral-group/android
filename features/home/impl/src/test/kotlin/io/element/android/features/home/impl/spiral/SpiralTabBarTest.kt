@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -19,7 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -32,6 +36,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -72,6 +77,7 @@ class SpiralTabBarTest : RobolectricTest() {
         val names = mapOf(
             HomeTab.Chats to R.string.screen_home_tab_chats,
             HomeTab.Feed to SpiralStrings.screen_home_tab_feed,
+            HomeTab.Calls to SpiralStrings.screen_home_tab_calls,
             HomeTab.Agents to SpiralStrings.screen_home_tab_agents,
             HomeTab.Settings to CommonStrings.common_settings,
         )
@@ -111,6 +117,7 @@ class SpiralTabBarTest : RobolectricTest() {
             HomeTab.Chats to true,
             HomeTab.Agents to false,
             HomeTab.Feed to true,
+            HomeTab.Calls to false,
             HomeTab.Settings to false,
         ).forEach { (tab, hasButton) ->
             selectedTab = tab
@@ -165,7 +172,7 @@ class SpiralTabBarTest : RobolectricTest() {
         setContent {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 SpiralTabBar(
-                    tabs = aHomeTabItemList(),
+                    tabs = aHomeTabItemList(fourTabs),
                     selectedTab = selectedTab,
                     currentUser = aMatrixUser(),
                     onTabClick = {},
@@ -215,7 +222,7 @@ class SpiralTabBarTest : RobolectricTest() {
         setContent {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 SpiralTabBar(
-                    tabs = aHomeTabItemList(),
+                    tabs = aHomeTabItemList(fourTabs),
                     selectedTab = selectedTab,
                     currentUser = aMatrixUser(),
                     onTabClick = {},
@@ -236,6 +243,37 @@ class SpiralTabBarTest : RobolectricTest() {
     }
 
     @Test
+    fun `five tabs come closer as the button comes, and nothing leaves the screen on the way`() = runAndroidComposeUiTest<ComponentActivity> {
+        var selectedTab by mutableStateOf(HomeTab.Calls)
+        setContent {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                SpiralTabBar(
+                    tabs = aHomeTabItemList(),
+                    selectedTab = selectedTab,
+                    currentUser = aMatrixUser(),
+                    onTabClick = {},
+                    onFabClick = {},
+                )
+            }
+        }
+        fun lefts() = HomeTab.entries.map { onNodeWithTag(it.testTag).getBoundsInRoot().left.value }
+        listOf(HomeTab.Chats, HomeTab.Calls).forEach { next ->
+            val start = lefts()
+            mainClock.autoAdvance = false
+            selectedTab = next
+            Snapshot.sendApplyNotifications()
+            waitForIdle()
+            val frames = List(25) {
+                mainClock.advanceTimeByFrame()
+                lefts()
+            }
+            HomeTab.entries.indices.forEach { tab -> assertSlides(start[tab], frames.map { it[tab] }, rounding = 1f) }
+            assertThat(frames.minOf { it.first() }).isAtLeast(16f)
+            mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun `a badge leaves the glyph in sight and stays in the bar`() = runAndroidComposeUiTest<ComponentActivity> {
         setTabBar(tabs = aHomeTabItemList(listOf(HomeTab.Chats), badgeCount = 130))
         val item = onNodeWithTag(HomeTab.Chats.testTag).getBoundsInRoot()
@@ -249,10 +287,11 @@ class SpiralTabBarTest : RobolectricTest() {
         assertThat((item.top - badge.top).value).isAtMost(8f)
     }
 
-    private fun assertSlides(start: Float, positions: List<Float>) {
+    /** With [rounding], a step may go back that far: three widths change at once, and each is rounded to a pixel. */
+    private fun assertSlides(start: Float, positions: List<Float>, rounding: Float = 0f) {
         val steps = (listOf(start) + positions).zipWithNext { a, b -> b - a }
         val isForward = positions.last() > start
-        assertThat(steps.all { if (isForward) it >= 0f else it <= 0f }).isTrue()
+        assertThat(steps.all { if (isForward) it >= -rounding else it <= rounding }).isTrue()
         // A jump would be all of the way in one frame
         assertThat(steps.maxOf { abs(it) }).isLessThan(12f)
         assertThat(steps.count { it != 0f }).isGreaterThan(6)
@@ -282,31 +321,93 @@ class SpiralTabBarTest : RobolectricTest() {
 
     @Test
     fun `four tabs and the button fit at 360 dp, with a gap between the tabs`() = runAndroidComposeUiTest<ComponentActivity> {
-        setCenteredTabBar()
-        assertFits(width = 360, gap = 4)
+        setCenteredTabBar(tabs = aHomeTabItemList(fourTabs))
+        assertFits(tabs = fourTabs, width = 360, gap = 4)
     }
 
     @Config(qualifiers = "w320dp-h640dp")
     @Test
     fun `four tabs and the button fit at 320 dp, without a gap`() = runAndroidComposeUiTest<ComponentActivity> {
+        setCenteredTabBar(tabs = aHomeTabItemList(fourTabs))
+        assertFits(tabs = fourTabs, width = 320, gap = 0)
+    }
+
+    @Config(qualifiers = "w411dp-h800dp")
+    @Test
+    fun `five tabs and the button have the design's gaps at 411 dp`() = runAndroidComposeUiTest<ComponentActivity> {
         setCenteredTabBar()
-        assertFits(width = 320, gap = 0)
+        assertFits(width = 411, gap = 4)
+        onNodeWithTag(HomeTab.Chats.testTag).assertWidthIsEqualTo(56.dp)
     }
 
-    private fun AndroidComposeUiTest<ComponentActivity>.assertFits(width: Int, gap: Int) {
+    @Test
+    fun `five tabs and the button fit at 360 dp, closer together`() = runAndroidComposeUiTest<ComponentActivity> {
+        setCenteredTabBar()
+        assertFits(width = 360, gap = 0)
+    }
+
+    @Config(qualifiers = "w320dp-h640dp")
+    @Test
+    fun `five tabs and the button fit at 320 dp, each as wide as a finger needs`() = runAndroidComposeUiTest<ComponentActivity> {
+        setCenteredTabBar()
+        assertFits(width = 320, gap = 0, margin = 4)
+    }
+
+    @Test
+    fun `five tabs without the button have the design's gaps at 360 dp`() = runAndroidComposeUiTest<ComponentActivity> {
+        setCenteredTabBar(selectedTab = HomeTab.Calls)
         val tabs = HomeTab.entries.map { onNodeWithTag(it.testTag).getBoundsInRoot() }
-        // The toolbar's edge is 8 dp before the first tab at least
-        assertThat((tabs.first().left - 8.dp).value).isAtLeast(8f)
-        assertThat(onNodeWithTag(TestTags.floatingActionButton.value).getBoundsInRoot().right).isAtMost((width - 8).dp)
-        tabs.zipWithNext { left, right -> assertThat((right.left - left.right).value).isWithin(0.6f).of(gap.toFloat()) }
+        tabs.forEach { assertThat((it.right - it.left).value).isWithin(0.6f).of(56f) }
+        tabs.zipWithNext { left, right -> assertThat((right.left - left.right).value).isWithin(0.6f).of(4f) }
     }
 
-    private fun AndroidComposeUiTest<ComponentActivity>.setCenteredTabBar() {
+    @Config(qualifiers = "w320dp-h640dp", fontScale = 2f)
+    @Test
+    fun `at 200 percent text five tabs still fit at 320 dp, and a badge moves nothing`() = runAndroidComposeUiTest<ComponentActivity> {
+        var badgeCount by mutableIntStateOf(0)
         setContent {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 SpiralTabBar(
-                    tabs = aHomeTabItemList(),
+                    tabs = aHomeTabItemList(badgeCount = badgeCount),
                     selectedTab = HomeTab.Chats,
+                    currentUser = aMatrixUser(),
+                    onTabClick = {},
+                    onFabClick = {},
+                )
+            }
+        }
+        assertFits(width = 320, gap = 0, margin = 4)
+        fun places() = HomeTab.entries.map { onNodeWithTag(it.testTag).getBoundsInRoot() }
+        val before = places()
+        badgeCount = 130
+        waitForIdle()
+        assertThat(places()).isEqualTo(before)
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertFits(
+        width: Int,
+        gap: Int,
+        tabs: List<HomeTab> = HomeTab.entries,
+        margin: Int = 8,
+    ) {
+        val places = tabs.map { onNodeWithTag(it.testTag).getBoundsInRoot() }
+        // The toolbar's edge is as far before the first tab as the margin, at least
+        assertThat((places.first().left - margin.dp).value).isAtLeast(margin.toFloat())
+        assertThat(onNodeWithTag(TestTags.floatingActionButton.value).getBoundsInRoot().right).isAtMost((width - margin).dp)
+        places.zipWithNext { left, right -> assertThat((right.left - left.right).value).isWithin(0.6f).of(gap.toFloat()) }
+        tabs.forEach { onNodeWithTag(it.testTag).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp) }
+        onNodeWithTag(TestTags.floatingActionButton.value).assertWidthIsAtLeast(56.dp)
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.setCenteredTabBar(
+        tabs: ImmutableList<HomeTabItem> = aHomeTabItemList(),
+        selectedTab: HomeTab = HomeTab.Chats,
+    ) {
+        setContent {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                SpiralTabBar(
+                    tabs = tabs,
+                    selectedTab = selectedTab,
                     currentUser = aMatrixUser(),
                     onTabClick = {},
                     onFabClick = {},
@@ -336,7 +437,9 @@ class SpiralTabBarTest : RobolectricTest() {
 
     @Test
     fun `the keyboard's focus shows the tab's name, and Esc hides it`() = runAndroidComposeUiTest<ComponentActivity> {
-        setTabBar(selectedTab = HomeTab.Settings)
+        val inputModeManager = setTabBar(selectedTab = HomeTab.Settings)
+        // As a hardware keyboard does: out of touch mode, where Compose 1.13 focuses no tab
+        runOnIdle { inputModeManager.requestInputMode(InputMode.Keyboard) }
         mainClock.autoAdvance = false
         val name = activity!!.getString(R.string.screen_home_tab_chats)
         onNodeWithText(name).assertDoesNotExist()
@@ -350,7 +453,9 @@ class SpiralTabBarTest : RobolectricTest() {
 
     @Test
     fun `the name leaves with the keyboard's focus, and the next tab's shows`() = runAndroidComposeUiTest<ComponentActivity> {
-        setTabBar(selectedTab = HomeTab.Settings)
+        val inputModeManager = setTabBar(selectedTab = HomeTab.Settings)
+        // As a hardware keyboard does: out of touch mode, where Compose 1.13 focuses no tab
+        runOnIdle { inputModeManager.requestInputMode(InputMode.Keyboard) }
         mainClock.autoAdvance = false
         val chats = activity!!.getString(R.string.screen_home_tab_chats)
         val feed = activity!!.getString(SpiralStrings.screen_home_tab_feed)
@@ -385,8 +490,10 @@ class SpiralTabBarTest : RobolectricTest() {
         selectedTab: HomeTab = HomeTab.Chats,
         onTabClick: (HomeTab) -> Unit = { lambdaError() },
         onFabClick: (HomeTabFab) -> Unit = { lambdaError() },
-    ) {
+    ): InputModeManager {
+        lateinit var inputModeManager: InputModeManager
         setContent {
+            inputModeManager = LocalInputModeManager.current
             SpiralTabBar(
                 tabs = tabs,
                 selectedTab = selectedTab,
@@ -395,9 +502,13 @@ class SpiralTabBarTest : RobolectricTest() {
                 onFabClick = onFabClick,
             )
         }
+        return inputModeManager
     }
 
     private companion object {
+        /** The bar of a build without the Calls tab. */
+        val fourTabs = HomeTab.entries - HomeTab.Calls
+
         // Long enough for the tooltip's fade, short of its 1.5 s on screen
         const val TOOLTIP_FADE_MILLIS = 400L
     }

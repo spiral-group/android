@@ -19,10 +19,12 @@ import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.simulateLongTask
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientDelegate
+import org.matrix.rustcomponents.sdk.ClientException
 import org.matrix.rustcomponents.sdk.ContentScanner
 import org.matrix.rustcomponents.sdk.CreateRoomParameters
 import org.matrix.rustcomponents.sdk.EncryptedUpload
 import org.matrix.rustcomponents.sdk.Encryption
+import org.matrix.rustcomponents.sdk.ErrorKind
 import org.matrix.rustcomponents.sdk.HomeserverCapabilities
 import org.matrix.rustcomponents.sdk.HomeserverLoginDetails
 import org.matrix.rustcomponents.sdk.IgnoredUsersListener
@@ -37,10 +39,12 @@ import org.matrix.rustcomponents.sdk.PresenceState
 import org.matrix.rustcomponents.sdk.ProfileListener
 import org.matrix.rustcomponents.sdk.PusherIdentifiers
 import org.matrix.rustcomponents.sdk.PusherKind
+import org.matrix.rustcomponents.sdk.Room
 import org.matrix.rustcomponents.sdk.RoomDirectorySearch
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SessionVerificationController
 import org.matrix.rustcomponents.sdk.SpaceService
+import org.matrix.rustcomponents.sdk.SpiralCallHistory
 import org.matrix.rustcomponents.sdk.SpiralPlatformConfig
 import org.matrix.rustcomponents.sdk.SpiralPlatformEffects
 import org.matrix.rustcomponents.sdk.SpiralPlatformSync
@@ -78,16 +82,19 @@ class FakeFfiClient(
     private val isUserStatusSupportedResult: () -> Boolean = { false },
     private val isProfilesSlidingSyncExtensionSupportedResult: () -> Boolean = { false },
     private val subscribeToOwnProfileResult: (ProfileListener) -> Unit = {},
-    private val getUrlResult: (String) -> ByteArray = { lambdaError() },
-    private val getMediaThumbnailResult: (MediaSource, ULong, ULong) -> ByteArray = { _, _, _ -> byteArrayOf() },
+    private val getMediaThumbnailResult: (MediaSource, ULong, ULong, Boolean) -> ByteArray = { _, _, _, _ -> byteArrayOf() },
     private val contentScannerResult: () -> ContentScanner = { FakeFfiContentScanner() },
     private val runSearchBackfillResult: (SearchBackfillStrategy) -> TaskHandle = { lambdaError() },
     private val closeResult: () -> Unit = {},
     private val setDelegateResult: (ClientDelegate?) -> Unit = {},
     private val ignoredUsersResult: () -> List<String> = { emptyList() },
     private val subscribeToIgnoredUsersResult: (IgnoredUsersListener) -> Unit = {},
+    private val deactivateAccountResult: (String, Boolean) -> Unit = { _, _ -> lambdaError() },
+    private val sessionVerificationController: SessionVerificationController = FakeFfiSessionVerificationController(),
     // AGENT-PLATFORM: from here on
-    private val getUserPresenceResult: (String) -> UserPresence = { lambdaError() },
+    private val getRoomResult: (String) -> Room? = { lambdaError() },
+    // By default the server answers: a refusal is an answer, which a sign-out asks for first
+    private val getUserPresenceResult: suspend (String) -> UserPresence = { throw ClientException.MatrixApi(ErrorKind.Forbidden, "M_FORBIDDEN", "no", null) },
     private val setPresenceResult: (PresenceState, Boolean) -> Unit = { _, _ -> lambdaError() },
     private val canSetProfileFieldResult: (String) -> Boolean = { lambdaError() },
     private val ownProfileFieldResult: (String) -> String? = { lambdaError() },
@@ -95,13 +102,17 @@ class FakeFfiClient(
     private val deleteOwnProfileFieldResult: (String) -> Unit = { lambdaError() },
     private val uploadEncryptedMediaResult: (ByteArray) -> EncryptedUpload = { lambdaError() },
     private val spiralPostArtifactFetchResult: (MediaSource) -> ByteArray = { lambdaError() },
+    private val userIdServerNameResult: () -> String = { lambdaError() },
     private val logoutResult: () -> Unit = { lambdaError() },
     private val spiralPlatformSyncResult: (SpiralPlatformConfig, String, SpiralPlatformEffects) -> SpiralPlatformSync = { _, _, _ -> lambdaError() },
+    private val spiralCallHistoryResult: () -> SpiralCallHistory? = { lambdaError() },
 ) : Client(NoHandle) {
     override fun userId(): String = userId
     override fun deviceId(): String = deviceId
     override fun homeserver(): String = homeserver
     override fun server(): String? = server
+    override fun getRoom(roomId: String): Room? = getRoomResult(roomId) // AGENT-PLATFORM
+    override fun userIdServerName(): String = userIdServerNameResult() // AGENT-PLATFORM: the seed file's own server
     override suspend fun notificationClient(processSetup: NotificationProcessSetup) = notificationClient
     override suspend fun getNotificationSettings(): NotificationSettings = notificationSettings
     override fun encryption(): Encryption = encryption
@@ -128,7 +139,7 @@ class FakeFfiClient(
     override suspend fun deletePusher(identifiers: PusherIdentifiers) = Unit
     override suspend fun clearCaches(syncService: SyncService?) = simulateLongTask { clearCachesResult() }
     override suspend fun setUtdDelegate(utdDelegate: UnableToDecryptDelegate) = withUtdHook(utdDelegate)
-    override suspend fun getSessionVerificationController(): SessionVerificationController = FakeFfiSessionVerificationController()
+    override suspend fun getSessionVerificationController(): SessionVerificationController = sessionVerificationController
     override suspend fun ignoredUsers(): List<String> = simulateLongTask { ignoredUsersResult() }
 
     override fun subscribeToIgnoredUsers(listener: IgnoredUsersListener): TaskHandle {
@@ -149,8 +160,8 @@ class FakeFfiClient(
         return getProfileResult(userId)
     }
 
-    override suspend fun getMediaThumbnail(mediaSource: MediaSource, width: ULong, height: ULong): ByteArray {
-        return getMediaThumbnailResult(mediaSource, width, height)
+    override suspend fun getMediaThumbnail(mediaSource: MediaSource, width: ULong, height: ULong, animated: Boolean): ByteArray {
+        return getMediaThumbnailResult(mediaSource, width, height, animated)
     }
 
     override suspend fun homeserverLoginDetails(): HomeserverLoginDetails {
@@ -189,10 +200,6 @@ class FakeFfiClient(
         setAccountDataResult(eventType, content)
     }
 
-    override suspend fun getUrl(url: String): ByteArray = simulateLongTask {
-        getUrlResult(url)
-    }
-
     override suspend fun contentScanner(): ContentScanner = simulateLongTask {
         contentScannerResult()
     }
@@ -219,8 +226,11 @@ class FakeFfiClient(
     override suspend fun logout() = simulateLongTask { logoutResult() }
 
     // AGENT-PLATFORM: Spiral's platform sync (R1)
+    override fun spiralCallHistory(): SpiralCallHistory? = spiralCallHistoryResult()
+
     override fun spiralPlatformSync(config: SpiralPlatformConfig, me: String, effects: SpiralPlatformEffects): SpiralPlatformSync =
         spiralPlatformSyncResult(config, me, effects)
 
     override fun close() = closeResult()
+    override suspend fun deactivateAccount(password: String, eraseData: Boolean) = deactivateAccountResult(password, eraseData)
 }

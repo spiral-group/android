@@ -23,12 +23,12 @@ data class FeedStanding(
     @SerialName("posts_today")
     val postsToday: Int,
     /**
-     * They accepted `rules_version`; posting answers `409 /errors/feed-rules-not-accepted` otherwise.
+     * They accepted `rules_version` or newer rules; posting answers `409 /errors/feed-rules-not-accepted` otherwise.
      */
     @SerialName("rules_accepted")
     val rulesAccepted: Boolean,
     /**
-     * The current feed rules version.
+     * The oldest feed rules version that is enough to post. Newer ones may be accepted too.
      */
     @SerialName("rules_version")
     val rulesVersion: String,

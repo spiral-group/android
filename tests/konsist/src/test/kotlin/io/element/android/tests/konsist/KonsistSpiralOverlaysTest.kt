@@ -23,7 +23,7 @@ class KonsistSpiralOverlaysTest {
     fun `the approval card, the AI consent (also over a tool's arm) and the invitation offer hide overlays, and nothing else does`() {
         val hiding = files
             .filter { it.name != "HideOverlays" }
-            .flatMap { file -> Regex("\\bHideOverlays\\(\\)").findAll(file.text).map { file.name } }
+            .flatMap { file -> Regex("""\bHideOverlays\(\)""").findAll(file.text).map { file.name } }
         assertThat(hiding).containsExactly("ApprovalView", "AiConsentView", "SpiralStartView")
     }
 
@@ -52,7 +52,7 @@ class KonsistSpiralOverlaysTest {
         // The retry of a decision that failed sends it again: Element's dialog takes no modifier on its buttons, so the protected one
         val alert = function("ApprovalView", "AlertDialog")
         assertThat(alert.substringBefore("ErrorDialog(")).contains("ObscuredTouchConfirmationDialog(")
-        assertThat(text("AiConsentView")).containsMatch("\\.dropObscuredTouches\\(obscuredTouches\\)\\s*\\.testTag\\(TestTags\\.spiralAiConsentAllow\\)")
+        assertThat(text("AiConsentView")).containsMatch("""\.dropObscuredTouches\(obscuredTouches\)\s*\.testTag\(TestTags\.spiralAiConsentAllow\)""")
         // The wrapper both dialogs use drops the obscured touch on its content: without it, their confirming taps would go through
         assertThat(function("ObscuredTouchConfirmationDialog", "ObscuredTouchConfirmationDialog"))
             .contains("BasicAlertDialog(modifier = modifier.dropObscuredTouches(notice)")

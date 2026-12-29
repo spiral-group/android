@@ -7,13 +7,17 @@
 package io.element.android.features.spiralcall.impl.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.features.spiralcall.core.CallEnd
 import io.element.android.features.spiralcall.core.CallFailure
@@ -23,6 +27,7 @@ import io.element.android.features.spiralcall.core.VideoSource
 import io.element.android.features.spiralcall.impl.audio.AudioRoute
 import io.element.android.features.spiralcall.impl.audio.AudioRoutes
 import io.element.android.features.spiralcall.impl.registry.WaitingRing
+import io.element.android.features.spiralcall.impl.ui.assistants.AssistantsUiState
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import kotlinx.collections.immutable.toImmutableList
@@ -75,12 +80,42 @@ class CallScreenStatePreviewParam : PreviewParameterProvider<CallScreenState> {
         ),
         aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), remoteVideo = PREVIEW_REMOTE, isRemoteVideoPaused = true),
         // Connected, but the peer's sound has no key yet: «Waiting for encryption…» under the status
-        aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), isPeerWaitingForKeys = true),
+        aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), peerNote = SeatNote.WAITING_FOR_KEYS),
+        // A ring the SDK refused: the person is named, and one button sets them aside and calls again
+        aCallScreenState(
+            status = CallStatus.Ended(CallEnd.Failed(CallFailure.RING_REFUSED), durationMs = null),
+            connectedAtMs = null,
+            signalBars = null,
+            alert = CallAlert.RingRefused(CallAlert.RingRefused.Reason.IDENTITY_RESET, name = "Mira Testova"),
+        ),
+        aCallScreenState(
+            status = CallStatus.Ended(CallEnd.Failed(CallFailure.RING_REFUSED), durationMs = null),
+            connectedAtMs = null,
+            signalBars = null,
+            alert = CallAlert.RingRefused(CallAlert.RingRefused.Reason.THEIR_DEVICE, name = "Mira Testova"),
+        ),
+        // One's own unverified device: no call from here, only «check your devices»
+        aCallScreenState(
+            status = CallStatus.Ended(CallEnd.Failed(CallFailure.RING_REFUSED), durationMs = null),
+            connectedAtMs = null,
+            signalBars = null,
+            alert = CallAlert.RingRefused(CallAlert.RingRefused.Reason.OWN_DEVICE, name = "Mira Testova"),
+        ),
+        // «Call anyway» tapped while the screen still acts on it (D9): «Please wait…» until the call is placed
+        aCallScreenState(
+            status = CallStatus.Ended(CallEnd.Failed(CallFailure.RING_REFUSED), durationMs = null),
+            connectedAtMs = null,
+            signalBars = null,
+            alert = CallAlert.RingRefused(CallAlert.RingRefused.Reason.THEIR_DEVICE, name = "Mira Testova"),
+            isCallAnywayBusy = true,
+        ),
     )
 }
 
 private val PREVIEW_REMOTE = VideoSource(identity = "@mira:spiral.md:PIXEL", trackId = "TR_remote", isLocal = false)
 private val PREVIEW_LOCAL = VideoSource(identity = "@me:spiral.md:PHONE", trackId = "TR_local", isLocal = true)
+
+private val PREVIEW_PEER = CallPeer("@mira:spiral.md", isAgent = false)
 
 /** A preview's clock: four minutes and twelve seconds into the call. */
 private const val PREVIEW_NOW = 1_000_000L
@@ -96,19 +131,30 @@ fun aCallScreenState(
     isCameraOn: Boolean = false,
     remoteVideo: VideoSource? = null,
     isRemoteVideoPaused: Boolean = false,
-    isPeerWaitingForKeys: Boolean = false,
+    peerNote: SeatNote? = null,
+    isPeerMuted: Boolean = false,
     localVideo: VideoSource? = null,
     didStopCameraInBackground: Boolean = false,
     alert: CallAlert? = null,
+    isCallAnywayBusy: Boolean = false,
     avatarId: String = "!room:spiral.md",
+    group: GroupCallState? = null,
+    peer: CallPeer? = PREVIEW_PEER.takeIf { status !is CallStatus.Connecting && status != CallStatus.Ringing && group == null },
     heldCall: HeldCall? = null,
     waitingRing: WaitingRing? = null,
-    group: GroupCallState? = null,
     isOwnPictureMirrored: Boolean = true,
+    translate: TranslateButtonState? = null,
+    capsule: CapsuleState? = null,
+    spokenLanguages: SpokenLanguagePageState? = null,
+    neighbourLanguages: SpokenLanguagePageState? = null,
+    heardIn: LanguageLabel? = null,
+    assistants: AssistantsUiState = AssistantsUiState.NONE,
 ) = CallScreenState(
     title = title,
     avatarUrl = null,
     avatarId = avatarId,
+    peer = peer,
+    ownUserId = "@me:spiral.md",
     status = status,
     connectedAtMs = connectedAtMs,
     signalBars = signalBars,
@@ -121,16 +167,24 @@ fun aCallScreenState(
     isCameraOn = isCameraOn,
     remoteVideo = remoteVideo,
     isRemoteVideoPaused = isRemoteVideoPaused,
-    isPeerWaitingForKeys = isPeerWaitingForKeys,
+    peerNote = peerNote,
+    isPeerMuted = isPeerMuted,
     localVideo = localVideo,
     isOwnPictureMirrored = isOwnPictureMirrored,
     didStopCameraInBackground = didStopCameraInBackground,
     alert = alert,
+    isCallAnywayBusy = isCallAnywayBusy,
     isCameraPermissionRequested = false,
     shouldClose = false,
     heldCall = heldCall,
     waitingRing = waitingRing,
     group = group,
+    translate = translate,
+    capsule = capsule,
+    spokenLanguages = spokenLanguages,
+    neighbourLanguages = neighbourLanguages,
+    heardIn = heardIn,
+    assistants = assistants,
     eventSink = {},
 )
 
@@ -192,6 +246,7 @@ private fun seat(userId: String, name: String?, isMuted: Boolean = false, isLoca
     note = null,
     video = null,
     isStreamPaused = false,
+    heardIn = null,
 )
 
 private val MIRA = seat("@mira:spiral.md", "Мирослава Довгопрізвищенко-Коваленко")
@@ -274,22 +329,70 @@ class CallScreenStatePipPreviewParam : PreviewParameterProvider<CallScreenState>
         ),
         // The peer's picture paused (C4): who and how long, not a frozen frame
         aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), remoteVideo = PREVIEW_REMOTE, isRemoteVideoPaused = true),
+        // Their photo, blurred behind them; the call is recorded
+        aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), isRecording = true, isPeerMuted = true, localVideo = PREVIEW_LOCAL)
+            .copy(avatarUrl = PHOTO),
+        aCallScreenState(status = CallStatus.Reconnecting, localVideo = PREVIEW_LOCAL),
+        aCallScreenState(status = CallStatus.OnHold, localVideo = PREVIEW_LOCAL),
+        aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), peerNote = SeatNote.WAITING_FOR_KEYS, localVideo = PREVIEW_LOCAL),
+        aCallScreenState(
+            status = CallStatus.Present(people = 0, agents = 1),
+            title = "Помічник",
+            avatarId = "@assistant-olena:spiral.md",
+            peer = CallPeer("@assistant-olena:spiral.md", isAgent = true),
+            localVideo = PREVIEW_LOCAL,
+        ),
+        // A group: whoever has the stage, the others small under them
+        aGroupState(
+            people = 7,
+            agents = 1,
+            group = aGroup(stage = TARAS, strip = listOf(MIRA.copy(avatarUrl = PHOTO), OKSANA, BOHDAN.copy(avatarUrl = PHOTO), IRYNA, LEV, ME)),
+            isCameraOn = true,
+        ),
+        aGroupState(people = 3, group = aGroup(stage = OKSANA.copy(note = SeatNote.RECONNECTING), strip = listOf(TARAS, ME)), isCameraOn = true),
+        aGroupState(status = CallStatus.Waiting(agents = 1), group = aGroup(stage = ME, strip = emptyList()), isCameraOn = true),
     )
 }
 
 @PreviewsDayNight
 @Composable
 internal fun CallScreenPipPreview(@PreviewParameter(CallScreenStatePipPreviewParam::class) state: CallScreenState) = ElementPreview {
-    Box(Modifier.size(width = 180.dp, height = 320.dp)) {
-        CallScreenView(
-            state = state,
-            onMinimise = {},
-            onOpenSettings = {},
-            isInPip = true,
-            video = { source, _, modifier -> Box(modifier.background(if (source.isLocal) Color(0xFF556070) else Color(0xFF3A4458))) }, // raw: a stand-in
-            elapsedRealtime = { PREVIEW_NOW },
-        )
+    PipWindow(state, width = 180.dp, height = 320.dp)
+}
+
+/** Any address draws the previews' one photo. */
+private const val PHOTO = "mxc://spiral.md/photo"
+
+/** The same window as the person may have it: the smallest, stretched, and of a stage that lies on its side. */
+@PreviewsDayNight
+@Composable
+internal fun CallScreenPipSizesPreview() = ElementPreview {
+    val state = aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), title = "Олена Коваль", isCameraOn = true, localVideo = PREVIEW_LOCAL)
+    val group = aGroupState(people = 7, agents = 1, group = aGroup(stage = TARAS, strip = listOf(MIRA, OKSANA, BOHDAN, IRYNA, LEV, ME)), isCameraOn = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PipWindow(state, width = 108.dp, height = 192.dp)
+            PipWindow(state.copy(status = CallStatus.Reconnecting), width = 108.dp, height = 192.dp)
+            PipWindow(group, width = 108.dp, height = 192.dp)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PipWindow(state.copy(avatarUrl = PHOTO), width = 240.dp, height = 380.dp)
+            PipWindow(state, width = 240.dp, height = 135.dp)
+            PipWindow(group, width = 257.dp, height = 108.dp)
+        }
     }
+}
+
+@Composable
+private fun PipWindow(state: CallScreenState, width: Dp, height: Dp) = Box(Modifier.size(width, height)) {
+    CallScreenView(
+        state = state,
+        onMinimise = {},
+        onOpenSettings = {},
+        isInPip = true,
+        video = { source, _, modifier -> Box(modifier.background(if (source.isLocal) Color(0xFF556070) else Color(0xFF3A4458))) }, // raw: a stand-in
+        elapsedRealtime = { PREVIEW_NOW },
+    )
 }
 
 @PreviewsDayNight

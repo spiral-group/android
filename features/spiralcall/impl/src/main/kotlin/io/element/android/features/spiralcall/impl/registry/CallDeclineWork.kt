@@ -27,6 +27,7 @@ import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.workmanager.api.WorkManagerRequestBuilder
 import io.element.android.libraries.workmanager.api.WorkManagerRequestType
 import io.element.android.libraries.workmanager.api.WorkManagerRequestWrapper
@@ -40,49 +41,68 @@ import io.element.android.libraries.workmanager.api.workManagerTag
 class DefaultDeclineWork(
     private val scheduler: WorkManagerScheduler,
 ) : DeclineWork {
-    override suspend fun enqueue(sessionId: SessionId, roomId: RoomId, eventId: EventId) {
-        scheduler.submit(CallDeclineRequestBuilder(sessionId, roomId, eventId))
+    override suspend fun enqueue(request: DeclineRequest) {
+        scheduler.submit(CallDeclineRequestBuilder(request))
     }
 }
 
-/** One run per ring event, expedited (K1–K3 § 6.3 row 5): the decline is worth something only while the caller still rings. */
+/**
+ * One run per ring event, expedited (K1–K3 § 6.3 row 5): the decline is worth something only while the caller still rings, so the job
+ * carries its ring's server time and the end of its window, and keeps trying only within it (1.0.5).
+ */
 class CallDeclineRequestBuilder(
-    private val sessionId: SessionId,
-    private val roomId: RoomId,
-    private val eventId: EventId,
+    private val request: DeclineRequest,
 ) : WorkManagerRequestBuilder {
     override suspend fun build(): Result<List<WorkManagerRequestWrapper>> = Result.success(listOf(WorkManagerRequestWrapper(request(), type())))
 
     fun request(): OneTimeWorkRequest = OneTimeWorkRequestBuilder<CallDeclineWorker>()
         .setInputData(workDataOf(
-            CallDeclineWorker.SESSION_ID to sessionId.value,
-            CallDeclineWorker.ROOM_ID to roomId.value,
-            CallDeclineWorker.EVENT_ID to eventId.value
+            CallDeclineWorker.SESSION_ID to request.sessionId.value,
+            CallDeclineWorker.ROOM_ID to request.roomId.value,
+            CallDeclineWorker.EVENT_ID to request.eventId.value,
+            CallDeclineWorker.RING_TIMESTAMP to request.ringTimestamp,
+            CallDeclineWorker.DEADLINE_ELAPSED_MS to request.deadlineElapsedMs,
+            // For Rust's ring state only; the job is cancelled at a sign-out, and WorkManager prunes a finished job's record after about a day
+            CallDeclineWorker.CALLER_ID to request.callerId?.value,
         ))
         // Cancelled with the session's other work at a sign-out
-        .addTag(workManagerTag(sessionId, WorkManagerRequestType.SPIRAL_CALL_DECLINE))
+        .addTag(workManagerTag(request.sessionId, WorkManagerRequestType.SPIRAL_CALL_DECLINE))
         .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         .build()
 
-    fun type() = WorkManagerWorkerType.Unique("spiral-call-decline-${eventId.value}", ExistingWorkPolicy.KEEP)
+    fun type() = WorkManagerWorkerType.Unique("spiral-call-decline-${request.eventId.value}", ExistingWorkPolicy.KEEP)
 }
 
-/** The worker's whole work: one more try, then success whatever came of it; a ring over by now needs no decline. */
-internal suspend fun runCallDecline(input: Data, decline: suspend (SessionId, RoomId, EventId) -> Boolean): ListenableWorker.Result {
-    val sessionId = input.getString(CallDeclineWorker.SESSION_ID)?.let(::SessionId)
-    val roomId = input.getString(CallDeclineWorker.ROOM_ID)?.let(::RoomId)
-    val eventId = input.getString(CallDeclineWorker.EVENT_ID)?.let(::EventId)
-    if (sessionId != null && roomId != null && eventId != null) decline(sessionId, roomId, eventId)
+/** The worker's whole work: the decline, tried again within its ring's window; success whatever came of it. Malformed input sends nothing. */
+internal suspend fun runCallDecline(input: Data, send: suspend (DeclineRequest) -> DeclineEnd): ListenableWorker.Result {
+    declineRequestOf(input)?.let { send(it) }
     return ListenableWorker.Result.success()
+}
+
+/** [CallDeclineWorker]'s run: a job's decline, checked before its first try ([CallDeclines.sendParked]). */
+internal suspend fun runParkedCallDecline(input: Data, declines: CallDeclines): ListenableWorker.Result = runCallDecline(input, declines::sendParked)
+
+private fun declineRequestOf(input: Data): DeclineRequest? {
+    // 0 is a ring whose server time wasn't known any more (sent once, never again: `CallDeclines`); below 0 is no time at all
+    val ringTimestamp = input.getLong(CallDeclineWorker.RING_TIMESTAMP, -1).takeIf { it >= 0 } ?: return null
+    val deadline = input.getLong(CallDeclineWorker.DEADLINE_ELAPSED_MS, -1).takeIf { it >= 0 } ?: return null
+    return DeclineRequest(
+        sessionId = input.getString(CallDeclineWorker.SESSION_ID)?.let(::SessionId) ?: return null,
+        roomId = input.getString(CallDeclineWorker.ROOM_ID)?.let(::RoomId) ?: return null,
+        eventId = input.getString(CallDeclineWorker.EVENT_ID)?.let(::EventId) ?: return null,
+        ringTimestamp = ringTimestamp,
+        deadlineElapsedMs = deadline,
+        callerId = input.getString(CallDeclineWorker.CALLER_ID)?.let(::UserId),
+    )
 }
 
 @AssistedInject
 class CallDeclineWorker(
     @Assisted params: WorkerParameters,
     @ApplicationContext context: Context,
-    private val rooms: CallRooms,
+    private val declines: CallDeclines,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = runCallDecline(inputData, rooms::decline)
+    override suspend fun doWork(): Result = runParkedCallDecline(inputData, declines)
 
     @ContributesIntoMap(AppScope::class, binding = binding<MetroWorkerFactory.WorkerInstanceFactory<*>>())
     @WorkerKey(CallDeclineWorker::class)
@@ -93,5 +113,8 @@ class CallDeclineWorker(
         const val SESSION_ID = "session_id"
         const val ROOM_ID = "room_id"
         const val EVENT_ID = "event_id"
+        const val RING_TIMESTAMP = "ring_timestamp"
+        const val DEADLINE_ELAPSED_MS = "deadline_elapsed_ms"
+        const val CALLER_ID = "caller_id"
     }
 }

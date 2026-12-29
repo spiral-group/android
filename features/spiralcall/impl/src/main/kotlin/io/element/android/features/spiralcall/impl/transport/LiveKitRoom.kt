@@ -38,7 +38,10 @@ internal interface LiveKitRoom {
     /** Set before each event about it is posted (W7 § 4.8): the order of connection changes comes from here. */
     val state: StateFlow<Room.State>
 
-    /** A resume under way (Spiral's fork): `state` stays CONNECTED and no event is posted (K1–K3 § 0.1). */
+    /**
+     * A lost connection on its way back (Spiral's fork), from the first attempt until media and signal are both there. All through
+     * a resume `state` stays CONNECTED and no event is posted (K1–K3 § 0.1); during a full reconnect it may say CONNECTED early.
+     */
     val isResuming: StateFlow<Boolean>
     val events: Flow<RoomEvent>
     val localParticipant: LocalParticipant
@@ -119,8 +122,11 @@ internal fun publishedVideoCodec(encoderCodecs: Collection<String>): String =
 /** Audio routes and focus are ours (W7 § 5.5): LiveKit's own handler would pick devices and fight our register. */
 internal fun spiralLiveKitOverrides() = LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler()))
 
-/** Nothing subscribed until the plan says so (W7 § 4.5). `singlePeerConnection` stays off: its fallback eats the 404 (B3). */
-internal fun spiralConnectOptions() = ConnectOptions(autoSubscribe = false)
+/**
+ * Nothing subscribed until the plan says so (W7 § 4.5). `singlePeerConnection` is off, which LiveKit 2.32 no longer does by
+ * itself: its fallback eats the 404 (B3), and every check of the calls was made on the two connections.
+ */
+internal fun spiralConnectOptions() = ConnectOptions(autoSubscribe = false, singlePeerConnection = false)
 
 /** The front camera at 720p30, or 540p24 when the battery saver is on: read at each camera start (W7 § 5.3). */
 internal fun spiralCameraCapture(isPowerSaveMode: Boolean) = LocalVideoTrackOptions(

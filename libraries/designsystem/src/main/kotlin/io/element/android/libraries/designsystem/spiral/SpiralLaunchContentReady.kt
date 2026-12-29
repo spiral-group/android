@@ -11,8 +11,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 
 /**
- * Tells the cold start's curtain that the screen it hands off to shows something, once [isReady]: the chats' rows or placeholders. Until
- * then the screen keeps the curtain as a logo screen does, so it doesn't leave over the first frames' nothing.
+ * Tells the cold start's curtain that the screen it hands off to shows something, once [isReady]: any such page, such as the chats'
+ * rows or placeholders, the closed app's page or a signed-out session's page. Until then the screen keeps the curtain as a logo screen
+ * does, so it doesn't leave over the first frames' nothing.
  */
 @Composable
 fun SpiralLaunchContentReady(isReady: Boolean) {

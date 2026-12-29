@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -81,6 +82,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.theme.components.rememberSpiralTextFieldState
 import io.element.android.libraries.designsystem.utils.HideOverlays
 import io.element.android.libraries.designsystem.utils.ObscuredTouchConfirmationDialog
 import io.element.android.libraries.designsystem.utils.ObscuredTouchMessage
@@ -294,7 +296,7 @@ private fun Heading(card: ApprovalCard) {
         )
         // Its warnings are the server's tags and are not shown (W5 § 5.2)
         is ApprovalContext.ColdOutreach -> Triple(CompoundIcons.Send(), stringResource(SpiralStrings.screen_approval_detail_cold_outreach_title), null)
-        else -> return
+        is ApprovalContext.BlockRequest, is ApprovalContext.Generic, is ApprovalContext.Unknown -> return
     }
     Row(
         modifier = Modifier
@@ -429,11 +431,9 @@ private fun Draft(card: ApprovalCard, state: ApprovalState) {
                 // The title over it is drawn apart: an emptied draft says its name with its placeholder, as text, so that a screen
                 // reader still reads and selects the typed words (a description would replace them)
                 placeholder = stringResource(SpiralStrings.screen_approval_detail_draft_section_title),
-                value = editing.text,
-                onValueChange = { state.eventSink(ApprovalEvent.EditChanged(it)) },
+                state = rememberSpiralTextFieldState(editing.text) { state.eventSink(ApprovalEvent.EditChanged(it)) },
                 enabled = state.decision !is ApprovalDecisionState.Submitting,
-                minLines = 5,
-                maxLines = 20,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 5, maxHeightInLines = 20),
             )
             Text(
                 modifier = Modifier

@@ -21,10 +21,12 @@ import io.element.android.libraries.matrix.impl.room.join.map
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import org.matrix.rustcomponents.sdk.NotificationEvent
 import org.matrix.rustcomponents.sdk.NotificationItem
+import org.matrix.rustcomponents.sdk.NotificationRoomInfo // AGENT-PLATFORM
 import org.matrix.rustcomponents.sdk.use
 
 class NotificationMapper(
     private val clock: SystemClock,
+    private val roomName: (RoomId, NotificationRoomInfo) -> String, // AGENT-PLATFORM: an empty chat's in the reader's language
 ) {
     private val notificationContentMapper = NotificationContentMapper()
 
@@ -46,7 +48,7 @@ class NotificationMapper(
                     senderDisplayName = item.senderInfo.displayName,
                     senderIsNameAmbiguous = item.senderInfo.isNameAmbiguous,
                     roomAvatarUrl = item.roomInfo.avatarUrl ?: item.senderInfo.avatarUrl.takeIf { item.roomInfo.isDm },
-                    roomDisplayName = item.roomInfo.displayName,
+                    roomDisplayName = roomName(roomId, item.roomInfo), // AGENT-PLATFORM
                     isDirect = item.roomInfo.isDirect,
                     isDm = item.roomInfo.isDm,
                     isSpace = item.roomInfo.isSpace,
@@ -58,6 +60,7 @@ class NotificationMapper(
                         ?: notificationContentMapper.map(item.event).getOrThrow(),
                     hasMention = item.hasMention.orFalse(),
                     roomJoinRule = item.roomInfo.joinRule?.map(),
+                    canSendMessage = item.roomInfo.canSendMessage,
                 )
             }
         }

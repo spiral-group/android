@@ -35,6 +35,9 @@ interface CallAudio {
     /** [owner]'s camera turned on: the speaker, as a default an external device takes. */
     fun cameraTurnedOn(owner: String)
 
+    /** [owner]'s interpreter starts: off the earpiece, onto the speaker, unless an external device has the sound. A later pick is kept. */
+    fun interpreterStarted(owner: String)
+
     /** The person's pick for the call in use. */
     fun selectRoute(route: AudioRoute)
 

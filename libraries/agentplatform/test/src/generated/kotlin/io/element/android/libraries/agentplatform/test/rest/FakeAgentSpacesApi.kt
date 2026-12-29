@@ -25,6 +25,7 @@ import io.element.android.libraries.agentplatform.api.model.PatchAgentSpaceReque
 import io.element.android.libraries.agentplatform.api.rest.AgentSpacesApi
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.simulateLongTask
+import okhttp3.ResponseBody
 
 class FakeAgentSpacesApi(
     private val createAgentSpaceResult: (CreateAgentSpaceRequest) -> AgentPlatformResult<AgentSpaceSummaryResponse> = { lambdaError() },
@@ -37,6 +38,7 @@ class FakeAgentSpacesApi(
     private val fetchAgentReadModelResult: (String) -> AgentPlatformResult<AgentDetailResponse> = { lambdaError() },
     private val fetchAgentRoomViewResult: (String) -> AgentPlatformResult<AgentRoomViewResponse> = { lambdaError() },
     private val fetchAgentUsageResult: (String) -> AgentPlatformResult<AgentUsageResponse> = { lambdaError() },
+    private val fetchAgentUsageRawResult: (String) -> AgentPlatformResult<ResponseBody?> = { lambdaError() },
     private val listMyAgentSpacesResult: () -> AgentPlatformResult<ListAgentSpacesResponse> = { lambdaError() },
 ) : AgentSpacesApi {
     override suspend fun createAgentSpace(
@@ -101,6 +103,12 @@ class FakeAgentSpacesApi(
         id: String,
     ): AgentPlatformResult<AgentUsageResponse> = simulateLongTask {
         fetchAgentUsageResult(id)
+    }
+
+    override suspend fun fetchAgentUsageRaw(
+        id: String,
+    ): AgentPlatformResult<ResponseBody?> = simulateLongTask {
+        fetchAgentUsageRawResult(id)
     }
 
     override suspend fun listMyAgentSpaces(): AgentPlatformResult<ListAgentSpacesResponse> = simulateLongTask {

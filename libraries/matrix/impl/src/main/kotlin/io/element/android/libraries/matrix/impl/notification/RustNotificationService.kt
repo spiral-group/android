@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.BatchNotificationResult
 import org.matrix.rustcomponents.sdk.NotificationClient
 import org.matrix.rustcomponents.sdk.NotificationItemsRequest
+import org.matrix.rustcomponents.sdk.NotificationRoomInfo // AGENT-PLATFORM
 import org.matrix.rustcomponents.sdk.NotificationStatus
 import org.matrix.rustcomponents.sdk.use
 import timber.log.Timber
@@ -30,8 +31,9 @@ class RustNotificationService(
     private val notificationClient: NotificationClient,
     private val dispatchers: CoroutineDispatchers,
     clock: SystemClock,
+    roomName: (RoomId, NotificationRoomInfo) -> String, // AGENT-PLATFORM: an empty chat's in the reader's language
 ) : NotificationService {
-    private val notificationMapper: NotificationMapper = NotificationMapper(clock)
+    private val notificationMapper: NotificationMapper = NotificationMapper(clock, roomName) // AGENT-PLATFORM
 
     override suspend fun getNotifications(
         ids: Map<RoomId, List<EventId>>
@@ -47,16 +49,16 @@ class RustNotificationService(
             buildMap {
                 val eventIds = requests.flatMap { it.eventIds }.distinct()
                 for (rawEventId in eventIds) {
-                    val roomId = RoomId(requests.find { it.eventIds.contains(rawEventId) }?.roomId!!)
+                    val roomId = RoomId(checkNotNull(requests.find { it.eventIds.contains(rawEventId) }).roomId)
                     val eventId = EventId(rawEventId)
                     items[rawEventId].use { result ->
                         when (result) {
                             is BatchNotificationResult.Ok -> {
                                 when (val status = result.status) {
                                     is NotificationStatus.Event -> {
-                                        val result = notificationMapper.map(sessionId, eventId, roomId, status.item)
-                                        result.onFailure { Timber.e(it, "Could not map notification event $eventId") }
-                                        put(eventId, result)
+                                        val mappedResult = notificationMapper.map(sessionId, eventId, roomId, status.item)
+                                        mappedResult.onFailure { Timber.e(it, "Could not map notification event $eventId") }
+                                        put(eventId, mappedResult)
                                     }
                                     is NotificationStatus.EventNotFound -> {
                                         Timber.e("Could not retrieve event for notification with $eventId - event not found")

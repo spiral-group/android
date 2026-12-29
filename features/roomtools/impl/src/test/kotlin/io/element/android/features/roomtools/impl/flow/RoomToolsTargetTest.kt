@@ -16,8 +16,9 @@ import org.junit.Test
 
 class RoomToolsTargetTest {
     @Test
-    fun `a way in to a new call translation opens the kinds, never its form`() {
-        assertThat(RoomToolsTarget.NewTool(AN_AGENT, RoomToolKind.LiveTranslate).toNavTarget()).isEqualTo(RoomToolsFlowNode.NavTarget.Kinds(AN_AGENT))
+    fun `a way in to a new call translation opens its own page, any other its form`() {
+        assertThat(RoomToolsTarget.NewTool(AN_AGENT, RoomToolKind.LiveTranslate).toNavTarget())
+            .isEqualTo(RoomToolsFlowNode.NavTarget.CallTranslation(AN_AGENT))
         assertThat(RoomToolsTarget.NewTool(AN_AGENT, RoomToolKind.Simplify).toNavTarget())
             .isEqualTo(RoomToolsFlowNode.NavTarget.Form(AN_AGENT, RoomToolKind.Simplify, toolId = null))
     }

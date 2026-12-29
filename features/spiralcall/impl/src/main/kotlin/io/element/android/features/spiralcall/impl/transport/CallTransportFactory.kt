@@ -10,6 +10,7 @@ import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.di.annotations.ApplicationContext
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallRules
 import kotlinx.coroutines.CoroutineScope
 
 /** Makes one call's transport (K1–K3 § 4.2). The session makes it before the MatrixRTC join: the first own key comes inside it. */
@@ -22,11 +23,21 @@ fun interface CallTransportFactory {
     fun create(ownIdentity: String, encryptMedia: Boolean, scope: CoroutineScope): CallTransport
 }
 
-/** LiveKit's: [LiveKitCallTransport.create] loads LiveKit before the key provider, which needs WebRTC's library (K1). */
+/**
+ * LiveKit's: [LiveKitCallTransport.create] loads LiveKit before the key provider, which needs WebRTC's library (K1). Its walk asks
+ * Rust about each track it meets, with the encryption the call was set up with (iOS `SubscriptionPlan.isUnencrypted`).
+ */
 @ContributesBinding(AppScope::class)
 class DefaultCallTransportFactory(
     @ApplicationContext private val context: Context,
+    private val callRules: SpiralCallRules,
 ) : CallTransportFactory {
     override fun create(ownIdentity: String, encryptMedia: Boolean, scope: CoroutineScope): CallTransport =
-        LiveKitCallTransport.create(context, ownIdentity, encryptMedia, scope)
+        LiveKitCallTransport.create(
+            context = context,
+            ownIdentity = ownIdentity,
+            encryptMedia = encryptMedia,
+            scope = scope,
+            isMediaUnencrypted = { isTrackEncrypted -> callRules.isMediaUnencrypted(isCallEncrypted = encryptMedia, isTrackEncrypted = isTrackEncrypted) },
+        )
 }

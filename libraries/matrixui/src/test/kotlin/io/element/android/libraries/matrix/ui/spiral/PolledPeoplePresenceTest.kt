@@ -10,10 +10,12 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralLastSeen
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralPresenceService
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralPresenceState
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralUserPresence
+import io.element.android.libraries.matrix.test.spiral.accountKinds
 import io.element.android.libraries.spiralrules.presence.Presence
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -32,7 +34,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * W10 § 7.5, iOS `PresenceObserverService.swift`: others are asked for in the foreground only; the screen's person every 10 s, list rows
- * every 30 s, on a 5 s tick; at most 4 at once; never oneself, a bridge's puppet or bot; a 403 keeps a user out for 10 minutes; a failure
+ * every 30 s, on a 5 s tick; at most 4 at once; never oneself, nor whom Rust calls a bridge; a 403 keeps a user out for 10 minutes; a failure
  * is not "offline". Time is the test's virtual clock; each request takes 100 ms unless held.
  */
 class PolledPeoplePresenceTest {
@@ -74,9 +76,11 @@ class PolledPeoplePresenceTest {
     private fun TestScope.presence(
         server: FakeSpiralPresenceService,
         isInForeground: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        accountKind: (String) -> SpiralAccountKind = accountKinds(),
     ) = PolledPeoplePresence(
         presenceService = server,
         ownUserId = me,
+        accountKind = accountKind,
         isInForeground = isInForeground,
         scope = backgroundScope,
         now = { Instant.ofEpochMilli(testScheduler.currentTime) },
@@ -212,16 +216,26 @@ class PolledPeoplePresenceTest {
     // Who
 
     @Test
-    fun `never oneself, a bridge's puppet or a bridge's bot, but an agent as a person`() = runTest {
+    fun `never oneself nor whom Rust calls a bridge, but an agent, a service and another server's account`() = runTest {
         val server = server()
-        val people = presence(server)
-        val puppet = UserId("@telegram_123456:spiral.md")
-        val bot = UserId("@whatsappbot:spiral.md")
-        backgroundScope.launch { people.observeRows(setOf(me, alice, puppet, bot, assistant)).collect {} }
+        val puppet = UserId("@puppet:spiral.md")
+        val bot = UserId("@bot:spiral.md")
+        val official = UserId("@spiral:spiral.md")
+        val elsewhere = UserId("@telegram_123456:other.org")
+        val people = presence(
+            server,
+            accountKind = accountKinds(
+                puppet.value to SpiralAccountKind.BRIDGE,
+                bot.value to SpiralAccountKind.BRIDGE,
+                assistant.value to SpiralAccountKind.ASSISTANT,
+                official.value to SpiralAccountKind.SERVICE,
+            ),
+        )
+        backgroundScope.launch { people.observeRows(setOf(me, alice, puppet, bot, assistant, official, elsewhere)).collect {} }
         backgroundScope.launch { people.observePerson(me).collect {} }
-        backgroundScope.launch { people.observePerson(UserId("@instagram_17841400:spiral.md")).collect {} }
+        backgroundScope.launch { people.observePerson(puppet).collect {} }
         at(2.minutes)
-        assertThat(server.asked.map { it.first }.toSet()).containsExactly(alice, assistant)
+        assertThat(server.asked.map { it.first }.toSet()).containsExactly(alice, assistant, official, elsewhere)
     }
 
     // Failures

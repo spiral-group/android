@@ -75,6 +75,7 @@ class SpiralPostHosts(
     private val openedThreads: SpiralOpenedThreads,
     private val homeRoutes: HomeRoutes,
     private val room: BaseRoom,
+    private val afterAccept: SpiralStartsAfterAccept,
 ) {
     init {
         // A room closed before it came back to the front (a notification's room replaced the stack) never goes to its post: a later visit
@@ -93,13 +94,16 @@ class SpiralPostHosts(
         if (onShowPost != null) PublishedPostJump(onShowPost)
         val sending by drafts.sending.collectAsState()
         val isStarting by starts.starting.collectAsState()
+        // A post's start asked from another chat, held while this DM was an invite, runs now that the person accepted it (D11)
+        val roomId = room.roomId
+        val isStartingAfterAccept by remember(roomId) { afterAccept.isStartingIn(roomId) }.collectAsState(false)
         val prompt by prompts.prompt.collectAsState()
         SpiralPublishingProgress(isShown = sending.isNotEmpty() && prompt == null)
-        SpiralStartingProgress(isShown = isStarting && sending.isEmpty() && prompt == null)
+        SpiralStartingProgress(isShown = (isStarting || isStartingAfterAccept) && sending.isEmpty() && prompt == null)
         SpiralRefusalSheet(prompts)
         ShowsTheRoom()
         val code by drafts.code.collectAsState()
-        code?.let { draft -> SpiralDraftCodeSheet(title = draft.title, code = drafts.codeOf(draft), onDismiss = drafts::hideCode) }
+        code?.let { shown -> SpiralDraftCodeSheet(title = shown.title, code = shown.code, onDismiss = drafts::hideCode) }
         val agents by starts.picker.collectAsState()
         agents?.let { SpiralAgentPicker(it, onPick = { agent -> starts.pick(agent.userId) }, onDismiss = starts::dismissPicker) }
         MovesLine()
@@ -145,7 +149,8 @@ class SpiralPostHosts(
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     /**
-     * While this screen shows: the room's line about refused moves may go up ([SpiralPostMovesLine]), and a question still up on the sheet
+     * While this screen shows: the room's line about refused moves may go up ([SpiralPostMovesLine]), a start's Retry is offered
+     * ([SpiralPostStarts.shown]), and a question still up on the sheet
      * as the last of the room's screens really goes is «not now», as nobody would see it; one never put up was never shown, a failure the
      * person is told ([SpiralRefusalPrompts.screenWent]). A recreation keeps it: the screen comes straight back and shows it
      * again. Theme and rotation recreate nothing here (`MainActivity`'s `configChanges`); a new language, font size or display size does.
@@ -155,8 +160,9 @@ class SpiralPostHosts(
         val activity = LocalActivity.current
         val isTalkbackOn = isTalkbackActive()
         SideEffect { movesLine.isScreenReaderOn = isTalkbackOn }
-        DisposableEffect(movesLine, prompts) {
+        DisposableEffect(movesLine, starts, prompts) {
             val shown = movesLine.shown()
+            val startsShown = starts.shown()
             prompts.screenCame()
             onDispose {
                 val isRecreated = activity?.isChangingConfigurations == true
@@ -164,6 +170,7 @@ class SpiralPostHosts(
                 // as a frame forgets the screen going before it remembers the one coming. Neither count touches 0 on such a swap
                 mainHandler.post {
                     shown.close()
+                    startsShown.close()
                     prompts.screenWent(isRecreated)
                 }
             }

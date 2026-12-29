@@ -29,11 +29,11 @@ class CallRulesTest {
             "agentHints",
             "ringRemaining",
             "ringTitle",
+            // Rust decides the tile since 1.0.5 (`spiralCallOfContent`), pinned by the SDK's call-outcome vectors in libraries/matrix/impl
             "tile",
             "derive",
             "departed",
             "trackExcluded",
-            "agentDocument",
             "signalBars",
             "groupFocus",
             "videoQuality",
@@ -134,42 +134,6 @@ class CallRulesTest {
         for (row in rows) {
             val title = ringTitle(isDm = row["isDM"].flag!!, roomName = row["room"].text, callerName = row["caller"].text!!)
             assertWithMessage("$row").that(title).isEqualTo(row["out"].text)
-        }
-    }
-
-    @Test
-    fun `a call's tile reads its outcome`() {
-        val rows = w7.getValue("tile").rows
-        assertWithMessage("rows").that(rows).hasSize(9)
-        for ((i, row) in rows.withIndex()) {
-            val tile = callTile(
-                isDm = row["isDM"].flag!!,
-                isOutgoing = row["mine"].flag!!,
-                isRing = row["ring"].flag ?: false,
-                activeMembers = row["active"].whole!!.toInt(),
-                declinedBy = row["declinedBy"].texts,
-                outcome = CallOutcome(
-                    answeredBy = row["answeredBy"].texts,
-                    answeredTs = row["answeredTs"].whole,
-                    firstJoinedTs = row["firstJoinedTs"].whole,
-                    endedTs = row["endedTs"].whole,
-                    ownUserJoined = row["ownJoined"].flag ?: false,
-                ),
-                ownUserId = ownUserId,
-            )
-            val seconds = row["seconds"].whole
-            val expected = when (val out = row["out"].text) {
-                "missed" -> CallTile.Missed
-                "cancelled" -> CallTile.Cancelled
-                "ended" -> CallTile.Ended
-                "active" -> CallTile.Active
-                "declinedByMe" -> CallTile.Declined(byMe = true)
-                "declined" -> CallTile.Declined(byMe = false)
-                "answered" -> CallTile.Answered(seconds?.times(1000))
-                "group" -> CallTile.Group(seconds?.times(1000), ownUserJoined = !row["notJoined"].flag!!)
-                else -> error("unknown tile $out")
-            }
-            assertWithMessage("tile row $i $row").that(tile).isEqualTo(expected)
         }
     }
 }

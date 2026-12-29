@@ -316,9 +316,15 @@ private fun StartFoot(
             .padding(top = 16.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        state.invite?.let {
+        if (state.invite != null) {
             StartInviteBanner(
-                invite = it,
+                invite = state.invite,
+                colors = colors,
+            )
+            Spacer(Modifier.height(16.dp))
+        } else if (state.deadInvite != null) {
+            DeadInviteNote(
+                why = state.deadInvite,
                 colors = colors,
             )
             Spacer(Modifier.height(16.dp))

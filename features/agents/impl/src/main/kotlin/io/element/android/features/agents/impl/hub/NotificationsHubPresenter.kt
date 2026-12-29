@@ -40,8 +40,6 @@ import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.AgentSpaces
 import io.element.android.libraries.agents.api.model.ApprovalId
 import io.element.android.libraries.agents.api.model.NeedsAction
-import io.element.android.libraries.agents.api.model.NeedsActionItem
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.model.VisitorMessage
 import io.element.android.libraries.agents.api.model.VisitorMessageKind
 import io.element.android.libraries.architecture.Presenter
@@ -69,8 +67,6 @@ import kotlin.time.Instant
 /** Where the hub goes when its own work decides it. */
 interface NotificationsHubNavigator {
     fun openApproval(id: ApprovalId)
-
-    fun openVerification(id: VerificationId)
 
     /** A chat this device has joined, on Chats. */
     fun openRoom(roomId: RoomId)
@@ -185,7 +181,6 @@ class NotificationsHubPresenter(
                 }
                 NotificationsHubEvent.LoadMore -> loadMore()
                 is NotificationsHubEvent.SelectApproval -> navigator.openApproval(event.id)
-                is NotificationsHubEvent.SelectVerification -> navigator.openVerification(event.id)
                 is NotificationsHubEvent.SelectVisitor -> openVisitor(event.message)
                 is NotificationsHubEvent.DismissVisitor -> dismiss(event.message)
             }
@@ -216,7 +211,7 @@ private val CLOCK_TICK = 30.seconds
 private fun NeedsAction?.counterparts(): ImmutableSet<String> {
     if (this == null) return persistentSetOf()
     return buildSet {
-        items.forEach { if (it is NeedsActionItem.ApprovalCard) it.approval.context.counterpart?.let(::add) }
+        approvals.forEach { approval -> approval.context.counterpart?.let(::add) }
         visitors.forEach { add(it.visitorId) }
     }.toImmutableSet()
 }
@@ -229,29 +224,18 @@ private fun AgentsRead<NeedsAction>.toHubNeedsAction(
     AgentsRead.Loading -> HubNeedsAction.Unread
     is AgentsRead.Failed -> HubNeedsAction.Failed
     is AgentsRead.Loaded -> HubNeedsAction.Rows(
-        value.items.sortedByDescending { it.createdAt }.map { item ->
-            when (item) {
-                is NeedsActionItem.ApprovalCard -> {
-                    val approval = item.approval
-                    val counterpart = approval.context.counterpart
-                    NeedsActionRow.Approval(
-                        id = approval.id,
-                        agentName = spaces?.card(approval.agentId)?.displayName,
-                        preview = previewText(approval.draftBody),
-                        detail = when {
-                            counterpart != null -> ApprovalRowDetail.Person(names[counterpart].nameOrNull() ?: counterpart)
-                            else -> roomLabel(approval.targetRoomId, rooms)?.let(ApprovalRowDetail::Room)
-                        },
-                        createdAt = approval.createdAt,
-                    )
-                }
-                is NeedsActionItem.VerificationRequest -> NeedsActionRow.Verification(
-                    id = item.verification.id,
-                    requesterId = item.verification.requesterId,
-                    deviceId = item.verification.requesterDeviceId,
-                    createdAt = item.verification.createdAt,
-                )
-            }
+        value.approvals.sortedByDescending { it.createdAt }.map { approval ->
+            val counterpart = approval.context.counterpart
+            NeedsActionRow(
+                id = approval.id,
+                agentName = spaces?.card(approval.agentId)?.displayName,
+                preview = previewText(approval.draftBody),
+                detail = when {
+                    counterpart != null -> ApprovalRowDetail.Person(names[counterpart].nameOrNull() ?: counterpart)
+                    else -> roomLabel(approval.targetRoomId, rooms)?.let(ApprovalRowDetail::Room)
+                },
+                createdAt = approval.createdAt,
+            )
         }.toImmutableList()
     )
 }

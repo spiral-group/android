@@ -15,9 +15,11 @@ import org.matrix.rustcomponents.sdk.RoomPowerLevelsValues
 class FakeFfiRoomPowerLevels(
     private val values: RoomPowerLevelsValues = defaultFfiRoomPowerLevelValues(),
     private val users: Map<String, Long> = emptyMap(),
+    private val canOwnUserInvite: Boolean = false, // AGENT-PLATFORM
 ) : RoomPowerLevels(NoHandle) {
     override fun values(): RoomPowerLevelsValues = values
     override fun userPowerLevels(): Map<String, Long> = users
+    override fun canOwnUserInvite(): Boolean = canOwnUserInvite // AGENT-PLATFORM
 }
 
 fun defaultFfiRoomPowerLevelValues() = RoomPowerLevelsValues(

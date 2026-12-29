@@ -9,6 +9,7 @@
 package io.element.android.libraries.mediaupload.api
 
 import android.net.Uri
+import io.element.android.libraries.androidutils.file.TempDirectory
 
 /**
  * Prepares a media file for upload: resizing, transcoding and stripping metadata that would leak information about the sender.
@@ -16,29 +17,22 @@ import android.net.Uri
 interface MediaPreProcessor {
     /**
      * Given a [uri] and [mimeType], pre-processes the media before it's uploaded, resizing, transcoding, and removing sensitive info from its metadata.
-     * If [deleteOriginal] is `true`, the file reference by the [uri] will be automatically deleted too when this process finishes.
+     *
+     * The source is only read, never deleted: whoever created it owns its lifetime. Everything
+     * produced here is written into [into], and dies when the caller deletes it.
      *
      * @param uri the media to process.
      * @param mimeType the MIME type of that media.
-     * @param deleteOriginal whether to delete the source file once processing is done.
+     * @param into the directory every file produced here is written to; one media per directory.
      * @param mediaOptimizationConfig how aggressively the media should be compressed.
      * @return a [Result] with the [MediaUploadInfo] containing all the info needed to begin the upload.
      */
     suspend fun process(
         uri: Uri,
         mimeType: String,
-        deleteOriginal: Boolean,
+        into: TempDirectory,
         mediaOptimizationConfig: MediaOptimizationConfig,
     ): Result<MediaUploadInfo>
-
-    /**
-     * AGENT-PLATFORM: whoever sends deletes the files it got from [process], by path (MediaUploadInfo.allFiles); no caller empties the
-     * pre-processor's shared folders, which may hold another send's files. What a process death leaves goes here, at a session's start.
-     *
-     * Deletes the files [process] made that are older than [maxAgeMillis] at [nowMillis]: those nobody is sending any more.
-     * @return how many it deleted.
-     */
-    fun removeOrphans(nowMillis: Long, maxAgeMillis: Long): Int
 
     data class Failure(override val cause: Throwable?) : Exception(cause)
 }

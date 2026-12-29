@@ -16,6 +16,8 @@ import io.element.android.features.roomtools.impl.common.ToolsRoom
 import io.element.android.libraries.agents.api.AgentsError
 import io.element.android.libraries.agents.api.AgentsRead
 import io.element.android.libraries.agents.api.AgentsResource
+import io.element.android.libraries.agents.api.model.AgentId
+import io.element.android.libraries.agents.api.tools.CallTranslationTool
 import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.ToolOffer
 import io.element.android.libraries.agents.test.FakeAgentsStore
@@ -26,12 +28,14 @@ import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class ToolKindsTest {
     @Test
-    fun `the kinds are the SDK's offer of what fires here, never call translation`() {
+    fun `the kinds are the SDK's offer of the whole catalogue, nothing left out here`() {
         val offered = mutableListOf<List<String>>()
         val rules = FakeRoomToolsRules(offerResult = { available ->
             offered += available
@@ -45,8 +49,7 @@ class ToolKindsTest {
                 calls = persistentListOf(RoomToolKind.CallRecording),
             )
         )
-        // Call translation isn't in this version (AD38)
-        assertThat(offered.single()).containsExactly("call_recording", "teleport", "correct", "translate").inOrder()
+        assertThat(offered.single()).containsExactly("call_recording", "teleport", "live_translate", "correct", "translate").inOrder()
     }
 
     @Test
@@ -66,7 +69,7 @@ class ToolKindsTest {
         val rules = FakeRoomToolsRules(offerResult = { ToolOffer(emptyList(), emptyList(), emptyList(), emptyList(), false) })
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(roomId = A_ROOM_ID))
         val onScreen = OnScreen<ToolKindsState>()
-        onScreen.test(ToolKindsPresenter(ToolsRoom.of(room), AN_AGENT, onPick = {}, store = store, rules = rules)) { screen ->
+        onScreen.test(ToolKindsPresenter(ToolsRoom.of(room), AN_AGENT, onPick = {}, store = store, rules = rules, listening = { flowOf(null) })) { screen ->
             // Nothing held, nothing read: no name yet, its line kept by the title
             assertThat(screen.awaitLast(this).agentName).isNull()
             // The agent's page this session read (the agent's page, the Agents tab): known before the join
@@ -84,7 +87,7 @@ class ToolKindsTest {
         val rules = FakeRoomToolsRules(offerResult = { ToolOffer(emptyList(), emptyList(), emptyList(), emptyList(), false) })
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(roomId = A_ROOM_ID))
         val onScreen = OnScreen<ToolKindsState>()
-        onScreen.test(ToolKindsPresenter(ToolsRoom.of(room), AN_AGENT, onPick = {}, store = store, rules = rules)) { screen ->
+        onScreen.test(ToolKindsPresenter(ToolsRoom.of(room), AN_AGENT, onPick = {}, store = store, rules = rules, listening = { flowOf(null) })) { screen ->
             store.givenLoaded(AgentsResource.RoomTools(A_ROOM_ID), aRead(anAgent(name = "Nova")))
             assertThat(screen.awaitLast(this).agentName).isEqualTo("Nova")
         }
@@ -97,7 +100,7 @@ class ToolKindsTest {
         val rules = FakeRoomToolsRules(offerResult = { ToolOffer(emptyList(), listOf(RoomToolKind.Translate), emptyList(), emptyList(), false) })
         val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(roomId = A_ROOM_ID))
         val onScreen = OnScreen<ToolKindsState>()
-        onScreen.test(ToolKindsPresenter(ToolsRoom.of(room), AN_AGENT, onPick = {}, store = store, rules = rules)) { screen ->
+        onScreen.test(ToolKindsPresenter(ToolsRoom.of(room), AN_AGENT, onPick = {}, store = store, rules = rules, listening = { flowOf(null) })) { screen ->
             assertThat(screen.awaitLast(this).kinds).isEqualTo(KindsContent.Loading)
             // The platform's 503 for an agent not in the room yet: the store's read waits for the join
             store.givenWaitingForTheAgent(catalog, isWaiting = true)
@@ -106,6 +109,33 @@ class ToolKindsTest {
             store.givenWaitingForTheAgent(catalog, isWaiting = false)
             store.givenLoaded(catalog, aCatalog("translate"))
             assertThat(screen.awaitLast(this).kinds).isEqualTo(KindsContent.Loaded(persistentListOf(RoomToolKind.Translate), persistentListOf()))
+        }
+    }
+
+    @Test
+    fun `the call translation's row says what the chat's calls are heard in, once that is known`() = runTest {
+        val store = FakeAgentsStore()
+        val kept = MutableStateFlow<String?>("pl")
+        val asked = mutableListOf<Pair<AgentId?, String?>>()
+        // The SDK's word of the room's tool and the phone's language together
+        val rules = FakeRoomToolsRules(callTranslationResult = { _, agentId, language ->
+            asked += agentId to language
+            CallTranslationTool(language != null, language.orEmpty(), translatesIfNobodyDoes = false, toolId = null, agentId = agentId, isEditable = true)
+        })
+        val room = FakeJoinedRoom(baseRoom = FakeBaseRoom(roomId = A_ROOM_ID))
+        val onScreen = OnScreen<ToolKindsState>()
+        onScreen.test(ToolKindsPresenter(ToolsRoom.of(room), AN_AGENT, onPick = {}, store = store, rules = rules, listening = { kept })) { screen ->
+            // The chat isn't read yet: the line's place is held, and nothing is said of it
+            assertThat(screen.awaitLast(this).listening).isEqualTo(ListeningLine.Reading)
+            assertThat(asked).isEmpty()
+            store.givenLoaded(AgentsResource.RoomTools(A_ROOM_ID), aRead(anAgent()))
+            assertThat(screen.awaitLast(this).listening).isEqualTo(ListeningLine.Known("pl"))
+            kept.value = null
+            assertThat(screen.awaitLast(this).listening).isEqualTo(ListeningLine.Known(null))
+            assertThat(asked.last()).isEqualTo(AN_AGENT to null)
+            // Not read is not off, but the row can only say what the tool does
+            store.givenRead(AgentsResource.RoomTools(A_ROOM_ID), AgentsRead.Failed(AgentsError.Server(500)))
+            assertThat(screen.awaitLast(this).listening).isEqualTo(ListeningLine.Known(null))
         }
     }
 }

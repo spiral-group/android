@@ -44,15 +44,26 @@ import io.element.android.features.messages.impl.timeline.components.event.Timel
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.TimelineItemSelectionData
 import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
+import io.element.android.features.messages.impl.timeline.model.event.SpiralCallSummaryContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralCallTileContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralDraftContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralGeneratingContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralNoticeContent
+import io.element.android.features.messages.impl.timeline.model.event.SpiralPostContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralToolRowContent
 import io.element.android.features.messages.impl.timeline.model.event.SpiralWelcomeContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContentWithAttachment
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemGalleryContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemUnknownContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
 import io.element.android.features.roomcall.api.RoomCallState
@@ -68,6 +79,7 @@ import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 import io.element.android.wysiwyg.link.Link
+import java.util.Locale
 import kotlin.time.DurationUnit
 
 @Composable
@@ -95,6 +107,7 @@ internal fun TimelineItemRow(
     onSwipeToReply: (TimelineItem.Event) -> Unit,
     eventSink: (TimelineEvent.TimelineItemEvent) -> Unit,
     modifier: Modifier = Modifier,
+    animateSizeChanges: Boolean = true,
     eventContentView: @Composable (TimelineItem.Event, Modifier, (ContentAvoidingLayoutData) -> Unit) -> Unit =
         { event, contentModifier, onContentLayoutChange ->
             TimelineItemEventContentView(
@@ -113,7 +126,6 @@ internal fun TimelineItemRow(
         },
 ) {
     val isSelectionModeActive = selectionData.isSelectionModeActive
-    val isSelected = selectionData.isSelected
     val backgroundModifier = when {
         timelineItem.isEvent(focusedEventId) && !isSelectionModeActive -> {
             // AGENT-PLATFORM: the name is inside the bubble now, so the highlight starts at the row's own top (A15 § 7.3)
@@ -150,6 +162,7 @@ internal fun TimelineItemRow(
             onJoinCallClick = onJoinCallClick,
             onSwipeToReply = onSwipeToReply,
             eventSink = eventSink,
+            animateSizeChanges = animateSizeChanges,
             eventContentView = eventContentView,
         )
         if (isSelectionModeActive) {
@@ -197,6 +210,7 @@ private fun TimelineItemRowContent(
     eventSink: (TimelineEvent.TimelineItemEvent) -> Unit,
     modifier: Modifier = Modifier,
     selectionData: TimelineItemSelectionData = TimelineItemSelectionData(),
+    animateSizeChanges: Boolean = true,
     eventContentView: @Composable (TimelineItem.Event, Modifier, (ContentAvoidingLayoutData) -> Unit) -> Unit,
 ) {
     Box(modifier) {
@@ -221,8 +235,6 @@ private fun TimelineItemRowContent(
                     is SpiralCallTileContent -> SpiralCallTileRow( // AGENT-PLATFORM: on the caller's side, not a message (W3 § 9)
                         event = timelineItem,
                         content = timelineItem.content,
-                        isDm = timelineRoomInfo.isDm,
-                        ownUserId = timelineRoomInfo.currentUserId,
                         // Join hides by this device, not the account: my other device in the call is no reason to hide it here
                         isInCallHere = (timelineRoomInfo.roomCallState as? RoomCallState.OnGoing)?.isUserLocallyInTheCall == true,
                         onCall = onJoinCallClick,
@@ -262,7 +274,19 @@ private fun TimelineItemRowContent(
                                 )
                         }
                     }
-                    else -> {
+                    is TimelineItemTextBasedContent,
+                    is TimelineItemEventContentWithAttachment,
+                    is TimelineItemAttachmentsContent,
+                    is TimelineItemGalleryContent,
+                    is TimelineItemEncryptedContent,
+                    is TimelineItemLocationContent,
+                    is TimelineItemPollContent,
+                    TimelineItemRedactedContent,
+                    TimelineItemUnknownContent,
+                    // AGENT-PLATFORM: Spiral's message rows, in its bubble
+                    is SpiralCallSummaryContent,
+                    is SpiralPostContent,
+                    is SpiralDraftContent -> {
                         val a11yVoiceMessage = stringResource(CommonStrings.a11y_voice_message)
                         val isSelectionToggle = selectionData.isSelectionModeActive && selectionData.canBeSelected
                         // AGENT-PLATFORM: a post's row is a container a screen reader enters (TalkBack inside a live post): not merged here,
@@ -274,7 +298,11 @@ private fun TimelineItemRowContent(
                                     // AGENT-PLATFORM: a post's container is not merged; its stop is SpiralEventRow's
                                     if (isPostContainer) return@semantics
                                     contentDescription = if (timelineItem.content is TimelineItemVoiceContent) {
-                                        val voiceMessageText = String.format(a11yVoiceMessage, timelineItem.content.duration.toString(DurationUnit.MINUTES))
+                                        val voiceMessageText = String.format(
+                                            Locale.getDefault(),
+                                            a11yVoiceMessage,
+                                            timelineItem.content.duration.toString(DurationUnit.MINUTES),
+                                        )
                                         "${timelineItem.safeSenderName}, $voiceMessageText"
                                     } else {
                                         timelineItem.safeSenderName
@@ -349,6 +377,7 @@ private fun TimelineItemRowContent(
                     onMoreReactionsClick = onMoreReactionsClick,
                     onReadReceiptClick = onReadReceiptClick,
                     eventSink = eventSink,
+                    animateExpansion = animateSizeChanges,
                 )
             }
         }

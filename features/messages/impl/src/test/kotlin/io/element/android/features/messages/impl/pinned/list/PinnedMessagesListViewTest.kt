@@ -16,16 +16,27 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.actionlist.ActionListEvent
+import io.element.android.features.messages.impl.actionlist.ActionListState
 import io.element.android.features.messages.impl.actionlist.anActionListState
+import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure
+import io.element.android.features.messages.impl.fixtures.aMessageEvent
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralSendFailuresEvent
+import io.element.android.features.messages.impl.spiral.sendfailure.aSpiralSendFailuresState
 import io.element.android.features.messages.impl.timeline.aTimelineItemList
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.aTimelineItemFileContent
 import io.element.android.libraries.emoji.api.picker.NoOpEmojiPickerRenderer
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.test.A_USER_ID
+import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
 import io.element.android.tests.testutils.EnsureNeverCalledWithTwoParams
@@ -36,6 +47,7 @@ import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
 import io.element.android.wysiwyg.link.Link
+import kotlinx.collections.immutable.persistentListOf
 import org.junit.Test
 
 class PinnedMessagesListViewTest : RobolectricTest() {
@@ -91,6 +103,52 @@ class PinnedMessagesListViewTest : RobolectricTest() {
             }
         val event = state.timelineItems.first() as TimelineItem.Event
         eventsRecorder.assertSingle(ActionListEvent.ComputeForMessage(event, state.userEventPermissions))
+    }
+
+    // AGENT-PLATFORM (1.0.5): a refused edit's mark answers here as in the room (as iOS's pinned list)
+    @Test
+    fun `clicking on a refused edit's mark emits the expected event`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<SpiralSendFailuresEvent>()
+        val event = aMessageEvent(sendState = null).copy(
+            editSendState = LocalEventSendState.Failed.VerifiedUserChangedIdentity(users = listOf(A_USER_ID), isRecoverable = false),
+        )
+        val state = aLoadedPinnedMessagesListState(
+            timelineItems = listOf(event),
+            spiralSendFailures = aSpiralSendFailuresState(eventSink = eventsRecorder),
+        )
+        setPinnedMessagesListView(state = state)
+        onNodeWithContentDescription(activity!!.getString(CommonStrings.common_sending_failed)).performClick()
+        eventsRecorder.assertSingle(SpiralSendFailuresEvent.ShowSendFailure(event))
+    }
+
+    // AGENT-PLATFORM (1.0.5): the menu's banner of a refused edit opens the sheet here as in the room (was {})
+    @Test
+    fun `clicking on a refused edit's banner emits the expected event`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<SpiralSendFailuresEvent>()
+        val event = aMessageEvent(sendState = null).copy(
+            editSendState = LocalEventSendState.Failed.VerifiedUserChangedIdentity(users = listOf(A_USER_ID), isRecoverable = false),
+        )
+        val state = aLoadedPinnedMessagesListState(
+            timelineItems = listOf(event),
+            actionListState = anActionListState(
+                target = ActionListState.Target.Success(
+                    event = event,
+                    sentTimeFull = "January 1, 1970 at 12:00 AM",
+                    displayEmojiReactions = false,
+                    verifiedUserSendFailure = VerifiedUserSendFailure.ChangedIdentity("Alice"),
+                    actions = persistentListOf(),
+                    recentEmojis = persistentListOf(),
+                ),
+                eventSink = EventsRecorder(expectEvents = true),
+            ),
+            spiralSendFailures = aSpiralSendFailuresState(eventSink = eventsRecorder),
+        )
+        setPinnedMessagesListView(state = state)
+        onNodeWithText(activity!!.getString(R.string.screen_timeline_item_menu_send_failure_changed_identity, "Alice")).performClick()
+        // The sheet hides first, then the banner's answer goes
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        eventsRecorder.assertSingle(SpiralSendFailuresEvent.ComputeVerifiedUserSendFailure(event))
     }
 }
 

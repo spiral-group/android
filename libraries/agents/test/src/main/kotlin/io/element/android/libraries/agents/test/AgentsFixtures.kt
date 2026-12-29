@@ -20,8 +20,6 @@ import io.element.android.libraries.agents.api.model.AgentRoomTool
 import io.element.android.libraries.agents.api.model.AgentSpace
 import io.element.android.libraries.agents.api.model.AgentSpaces
 import io.element.android.libraries.agents.api.model.AgentUsage
-import io.element.android.libraries.agents.api.model.AgentVerification
-import io.element.android.libraries.agents.api.model.AgentVerificationState
 import io.element.android.libraries.agents.api.model.Approval
 import io.element.android.libraries.agents.api.model.ApprovalId
 import io.element.android.libraries.agents.api.model.ApprovalMessageDelivery
@@ -29,13 +27,10 @@ import io.element.android.libraries.agents.api.model.ApprovalState
 import io.element.android.libraries.agents.api.model.BlockedContact
 import io.element.android.libraries.agents.api.model.EditSchema
 import io.element.android.libraries.agents.api.model.NeedsAction
-import io.element.android.libraries.agents.api.model.NeedsActionItem
-import io.element.android.libraries.agents.api.model.SasEmoji
 import io.element.android.libraries.agents.api.model.TextBounds
 import io.element.android.libraries.agents.api.model.UsageDay
 import io.element.android.libraries.agents.api.model.UsagePeriod
 import io.element.android.libraries.agents.api.model.UsageShare
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.api.model.VisitorMessage
 import io.element.android.libraries.agents.api.model.VisitorMessageKind
 import io.element.android.libraries.agents.api.model.VisitorPolicy
@@ -52,7 +47,6 @@ import kotlin.time.Instant
 
 val AN_AGENT_ID = AgentId.of("01933f2a-7c2e-7b44-9a51-3f1e2d4c5b01")
 val AN_APPROVAL_ID = ApprovalId.of("01933f2a-7c2e-7b44-9a51-00000000000a")
-val A_VERIFICATION_ID = VerificationId.of("01933f2a-7c2e-7b44-9a51-00000000000b")
 val AN_AGENT_USER_ID = UserId("@assistant-ann:spiral.md")
 val AN_AGENTS_INSTANT = Instant.parse("2026-11-25T10:00:00Z")
 
@@ -126,8 +120,7 @@ fun anAgentRoom(
 fun anAgentPage(
     detail: AgentDetail = anAgentDetail(),
     rooms: List<AgentRoom> = listOf(anAgentRoom()),
-    verifications: List<AgentVerification>? = emptyList(),
-) = AgentPage(detail, rooms.toImmutableList(), verifications?.toImmutableList())
+) = AgentPage(detail, rooms.toImmutableList())
 
 fun anApproval(
     id: ApprovalId = AN_APPROVAL_ID,
@@ -159,15 +152,6 @@ fun anApproval(
     messageDelivery,
 )
 
-fun anAgentVerification(
-    id: VerificationId = A_VERIFICATION_ID,
-    agentId: AgentId = AN_AGENT_ID,
-    state: AgentVerificationState = AgentVerificationState.Review(List(7) { SasEmoji("x", "Dog") }.toImmutableList()),
-    requesterId: String = "@bob:spiral.md",
-    requesterDeviceId: String? = "DEVICE",
-    createdAt: Instant = AN_AGENTS_INSTANT,
-) = AgentVerification(id, agentId, state, requesterId, requesterDeviceId, createdAt)
-
 fun aVisitorMessage(
     id: String = "message",
     agentId: AgentId = AN_AGENT_ID,
@@ -179,9 +163,9 @@ fun aVisitorMessage(
 ) = VisitorMessage(id, agentId, kind, visitorId, roomId, body, createdAt)
 
 fun aNeedsAction(
-    items: List<NeedsActionItem> = emptyList(),
+    approvals: List<Approval> = emptyList(),
     visitors: List<VisitorMessage> = emptyList(),
-) = NeedsAction(items.toImmutableList(), visitors.toImmutableList())
+) = NeedsAction(approvals.toImmutableList(), visitors.toImmutableList())
 
 fun anActivityRow(
     id: String = "row",

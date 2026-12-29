@@ -186,13 +186,13 @@ class DefaultSpiralAppArtifactStoreTest {
     }
 
     @Test
-    fun `media the server doesn't have is refused, final for its source until Retry`() = runTest {
+    fun `media the server doesn't have is not found, final for its source until Retry (D10)`() = runTest {
         val loader = Loader { Result.failure(SpiralArtifactFetchException.NotFound()) }
         val sut = store(loader, FakeSpiralPostArtifacts())
-        repeat(2) { assertThat(sut.artifact(digest(), source)).isEqualTo(SpiralArtifactOutcome.Refused) }
+        repeat(2) { assertThat(sut.artifact(digest(), source)).isEqualTo(SpiralArtifactOutcome.NotFound) }
         assertThat(loader.fetches).isEqualTo(1)
         sut.forgetFinal(digest())
-        assertThat(sut.artifact(digest(), source)).isEqualTo(SpiralArtifactOutcome.Refused)
+        assertThat(sut.artifact(digest(), source)).isEqualTo(SpiralArtifactOutcome.NotFound)
         assertThat(loader.fetches).isEqualTo(2)
     }
 

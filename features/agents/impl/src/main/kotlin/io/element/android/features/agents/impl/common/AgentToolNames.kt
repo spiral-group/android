@@ -79,5 +79,5 @@ internal fun agentToolLine(tool: AgentRoomTool): String? {
         is AudienceScope.EveryoneExcept -> stringResource(SpiralStrings.screen_agent_room_tool_audience_except)
         is AudienceScope.Unknown -> null
     }
-    return listOfNotNull(moment, audience).takeIf { it.isNotEmpty() }?.joinToString(separator = " · ")
+    return listOfNotNull(moment, audience).takeIf { it.isNotEmpty() }?.joinToString(separator = stringResource(SpiralStrings.common_call_length_separator))
 }

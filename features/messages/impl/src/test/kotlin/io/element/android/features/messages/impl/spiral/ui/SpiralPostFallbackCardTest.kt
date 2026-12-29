@@ -7,6 +7,9 @@
 package io.element.android.features.messages.impl.spiral.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
@@ -19,6 +22,7 @@ import io.element.android.features.messages.impl.timeline.model.event.SpiralPost
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.spiralrules.posts.SpiralPostFallback
+import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Rule
 import org.junit.Test
@@ -41,7 +45,14 @@ class SpiralPostFallbackCardTest : RobolectricTest() {
     )
 
     private fun state(fallback: SpiralPostFallback) =
-        SpiralPostCardState(line = null, countdownToMs = null, writerName = null, verdict = SpiralPostCardState.Verdict.NotRead, fallback = fallback)
+        SpiralPostCardState(
+            line = null,
+            countdownToMs = null,
+            writerName = null,
+            verdict = SpiralPostCardState.Verdict.NotRead,
+            fallback = fallback,
+            waitsForRoom = false
+        )
 
     @Test
     fun `the reason is in the card's label, and Update is a node of its own that names what it updates`() = with(rule) {
@@ -57,6 +68,18 @@ class SpiralPostFallbackCardTest : RobolectricTest() {
         onNode(hasContentDescription(updateLabel) and hasClickAction()).performClick()
         assertThat(shadowOf(activity).nextStartedActivity.dataString).isEqualTo("market://details?id=com.android.webview")
         Unit
+    }
+
+    @Test
+    fun `a card waiting to know its room's encryption tells TalkBack it is loading, as its spinner shows`() = with(rule) {
+        var state by mutableStateOf(SpiralPostCardState.NotRead.copy(waitsForRoom = true))
+        setContent { SpiralPostView(content, state, onContentLayoutChange = {}) }
+        val card = { onNode(hasContentDescription("Where shall we eat on Friday?", substring = true)).fetchSemanticsNode() }
+        assertThat(card().config.getOrNull(SemanticsProperties.StateDescription)).isEqualTo(activity.getString(CommonStrings.common_loading))
+        // Known, and refused: no longer loading
+        state = state(SpiralPostFallback.SentInClear)
+        waitForIdle()
+        assertThat(card().config.getOrNull(SemanticsProperties.StateDescription)).isNull()
     }
 
     @Test

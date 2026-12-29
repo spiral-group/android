@@ -31,6 +31,7 @@ import io.element.android.libraries.spiralrules.feed.FeedTextKind
 import io.element.android.tests.testutils.test
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -259,6 +260,39 @@ class FeedComposerPresenterTest {
         }
     }
 
+    // «Not now» (and a swipe) closes the sheet, sends nothing and keeps the text; while the agreement is on its way it does nothing
+    @Test
+    fun `declining the rules closes the sheet and keeps the text, but not while the agreement is on its way`() = runTest {
+        val answer = CompletableDeferred<FeedResult<FeedStanding>>()
+        val accepted = mutableListOf<String>()
+        val service = FakeFeedService(
+            standingResult = { FeedResult.Success(aFeedStanding(rulesAccepted = false)) },
+            acceptRulesResult = {
+                accepted += it
+                answer.await()
+            },
+        )
+        compose(service) {
+            settled().eventSink(FeedComposerEvent.TextChanged("Hello"))
+            settled().eventSink(FeedComposerEvent.Post)
+            settled().eventSink(FeedComposerEvent.DeclineRules)
+            val declined = settled()
+            assertThat(declined.rules).isNull()
+            assertThat(declined.text).isEqualTo("Hello")
+            assertThat(accepted).isEmpty()
+            assertThat(published).isEmpty()
+            declined.eventSink(FeedComposerEvent.Post)
+            settled().eventSink(FeedComposerEvent.AgreeToRules)
+            val accepting = settled()
+            assertThat(accepting.rules?.isAccepting).isTrue()
+            accepting.eventSink(FeedComposerEvent.DeclineRules)
+            assertThat(settled().rules?.isAccepting).isTrue()
+            answer.complete(FeedResult.Success(aFeedStanding(rulesAccepted = true)))
+            assertThat(settled().rules).isNull()
+            assertThat(published).hasSize(1)
+        }
+    }
+
     @Test
     fun `a failed agreement stays on the sheet and sends nothing, newer rules ask for an update`() = runTest {
         var answer: FeedResult<FeedStanding> = FeedResult.Failure(FeedError.Transport)
@@ -279,6 +313,60 @@ class FeedComposerPresenterTest {
             assertThat(update.rules).isNull()
             assertThat(update.dialog).isEqualTo(FeedComposerDialog.UpdateRequired)
             assertThat(published).isEmpty()
+        }
+    }
+
+    // The server names the oldest rules it takes, 2026-10-27, while this app shows newer ones: one who agreed then isn't asked again,
+    // one who didn't is asked and agrees to this app's
+    @Test
+    fun `the server's older oldest rules ask nobody again who agreed, and the others agree to this app's`() = runTest {
+        for (isAccepted in listOf(true, false)) {
+            val accepted = mutableListOf<String>()
+            val service = FakeFeedService(
+                standingResult = { FeedResult.Success(aFeedStanding(rulesAccepted = isAccepted || accepted.isNotEmpty(), rulesVersion = "2026-10-27")) },
+                acceptRulesResult = {
+                    accepted += it
+                    FeedResult.Success(aFeedStanding(rulesAccepted = true, rulesVersion = "2026-10-27"))
+                },
+            )
+            compose(service) {
+                settled().eventSink(FeedComposerEvent.TextChanged("Hello"))
+                settled().eventSink(FeedComposerEvent.Post)
+                val after = settled()
+                if (isAccepted) {
+                    assertThat(after.rules).isNull()
+                    assertThat(after.dialog).isNull()
+                    assertThat(published).hasSize(1)
+                } else {
+                    assertThat(after.rules).isNotNull()
+                    after.eventSink(FeedComposerEvent.AgreeToRules)
+                    settled()
+                    assertThat(accepted).containsExactly(FeedRules.VERSION)
+                    assertThat(published).hasSize(1)
+                }
+            }
+            published.clear()
+        }
+    }
+
+    // A server from before this app's rules refuses them and names its own, older ones, or none: an update wouldn't help
+    @Test
+    fun `an agreement refused without newer rules says posting is paused, and the text stays`() = runTest {
+        listOf("2026-10-27", null).forEach { serverVersion ->
+            val service = FakeFeedService(
+                standingResult = { FeedResult.Success(aFeedStanding(rulesAccepted = false)) },
+                acceptRulesResult = { FeedResult.Failure(FeedError.RulesNotAccepted(serverVersion)) },
+            )
+            compose(service) {
+                settled().eventSink(FeedComposerEvent.TextChanged("Hello"))
+                settled().eventSink(FeedComposerEvent.Post)
+                settled().eventSink(FeedComposerEvent.AgreeToRules)
+                val paused = settled()
+                assertThat(paused.rules).isNull()
+                assertThat(paused.dialog).isEqualTo(FeedComposerDialog.RulesPaused)
+                assertThat(paused.text).isEqualTo("Hello")
+                assertThat(published).isEmpty()
+            }
         }
     }
 

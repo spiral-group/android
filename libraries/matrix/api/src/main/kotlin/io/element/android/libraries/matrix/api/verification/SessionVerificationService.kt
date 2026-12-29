@@ -10,6 +10,7 @@ package io.element.android.libraries.matrix.api.verification
 
 import androidx.compose.runtime.Immutable
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.verification.SpiralVerificationFailure
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -24,6 +25,9 @@ interface SessionVerificationService {
      * State of the current verification flow ([VerificationFlowState.Initial] if not started).
      */
     val verificationFlowState: StateFlow<VerificationFlowState>
+
+    // AGENT-PLATFORM: why the flow is at DidFail, which the SDK says for a person's own unconfirmed device
+    val spiralFailure: SpiralVerificationFailure? get() = null
 
     /**
      * Returns whether the current verification status is either: [SessionVerifiedStatus.Unknown], [SessionVerifiedStatus.NotVerified]

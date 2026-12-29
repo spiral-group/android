@@ -19,10 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.spiralrules.presence.Presence
-import io.element.android.libraries.spiralrules.presence.PresencePolicy
 import io.element.android.libraries.spiralrules.presence.PresenceText
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -61,13 +59,13 @@ fun PresenceText.toWords(context: Context): String {
 }
 
 /**
- * The line under the name of the one person a screen is about, [user] (a direct chat's hero, a profile): [presence] in words, or a blank
- * line holding its place while it isn't known and when there is nothing to say (an agent that isn't online), so what is below never moves
- * once drawn. `null` where there is no line: nobody, oneself, and a bridge's puppet or bot.
+ * The line under the name of the one person a screen is about (a direct chat's hero, a profile): [presence] in words, or a blank line
+ * holding its place while it isn't known and when there is nothing to say (an agent that isn't online), so what is below never moves once
+ * drawn. `null` where there is no line, as the presenter says with [hasPresenceLine]: nobody, oneself, and whom Rust calls a bridge.
  */
 @Composable
-fun presenceLine(user: UserId?, presence: Presence?): String? {
-    if (user == null || !PresencePolicy.hasPresence(user.value)) return null
+fun presenceLine(hasPresenceLine: Boolean, presence: Presence?): String? {
+    if (!hasPresenceLine) return null
     return presenceWords(presence) ?: PRESENCE_PLACEHOLDER
 }
 

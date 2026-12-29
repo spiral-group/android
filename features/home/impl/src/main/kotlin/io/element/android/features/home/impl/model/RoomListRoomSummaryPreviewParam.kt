@@ -20,6 +20,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.api.user.UserStatus
 import io.element.android.libraries.matrix.ui.model.InviteSender
@@ -174,6 +175,13 @@ open class RoomListRoomSummaryPreviewParam : PreviewParameterProvider<RoomListRo
                     dmUserStatus = DisplayedStatus.UserSet(UserStatus(emoji = "🌴", text = "On holiday until Monday")),
                 ),
             ),
+            listOf(
+                aRoomListRoomSummary(
+                    name = "Marked as unread",
+                    latestEvent = LatestEvent.Synced("Manually marked as unread"),
+                    isMarkedUnread = true,
+                ),
+            )
         ).flatten()
 }
 
@@ -212,6 +220,8 @@ internal fun aRoomListRoomSummary(
     isSpace: Boolean = false,
     dmUserStatus: DisplayedStatus? = null,
     activeMembersCount: Long = 3, // AGENT-PLATFORM
+    callMembers: List<UserId> = emptyList(), // AGENT-PLATFORM
+    latestCall: SpiralCall? = null, // AGENT-PLATFORM
 ) = RoomListRoomSummary(
     id = id,
     roomId = RoomId(id),
@@ -237,4 +247,6 @@ internal fun aRoomListRoomSummary(
     isSpace = isSpace,
     dmUserStatus = dmUserStatus,
     activeMembersCount = activeMembersCount, // AGENT-PLATFORM
+    callMembers = callMembers.toImmutableList(), // AGENT-PLATFORM
+    latestCall = latestCall, // AGENT-PLATFORM
 )

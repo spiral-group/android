@@ -106,11 +106,11 @@ fun ToolsSheetView(
                 }
                 is SheetContent.Loaded -> loaded(state, content)
             }
-            // Nothing to show and nothing to do: say who can add an agent, as iOS (staging day 2026-12-10)
+            // Nothing to show and nothing to do: say why there is no «Add agent» and whom to ask, as iOS (staging day 2026-12-10)
             if (!state.canAddAgent && state.content.hasNoAgents()) {
-                item(key = "only-admins") {
+                item(key = "cannot-add-members") {
                     ListItem(supportingContent = { Text(stringResource(SpiralStrings.screen_native_call_assistants_reason_ask_to_join_detail)) }) {
-                        Text(stringResource(SpiralStrings.screen_native_call_assistants_reason_ask_to_join))
+                        Text(stringResource(SpiralStrings.screen_native_call_assistants_reason_cannot_add_members))
                     }
                 }
             }
@@ -379,11 +379,6 @@ private fun SheetDialogView(dialog: SheetDialog, eventSink: (ToolsSheetEvent) ->
         is SheetDialog.NotEditableHere -> TurnOffDialog(
             title = stringResource(SpiralStrings.screen_agent_tools_list_not_editable_title),
             content = stringResource(SpiralStrings.screen_agent_tools_list_not_editable_message),
-            eventSink = eventSink,
-        )
-        is SheetDialog.CallTranslationLater -> TurnOffDialog(
-            title = stringResource(SpiralStrings.screen_arm_tool_live_call_title),
-            content = stringResource(SpiralStrings.screen_agent_tools_list_live_translate_later),
             eventSink = eventSink,
         )
         is SheetDialog.ConfirmRemove -> ConfirmationDialog(

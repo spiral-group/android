@@ -21,6 +21,7 @@ import dev.zacsweers.metro.IntoMap
 import io.element.android.features.hometabs.api.HomeRoute
 import io.element.android.features.hometabs.api.HomeRoutes
 import io.element.android.features.hometabs.api.SettingsTarget
+import io.element.android.features.messages.impl.spiral.notice.ReaderConsent
 import io.element.android.features.messages.impl.spiral.notice.SpiralNoticeReads
 import io.element.android.features.messages.impl.timeline.di.TimelineItemEventContentKey
 import io.element.android.features.messages.impl.timeline.di.TimelineItemPresenterFactory
@@ -49,8 +50,8 @@ sealed interface SpiralWelcomeEvent {
 
 /**
  * The welcome's extras (iOS `SpiralWelcomeWatch`). Anyone can post a notice, so only the person's own personal assistant's welcome, as their
- * agent spaces name it, gets starters. Whose the agent is and the consent are read only while the extras may show: a welcome the rows pass
- * says still awaits its owner, and no starter sent.
+ * agent spaces name it, gets extras. The starters go once the person has written, or sent one; the way to allow AI stays until it is allowed.
+ * Whose the agent is is read only while one of the two may show.
  */
 @AssistedInject
 class SpiralWelcomePresenter(
@@ -69,7 +70,14 @@ class SpiralWelcomePresenter(
     @Composable
     override fun present(): SpiralWelcomeState {
         val hasSent by starts.hasSent.collectAsState()
-        val mayShow = content.isPersonalAssistant && content.awaitsOwner && !hasSent
+        val isUnanswered = content.awaitsOwner && !hasSent
+        // A welcome scrolled in again starts from what the room knows of the consent, so nothing jumps
+        val consent by produceState(reads.consentNow(), content.isPersonalAssistant) {
+            if (!content.isPersonalAssistant) return@produceState
+            launch { reads.readConsent() }
+            reads.consent.collect { value = it }
+        }
+        val mayShow = content.isPersonalAssistant && (isUnanswered || consent == ReaderConsent.NotGranted)
         val isOwnAssistant by produceState(false, mayShow) {
             value = false
             if (!mayShow) return@produceState
@@ -88,13 +96,7 @@ class SpiralWelcomePresenter(
                 shown.close()
             }
         }
-        // A welcome scrolled in again starts from what the room knows of the consent, so nothing jumps
-        val consent by produceState(reads.consentNow(), mayShow) {
-            if (!mayShow) return@produceState
-            launch { reads.readConsent() }
-            reads.consent.collect { value = it }
-        }
-        val extras = SpiralWelcomeExtras.decide(needsStarters = mayShow && isOwnAssistant, consent = consent)
+        val extras = SpiralWelcomeExtras.decide(isOwnAssistant = mayShow && isOwnAssistant, isUnanswered = isUnanswered, consent = consent)
         return SpiralWelcomeState(
             extras = extras,
             eventSink = { event ->

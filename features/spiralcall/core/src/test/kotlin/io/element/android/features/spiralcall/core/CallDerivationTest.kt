@@ -6,16 +6,16 @@
 
 package io.element.android.features.spiralcall.core
 
+import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import org.junit.Test
 
-/** W7 § 14's `derive`, `departed`, `trackExcluded`, `agentDocument` and `signalBars`, row by row. */
+/**
+ * W7 § 14's `derive`, `departed`, `trackExcluded` and `signalBars`, row by row. What `derive`'s rows say of who answers and who holds the call
+ * is Rust's now (`spiral_call_party`), run on a device by `libraries/matrix/impl` (call-presentation.json, `party`).
+ */
 class CallDerivationTest {
     private val w7 = vectors("call-vectors.json")
 
@@ -37,11 +37,6 @@ class CallDerivationTest {
                     val got = derived.participants.map { listOf(it.userId, camel(it.mediaState.name)) }
                     check("roster", got, want.pairs.map { pair -> pair.map { it.text } })
                 }
-                out["human"]?.let { check("human", derived.presence.human, it.flag) }
-                out["authorizedHuman"]?.let { check("authorizedHuman", derived.presence.authorizedHuman, it.flag) }
-                out["agent"]?.let { check("agent", derived.presence.agent, it.flag) }
-                out["authorizedAgent"]?.let { check("authorizedAgent", derived.presence.authorizedAgent, it.flag) }
-                out["humanOnTransport"]?.let { check("humanOnTransport", derived.presence.sfuHuman, it.flag) }
                 out["tiles"]?.let { check("tiles", derived.videoTiles.map { tile -> tile.participant.userId }, it.texts) }
                 for ((key, pick) in rosterFlags) {
                     out[key]?.jsonObject?.forEach { (user, want) ->
@@ -69,38 +64,69 @@ class CallDerivationTest {
     }
 
     @Test
-    fun `a track is excluded by the plan's rules`() {
+    fun `a video plays from whoever may be heard, and audio only as Rust says`() {
         val rows = w7.getValue("trackExcluded").rows
         assertWithMessage("rows").that(rows).hasSize(9)
         for ((i, row) in rows.withIndex()) {
             val publisher = "@pub:s.org:P"
             val name = row["name"].text!!
             val kind = TrackKind.valueOf(constant(row["kind"].text!!))
-            val source = row["source"].text?.let { TrackSource.valueOf(constant(it)) } ?: TrackSource.UNKNOWN
-            val document = if (row["listed"].flag == true) mapOf(AGENT_STATE_ATTRIBUTE to listingDocument(name).toString()) else emptyMap()
-            val track = TransportTrack(publisher, name, kind = kind, trackId = "T", source = source)
+            val track = TransportTrack(publisher, name, kind = kind, trackId = "T", isEncrypted = true)
             val inputs = DerivationInputs(
                 ownIdentity = ME,
                 memberships = if (row["authorized"].flag == true) listOf(membership(publisher)) else emptyList(),
-                transportParticipants = listOf(TransportParticipant(publisher, attributes = document)),
+                transportParticipants = listOf(TransportParticipant(publisher)),
                 transportTracks = listOf(track),
             )
-            val excluded = derive(inputs).subscriptionPlan.isTrackExcluded(publisher, name, kind, "T", source)
-            assertWithMessage("trackExcluded row $i $row").that(excluded).isEqualTo(row["out"].flag)
+            val excluded = derive(inputs).subscriptionPlan.isTrackExcluded(publisher, name, kind, "T")
+            if (kind == TrackKind.VIDEO) {
+                assertWithMessage("trackExcluded row $i $row").that(excluded).isEqualTo(row["out"].flag)
+            } else {
+                // The audio rows' own answers are Rust's now (`spiral_call_audio_track`, the SDK's call-tracks vectors, run on a device in
+                // libraries/matrix/impl): here a track it doesn't name stays out whatever it is called, and one it names plays
+                assertWithMessage("audio row $i unnamed").that(excluded).isTrue()
+                val played = derive(inputs.copy(playedAudioTracks = setOf(TrackKey(publisher, "T", name)))).subscriptionPlan
+                assertWithMessage("audio row $i played").that(played.isTrackExcluded(publisher, name, kind, "T")).isFalse()
+            }
         }
     }
 
     @Test
-    fun `an agent's document is valid only with its marks`() {
-        val rows = w7.getValue("agentDocument").rows
-        assertWithMessage("rows").that(rows).hasSize(6)
-        for ((i, row) in rows.withIndex()) {
-            val attributes = mapOf(AGENT_STATE_ATTRIBUTE to row["attr"].text!!)
-            val valid = row["valid"].flag!!
-            assertWithMessage("agentDocument row $i").that(agentDocument(attributes) != null).isEqualTo(valid)
-            assertWithMessage("agentClaim row $i").that(agentClaim(attributes) != null).isEqualTo(valid)
-            row["recording"].flag?.let { assertWithMessage("recording row $i").that(agentClaim(attributes)?.isRecording).isEqualTo(it) }
-        }
+    fun `another language to hear is another plan, with the same publications`() {
+        val lane = TransportTrack("@a:s.org:A", "lt:uk:@bob:s.org", trackId = "T", isEncrypted = true)
+        val inputs = DerivationInputs(ownIdentity = ME, transportTracks = listOf(lane))
+        val original = derive(inputs).subscriptionPlan
+        val listening = derive(inputs.copy(playedAudioTracks = setOf(TrackKey(lane.identity, lane.trackId, lane.name)))).subscriptionPlan
+        assertThat(listening).isNotEqualTo(original)
+        assertThat(listening.publications).isEqualTo(original.publications)
+    }
+
+    @Test
+    fun `media Rust calls unencrypted is refused, its publisher waits for keys and it makes no tile`() {
+        val peer = "@bob:s.org:B"
+        val video = TransportTrack(peer, "cam", isSubscribed = true, kind = TrackKind.VIDEO, trackId = "TV", source = TrackSource.CAMERA, isEncrypted = false)
+        val audio =
+            TransportTrack(peer, "mic", isSubscribed = true, kind = TrackKind.AUDIO, trackId = "TA", source = TrackSource.MICROPHONE, isEncrypted = true)
+        val inputs = DerivationInputs(
+            ownIdentity = ME,
+            isRoomEncrypted = true,
+            memberships = listOf(membership(ME), membership(peer)),
+            identitiesWithKeys = setOf(peer),
+            transportParticipants = listOf(TransportParticipant(peer, isCameraEnabled = true)),
+            transportTracks = listOf(video, audio),
+            playedAudioTracks = setOf(TrackKey(peer, "TA", "mic")),
+        )
+        // Rust's verdict as the session writes it: the video only
+        val refused = derive(inputs.copy(unencryptedTracks = setOf(TrackKey(peer, "TV", "cam"))))
+        assertThat(refused.subscriptionPlan.isTrackExcluded(peer, "cam", TrackKind.VIDEO, "TV")).isTrue()
+        assertThat(refused.subscriptionPlan.isTrackExcluded(peer, "mic", TrackKind.AUDIO, "TA")).isFalse()
+        assertThat(refused.participants.single { !it.isLocal }.mediaState).isEqualTo(CallParticipant.MediaState.WAITING_FOR_KEYS)
+        assertThat(refused.videoTiles.single { !it.participant.isLocal }.source).isNull()
+        // Without Rust's verdict the same declaration is no reason of the app's own
+        val allowed = derive(inputs)
+        assertThat(allowed.subscriptionPlan.isTrackExcluded(peer, "cam", TrackKind.VIDEO, "TV")).isFalse()
+        assertThat(allowed.participants.single { !it.isLocal }.mediaState).isEqualTo(CallParticipant.MediaState.CONNECTED)
+        assertThat(allowed.videoTiles.single { !it.participant.isLocal }.source?.trackId).isEqualTo("TV")
     }
 
     @Test
@@ -113,11 +139,13 @@ class CallDerivationTest {
     }
 
     @Test
-    fun `a newer lifecycle reads as live and the leaving one as leaving`() {
-        fun claim(lifecycle: String) = agentClaim(mapOf(AGENT_STATE_ATTRIBUTE to """{"v":7,"agent":true,"lifecycle":"$lifecycle"}"""))
-        assertWithMessage("napping").that(claim("napping")?.lifecycle).isEqualTo(AgentLifecycle.LIVE)
-        assertWithMessage("leaving").that(claim("leaving")?.lifecycle).isEqualTo(AgentLifecycle.LEAVING)
-        assertWithMessage("broken JSON").that(agentClaim(mapOf(AGENT_STATE_ATTRIBUTE to "{\"v\":"))).isNull()
+    fun `the agents and REC are Rust's to say, with nobody on the media server too`() {
+        val agent = "@assistant-b:spiral.md"
+        val inputs = DerivationInputs(ownIdentity = ME, memberships = listOf(CallMembership(agent, "A", "$agent:A")))
+        val dropped = derive(inputs.copy(agents = setOf(agent), isRecording = true))
+        assertThat(dropped.participants.single { !it.isLocal }.isAgent).isTrue()
+        assertThat(dropped.isRecording).isTrue()
+        assertThat(derive(inputs).isRecording).isFalse()
     }
 
     private val rosterFlags: Map<String, (CallParticipant) -> Boolean> = mapOf(
@@ -148,34 +176,13 @@ class CallDerivationTest {
                 connectionQuality = p["quality"].text?.let { ConnectionQuality.valueOf(constant(it)) } ?: ConnectionQuality.UNKNOWN,
             )
         },
-    )
+    ).let { it.copy(agents = rustAgents(it)) }
 
-    /** A document whose translation function lists the lane [trackName] names. */
-    private fun listingDocument(trackName: String) = buildJsonObject {
-        put("v", 6)
-        put("agent", true)
-        put("lifecycle", "live")
-        putJsonArray("functions") {
-            add(
-                buildJsonObject {
-                    put("kind", "translation")
-                    put("active", true)
-                    put(
-                        "lanes",
-                        buildJsonArray {
-                            translationLanguage(trackName)?.let { language ->
-                                add(
-                                    buildJsonObject {
-                                        put("speaker", translationSpeaker(trackName) ?: "@bob:s.org")
-                                        put("input", "voice")
-                                        put("language", language)
-                                    }
-                                )
-                            }
-                        },
-                    )
-                }
-            )
-        }
+    /** Rust's roster of [inputs] (`spiral_call_roster`, by the SDK's own vectors): the departed aren't in it. */
+    private fun rustAgents(inputs: DerivationInputs): Set<String> {
+        val users = inputs.memberships.associate { it.identity to it.userId }
+        val present = inputs.transportParticipants.filter { it.identity !in inputs.departedIdentities }
+        return (inputs.memberships.map { it.userId } + present.map { users[it.identity] ?: userId(it.identity) }).filter { isAgent(it, userId(ME)) }.toSet() +
+            present.filter { it.isAgent }.map { users[it.identity] ?: userId(it.identity) }
     }
 }

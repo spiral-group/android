@@ -8,12 +8,13 @@ package io.element.android.features.spiralcall.impl.transport
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import io.element.android.features.spiralcall.core.ListeningChannel
 import io.element.android.features.spiralcall.core.SubscriptionPlan
+import io.element.android.features.spiralcall.core.TrackKey
 import io.element.android.features.spiralcall.core.TrackKind
 import io.element.android.features.spiralcall.core.TrackSource
 import io.element.android.features.spiralcall.core.TransportParticipant
 import io.element.android.features.spiralcall.core.TransportTrack
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallLink
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcCredentials
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcKey
 import io.livekit.android.audio.NoAudioHandler
@@ -32,6 +33,7 @@ import io.livekit.android.room.track.DataPublishReliability
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.TrackException
 import io.livekit.android.room.track.VideoCaptureParameter
@@ -39,6 +41,7 @@ import io.livekit.android.room.track.VideoQuality
 import io.mockk.CapturingSlot
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -57,11 +60,13 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import livekit.LivekitModels
 import livekit.org.webrtc.RtpParameters
 import org.junit.Test
 import java.util.Collections
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import io.element.android.features.spiralcall.core.ConnectionQuality as CoreQuality
 
 /**
@@ -99,16 +104,71 @@ class LiveKitCallTransportTest {
     }
 
     @Test
-    fun `a resume that turns into a full reconnect is one reconnecting`() = runTest {
+    fun `one loss is one reconnecting, whatever its attempts come to`() = runTest {
         val h = Harness(this)
         h.connect()
 
         h.room.isResuming.value = true
         h.room.state.value = Room.State.RECONNECTING
-        h.room.isResuming.value = false
+        // The media alone, with the signal still down: the engine goes on trying
         h.room.state.value = Room.State.CONNECTED
+        assertThat(h.connectionChanges()).containsExactly(LinkState.RECONNECTING)
+        h.room.isResuming.value = false
 
         assertThat(h.connectionChanges()).containsExactly(LinkState.RECONNECTING, LinkState.CONNECTED).inOrder()
+    }
+
+    @Test
+    fun `a snapshot tells the link with the roster it empties, also while the inbox still says connected`() = runTest {
+        val h = Harness(this, collectEagerly = false)
+        assertThat(h.transport.snapshot().link).isEqualTo(SpiralCallLink.Connecting)
+        h.connect()
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER))
+        assertThat(h.transport.snapshot().link).isEqualTo(SpiralCallLink.Up)
+        // A resume leaves the room's state as it is
+        h.room.isResuming.value = true
+        assertThat(h.transport.snapshot().link).isEqualTo(SpiralCallLink.Reconnecting)
+        h.room.isResuming.value = false
+
+        // The link goes in LiveKit's thread while the roster is being read, and takes everybody with it
+        h.room.remoteParticipants = object : AbstractCollection<RemoteParticipant>() {
+            override val size = 0
+
+            override fun iterator(): Iterator<RemoteParticipant> {
+                h.room.state.value = Room.State.RECONNECTING
+                return emptyList<RemoteParticipant>().iterator()
+            }
+        }
+        val snapshot = h.transport.snapshot()
+        assertThat(snapshot.participants).isEmpty()
+        assertThat(snapshot.link).isEqualTo(SpiralCallLink.Reconnecting)
+        // Back while it is read: not up yet by this snapshot, whose roster is the one from before
+        h.room.remoteParticipants = object : AbstractCollection<RemoteParticipant>() {
+            override val size = 0
+
+            override fun iterator(): Iterator<RemoteParticipant> {
+                h.room.state.value = Room.State.CONNECTED
+                return emptyList<RemoteParticipant>().iterator()
+            }
+        }
+        assertThat(h.transport.snapshot().link).isEqualTo(SpiralCallLink.Reconnecting)
+        // A drop, as LiveKit has it
+        h.room.remoteParticipants = emptyList()
+        h.room.state.value = Room.State.DISCONNECTED
+        assertThat(h.transport.snapshot().link).isEqualTo(SpiralCallLink.Connecting)
+    }
+
+    @Test
+    fun `a link told as down is told again once it is back, also when nobody read it going`() = runTest {
+        val h = Harness(this, collectEagerly = false)
+        h.connect()
+        h.room.isResuming.value = true
+        assertThat(h.transport.snapshot().link).isEqualTo(SpiralCallLink.Reconnecting)
+        h.room.isResuming.value = false
+        h.startCollecting()
+        assertThat(h.connectionChanges()).isEmpty()
+        assertThat(h.events).contains(TransportEvent.Changed)
+        assertThat(h.transport.snapshot().link).isEqualTo(SpiralCallLink.Up)
     }
 
     @Test
@@ -379,8 +439,16 @@ class LiveKitCallTransportTest {
             TransportParticipant(AGENT, isAgent = true),
         )
         assertThat(snapshot.tracks).containsExactly(
-            TransportTrack(PEER, "microphone", isSubscribed = true, kind = TrackKind.AUDIO, trackId = "TR_MIC", source = TrackSource.MICROPHONE),
-            TransportTrack(PEER, "", kind = TrackKind.VIDEO, trackId = "TR_CAM", source = TrackSource.CAMERA, isMuted = true),
+            TransportTrack(
+                PEER,
+                "microphone",
+                isSubscribed = true,
+                kind = TrackKind.AUDIO,
+                trackId = "TR_MIC",
+                source = TrackSource.MICROPHONE,
+                isEncrypted = true
+            ),
+            TransportTrack(PEER, "", kind = TrackKind.VIDEO, trackId = "TR_CAM", source = TrackSource.CAMERA, isMuted = true, isEncrypted = true),
         )
         assertThat(snapshot.identitiesWithEncryptionFailure).isEmpty()
     }
@@ -576,6 +644,35 @@ class LiveKitCallTransportTest {
 
     // endregion
 
+    // region What a publisher declared (`encryptionType`), read against LiveKit's own constants: never by name, never failing open
+
+    @Test
+    fun `only LiveKit's NONE is a declared unencrypted track, a kind LiveKit doesn't know is encrypted`() {
+        assertThat(isDeclaredEncrypted { LivekitModels.Encryption.Type.NONE }).isFalse()
+        assertThat(isDeclaredEncrypted { LivekitModels.Encryption.Type.GCM }).isTrue()
+        assertThat(isDeclaredEncrypted { LivekitModels.Encryption.Type.CUSTOM }).isTrue()
+        // A newer kind the protobuf doesn't know, as iOS reads it (`!= .none`)
+        assertThat(isDeclaredEncrypted { LivekitModels.Encryption.Type.UNRECOGNIZED }).isTrue()
+    }
+
+    @Test
+    fun `a declaration that can't be read is not encrypted, so the call waits for keys rather than letting it through`() {
+        assertThat(isDeclaredEncrypted { null }).isFalse()
+        assertThat(isDeclaredEncrypted { throw IllegalStateException("no track info") }).isFalse()
+    }
+
+    @Test
+    fun `the snapshot carries what each publisher declared`() = runTest {
+        val h = Harness(this)
+        val sealed = TestPublication("TR_SEALED")
+        val clear = TestPublication("TR_CLEAR", name = "clear").apply { encryption = LivekitModels.Encryption.Type.NONE }
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, sealed, clear))
+
+        assertThat(h.transport.snapshot().tracks.associate { it.trackId to it.isEncrypted }).containsExactly("TR_SEALED", true, "TR_CLEAR", false)
+    }
+
+    // endregion
+
     // region Encryption health (W7 § 4.7)
 
     @Test
@@ -647,7 +744,8 @@ class LiveKitCallTransportTest {
         h.transport.setMicrophone(true)
 
         assertThat(options.captured.name).isEqualTo("microphone")
-        verify { track.enabled = true }
+        assertThat(h.liveAtPublish).containsExactly(true)
+        assertThat(track.enabled).isTrue()
         assertThat(h.local.microphone?.muted).isFalse()
     }
 
@@ -659,7 +757,9 @@ class LiveKitCallTransportTest {
 
         h.transport.setMicrophone(false)
 
-        verify { track.enabled = false }
+        // Never heard, not even until the server has answered
+        assertThat(h.liveAtPublish).containsExactly(false)
+        assertThat(track.enabled).isFalse()
         assertThat(h.local.microphone).isNotNull()
         assertThat(h.local.microphone?.muted).isTrue()
     }
@@ -678,6 +778,18 @@ class LiveKitCallTransportTest {
         noPermission.connect()
         assertThat(failureOf { noPermission.transport.setMicrophone(true) })
             .isInstanceOf(TransportException.MicrophoneUnavailable::class.java)
+    }
+
+    @Test
+    fun `a muted microphone whose publish is refused was never heard and stays silent`() = runTest {
+        val h = Harness(this)
+        val track = h.publishesMicrophone()
+        h.failsPublish = true
+        h.connect()
+
+        assertThat(failureOf { h.transport.setMicrophone(false) }).isInstanceOf(TransportException.MicrophoneUnavailable::class.java)
+        assertThat(h.liveAtPublish).containsExactly(false)
+        assertThat(track.enabled).isFalse()
     }
 
     @Test
@@ -916,6 +1028,85 @@ class LiveKitCallTransportTest {
         assertThat(h.local.microphone?.muted).isFalse()
     }
 
+    // LiveKit's republish begins up to 20 s after its Reconnected, and takes our muted microphone away then
+    @Test
+    fun `a microphone LiveKit takes away long after the reconnect is published again`() = runTest {
+        val h = Harness(this)
+        h.publishesMicrophone()
+        h.connect()
+        h.transport.setMicrophone(false)
+        h.fullReconnect()
+        runCurrent()
+        assertThat(h.publishes).isEqualTo(2)
+
+        advanceTimeBy(10.seconds)
+        val taken = checkNotNull(h.local.microphone)
+        h.local.microphone = null
+        h.room.post(RoomEvent.TrackUnpublished(anyRoom, taken, h.local.mock))
+        runCurrent()
+        assertThat(h.publishes).isEqualTo(3)
+        assertThat(h.local.microphone?.muted).isTrue()
+        assertThat(h.liveAtPublish).containsExactly(false, false, false)
+    }
+
+    @Test
+    fun `a microphone unmuted before LiveKit takes it away comes back live`() = runTest {
+        val h = Harness(this)
+        val track = h.publishesMicrophone()
+        h.connect()
+        h.transport.setMicrophone(false)
+        h.fullReconnect()
+        runCurrent()
+        h.transport.setMicrophone(true)
+
+        advanceTimeBy(10.seconds)
+        val taken = checkNotNull(h.local.microphone)
+        h.local.microphone = null
+        h.room.post(RoomEvent.TrackUnpublished(anyRoom, taken, h.local.mock))
+        runCurrent()
+        assertThat(h.local.microphone?.muted).isFalse()
+        assertThat(track.enabled).isTrue()
+    }
+
+    // The camera was off when the link broke, so LiveKit's loop takes the publication it finds; the person has turned it on since
+    @Test
+    fun `a camera turned on before LiveKit takes it away comes back`() = runTest {
+        val h = Harness(this)
+        h.publishesCamera()
+        h.connect()
+        h.transport.setCamera(true)
+        h.transport.setCamera(false)
+        h.fullReconnect()
+        runCurrent()
+        h.transport.setCamera(true)
+        val enables = h.cameraEnables.size
+
+        advanceTimeBy(10.seconds)
+        val taken = checkNotNull(h.local.camera)
+        h.local.camera = null
+        h.room.post(RoomEvent.TrackUnpublished(anyRoom, taken, h.local.mock))
+        runCurrent()
+        assertThat(h.cameraEnables.size).isEqualTo(enables + 1)
+        assertThat(h.local.camera?.muted).isFalse()
+    }
+
+    @Test
+    fun `a microphone the server takes away later on is left to it`() = runTest {
+        val h = Harness(this)
+        h.publishesMicrophone()
+        h.connect()
+        h.transport.setMicrophone(false)
+        h.fullReconnect()
+        settle()
+        val publishes = h.publishes
+
+        val taken = checkNotNull(h.local.microphone)
+        h.local.microphone = null
+        h.room.post(RoomEvent.TrackUnpublished(anyRoom, taken, h.local.mock))
+        settle()
+        assertThat(h.publishes).isEqualTo(publishes)
+    }
+
     @Test
     fun `a video publish that fails for another source isn't the camera's`() = runTest {
         val h = Harness(this)
@@ -1085,6 +1276,37 @@ class LiveKitCallTransportTest {
         silence!!.join()
         assertThat(sets.first()).isTrue()
         assertThat(sets.last()).isFalse()
+    }
+
+    /** A hold's mute on a stalled network, which the hold stopped waiting for, lands after the resume has asked for the sound. */
+    @Test
+    fun `an off that lands late never silences an on asked since`() = runTest {
+        val h = Harness(this)
+        val track = mockk<LocalAudioTrack>(relaxed = true)
+        h.connect()
+        h.local.microphone = localPublication(track = track, isMuted = false)
+        val muted = CompletableDeferred<Boolean>()
+        coEvery { h.local.mock.setMicrophoneEnabled(false) } coAnswers {
+            muted.await().also { h.local.microphone = localPublication(track = track, isMuted = true) }
+        }
+        coEvery { h.local.mock.setMicrophoneEnabled(true) } returns true
+        val off = launch { h.transport.setMicrophone(false) }
+        runCurrent()
+        val on = launch { h.transport.setMicrophone(true) }
+        runCurrent()
+
+        muted.complete(true)
+        runCurrent()
+        off.join()
+        on.join()
+        coVerifyOrder {
+            h.local.mock.setMicrophoneEnabled(false)
+            h.local.mock.setMicrophoneEnabled(true)
+        }
+        verifyOrder {
+            track.enabled = false
+            track.enabled = true
+        }
     }
 
     @Test
@@ -1286,8 +1508,54 @@ class LiveKitCallTransportTest {
         coEvery { h.local.mock.setCameraEnabled(true) } returns false
         assertThat(failureOf { h.transport.setCamera(true) }).isInstanceOf(TransportException.CameraUnavailable::class.java)
 
-        coEvery { h.local.mock.setCameraEnabled(true) } throws SecurityException("CAMERA")
+        // LiveKit asks for the permission when it makes the track
+        every { h.local.mock.getOrCreateDefaultVideoTrack() } throws SecurityException("CAMERA")
         assertThat(failureOf { h.transport.setCamera(true) }).isInstanceOf(TransportException.CameraUnavailable::class.java)
+    }
+
+    @Test
+    fun `a camera turned off while its first publish is under way stops capturing at once`() = runTest {
+        val h = Harness(this)
+        val track = h.publishesCamera()
+        val landed = CompletableDeferred<Unit>()
+        coEvery { h.local.mock.setCameraEnabled(true) } coAnswers {
+            landed.await()
+            h.local.camera = localPublication(sid = "TR_LOCAL_CAM", source = Track.Source.CAMERA, track = track)
+            true
+        }
+        h.connect()
+        val on = launch { h.transport.setCamera(true) }
+        runCurrent()
+        val off = launch { h.transport.setCamera(false) }
+        runCurrent()
+        // The publish holds the camera's lock; nothing is captured already
+        assertThat(off.isCompleted).isFalse()
+        verify(exactly = 1) { track.stopCapture() }
+
+        landed.complete(Unit)
+        on.join()
+        off.join()
+        assertThat(h.local.camera?.muted).isTrue()
+    }
+
+    @Test
+    fun `a camera turned on and off while another change of it is under way never starts`() = runTest {
+        val h = Harness(this)
+        h.publishesCamera()
+        h.connect()
+        h.transport.setCamera(true)
+        val muted = CompletableDeferred<Unit>()
+        coEvery { h.local.mock.setCameraEnabled(false) } coAnswers {
+            h.cameraEnables += false
+            muted.await()
+            h.local.camera?.muted = true
+            true
+        }
+        val changes = listOf(false, true, false).map { isOn -> launch { h.transport.setCamera(isOn) }.also { runCurrent() } }
+        muted.complete(Unit)
+        changes.forEach { it.join() }
+        assertThat(h.cameraEnables).containsExactly(true, false, false).inOrder()
+        assertThat(h.local.camera?.muted).isTrue()
     }
 
     @Test
@@ -1446,7 +1714,163 @@ class LiveKitCallTransportTest {
 
     // endregion
 
+    // region Quiet originals under a translation (W8 § 6): Rust says how loud each track plays, LiveKit's per-track gain does it
+
+    private fun microphone(sid: String, name: String = "microphone") = TestPublication(
+        sid,
+        name = name
+    ).apply { track = mockk<RemoteAudioTrack>(relaxed = true) }
+
+    private val TestPublication.gains: List<Double>
+        get() {
+            val written = mutableListOf<Double>()
+            verify(atLeast = 0) { (track as RemoteAudioTrack).setVolume(capture(written)) }
+            return written
+        }
+
+    @Test
+    fun `each track gets the gain Rust gave it, by its SID, and it is written once`() = runTest {
+        val h = Harness(this)
+        val peer = microphone("TR_PM")
+        val other = microphone("TR_OM")
+        val lane = microphone("TR_L", name = "lt:uk:@peer:example.org")
+        val foreign = microphone("TR_F", name = "lt:pl:@peer:example.org")
+        val screen = TestPublication("TR_S", name = "tab", source = Track.Source.SCREEN_SHARE_AUDIO).apply { track = mockk<RemoteAudioTrack>(relaxed = true) }
+        h.room.remoteParticipants = listOf(
+            remoteParticipant(PEER, peer, screen),
+            remoteParticipant(OTHER, other),
+            remoteParticipant(AGENT, lane, foreign, kind = Participant.Kind.AGENT),
+        )
+        val gains = mapOf("TR_PM" to QUIET, "TR_OM" to 1f, "TR_L" to 1f, "TR_F" to 0f, "TR_S" to 1f)
+        repeat(3) { h.transport.setTrackGains(gains) }
+
+        assertThat(peer.gains).containsExactly(QUIET.toDouble())
+        for (full in listOf(other, lane, screen)) assertThat(full.gains).containsExactly(1.0)
+        assertThat(foreign.gains).containsExactly(0.0)
+
+        // Both speakers, then only the other one, then nobody: each comes back to full volume
+        h.transport.setTrackGains(gains + ("TR_OM" to QUIET))
+        h.transport.setTrackGains(gains + mapOf("TR_PM" to 1f, "TR_OM" to QUIET))
+        h.transport.setTrackGains(gains + ("TR_PM" to 1f))
+        assertThat(peer.gains).containsExactly(QUIET.toDouble(), 1.0).inOrder()
+        assertThat(other.gains).containsExactly(1.0, QUIET.toDouble(), 1.0).inOrder()
+        assertThat(lane.gains).containsExactly(1.0)
+    }
+
+    @Test
+    fun `in a call with nothing chosen every track gets its full volume once, however often the call is looked at`() = runTest {
+        val h = Harness(this)
+        val microphones = listOf(microphone("TR_PM"), microphone("TR_OM"))
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, microphones[0]), remoteParticipant(OTHER, microphones[1]))
+        repeat(100) { h.transport.setTrackGains(mapOf("TR_PM" to 1f, "TR_OM" to 1f)) }
+        for (microphone in microphones) assertThat(microphone.gains).containsExactly(1.0)
+    }
+
+    @Test
+    fun `a lane and a shared screen on a receiver that was quiet play in full`() = runTest {
+        val h = Harness(this)
+        val microphone = microphone("TR_PM")
+        val peer = remoteParticipant(PEER, microphone)
+        h.room.remoteParticipants = listOf(peer)
+        h.transport.setTrackGains(mapOf("TR_PM" to QUIET))
+        assertThat(microphone.gains).containsExactly(QUIET.toDouble())
+
+        // Their microphone went; WebRTC gives its receiver, still quiet, to what is subscribed next: a new track object
+        val lane = TestPublication("TR_L", name = "lt:uk:@peer:example.org")
+        val screen = TestPublication("TR_S", name = "tab", source = Track.Source.SCREEN_SHARE_AUDIO)
+        val agent = remoteParticipant(AGENT, lane, kind = Participant.Kind.AGENT)
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, screen), agent)
+        // The look that has them published and asks for them
+        h.transport.setTrackGains(mapOf("TR_L" to 1f, "TR_S" to 1f))
+        h.events.clear()
+        for ((publication, participant) in listOf(lane to agent, screen to peer)) {
+            publication.track = mockk<RemoteAudioTrack>(relaxed = true)
+            h.room.post(RoomEvent.TrackSubscribed(anyRoom, publication.track!!, publication.mock, participant))
+            // At once, before the call looks again
+            assertThat(publication.gains).containsExactly(1.0)
+        }
+        assertThat(h.events).containsExactly(TransportEvent.Changed, TransportEvent.Changed)
+    }
+
+    @Test
+    fun `a track newer than the last look waits for the next one's gain`() = runTest {
+        val h = Harness(this)
+        val microphone = microphone("TR_NEW")
+        val peer = remoteParticipant(PEER, microphone)
+        h.room.remoteParticipants = listOf(peer)
+        h.transport.setTrackGains(emptyMap())
+        h.room.post(RoomEvent.TrackSubscribed(anyRoom, microphone.track!!, microphone.mock, peer))
+        assertThat(microphone.gains).isEmpty()
+        // The call is told to look, and the look has it
+        assertThat(h.events).containsExactly(TransportEvent.Changed)
+        h.transport.setTrackGains(mapOf("TR_NEW" to QUIET))
+        assertThat(microphone.gains).containsExactly(QUIET.toDouble())
+    }
+
+    @Test
+    fun `a track that came back is written again, also at full volume, since LiveKit may hand it a receiver that was quiet`() = runTest {
+        val h = Harness(this)
+        val microphone = microphone("TR_PM")
+        val first = microphone.track as RemoteAudioTrack
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, microphone))
+        h.transport.setTrackGains(mapOf("TR_PM" to QUIET))
+        // Resubscribed between two looks: the same publication, another track
+        microphone.track = mockk<RemoteAudioTrack>(relaxed = true)
+        h.transport.setTrackGains(mapOf("TR_PM" to QUIET))
+        verify(exactly = 1) { first.setVolume(any()) }
+        assertThat(microphone.gains).containsExactly(QUIET.toDouble())
+        // Gone for a look, and back when nobody is quiet
+        microphone.track = null
+        h.transport.setTrackGains(mapOf("TR_PM" to 1f))
+
+        microphone.track = mockk<RemoteAudioTrack>(relaxed = true)
+        h.transport.setTrackGains(mapOf("TR_PM" to 1f))
+        assertThat(microphone.gains).containsExactly(1.0)
+    }
+
+    @Test
+    fun `a gain that didn't land is written again with the next change, so nobody stays quiet for it`() = runTest {
+        val h = Harness(this)
+        val microphone = microphone("TR_PM")
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, microphone))
+        h.transport.setTrackGains(mapOf("TR_PM" to QUIET))
+        every { (microphone.track as RemoteAudioTrack).setVolume(1.0) } throws IllegalStateException("the thread is gone") andThen Unit
+        repeat(3) { h.transport.setTrackGains(mapOf("TR_PM" to 1f)) }
+        assertThat(microphone.gains).containsExactly(QUIET.toDouble(), 1.0, 1.0).inOrder()
+    }
+
+    @Test
+    fun `a released call writes no gain`() = runTest {
+        val h = Harness(this)
+        val microphone = microphone("TR_PM")
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, microphone))
+        h.transport.setTrackGains(mapOf("TR_PM" to QUIET))
+        h.transport.release()
+        h.transport.setTrackGains(mapOf("TR_PM" to 1f))
+        assertThat(microphone.gains).containsExactly(QUIET.toDouble())
+    }
+
+    // endregion
+
     // region Subscriptions and layers (W7 § 4.5)
+
+    @Test
+    fun `audio Rust doesn't play isn't subscribed, and is dropped when the plan no longer has it`() = runTest {
+        val h = Harness(this)
+        val microphone = TestPublication("TR_PM")
+        val lane = TestPublication("TR_L", name = "lt:uk:@peer:example.org")
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, microphone), remoteParticipant(AGENT, lane, kind = Participant.Kind.AGENT))
+        val microphoneOnly = setOf(TrackKey(PEER, "TR_PM", "microphone"))
+        val both = setOf(PEER, AGENT)
+
+        h.transport.applySubscriptions(h.plan(authorized = both, playedAudio = microphoneOnly))
+        assertThat(lane.subscribeCalls).isEmpty()
+        h.transport.applySubscriptions(h.plan(authorized = both))
+        h.transport.applySubscriptions(h.plan(authorized = both, playedAudio = microphoneOnly))
+        assertThat(lane.subscribeCalls).containsExactly(true, false).inOrder()
+        // Its original stays all along: only its gain says a translation plays over it
+        assertThat(microphone.subscribeCalls).containsExactly(true)
+    }
 
     @Test
     fun `the walk subscribes only what the plan allows, and asks LiveKit only for changes`() = runTest {
@@ -1455,16 +1879,56 @@ class LiveKitCallTransportTest {
         val strangerMicrophone = TestPublication("TR_SM")
         h.room.remoteParticipants = listOf(remoteParticipant(PEER, peerMicrophone), remoteParticipant(OTHER, strangerMicrophone))
 
-        assertThat(h.transport.applySubscriptions(plan(authorized = setOf(PEER)))).isTrue()
+        assertThat(h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))).isTrue()
         assertThat(peerMicrophone.subscribeCalls).containsExactly(true)
         assertThat(strangerMicrophone.subscribeCalls).isEmpty()
 
-        assertThat(h.transport.applySubscriptions(plan(authorized = setOf(PEER)))).isTrue()
+        assertThat(h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))).isTrue()
         assertThat(peerMicrophone.subscribeCalls).containsExactly(true)
 
         // Revoked
-        assertThat(h.transport.applySubscriptions(plan(authorized = emptySet()))).isTrue()
+        assertThat(h.transport.applySubscriptions(h.plan(authorized = emptySet()))).isTrue()
         assertThat(peerMicrophone.subscribeCalls).containsExactly(true, false).inOrder()
+    }
+
+    // Hardening before the 1.0.1 tester build: a walk on a plan derived before a clear track was published subscribed it
+    @Test
+    fun `in an encrypted call the walk refuses a clear track the plan doesn't know of, asking Rust about the track it meets`() = runTest {
+        val h = Harness(this)
+        val sealed = TestPublication("TR_SEALED")
+        val clear = TestPublication("TR_CLEAR").apply { encryption = LivekitModels.Encryption.Type.NONE }
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, sealed, clear))
+
+        // The plan's own list of unencrypted tracks is empty: it was derived before the clear one came
+        h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))
+        assertThat(sealed.subscribeCalls).containsExactly(true)
+        assertThat(clear.subscribeCalls).isEmpty()
+        assertThat(h.askedUnencrypted).containsExactly(true, false)
+    }
+
+    @Test
+    fun `a clear video refused in an encrypted call isn't counted for the others' layers`() = runTest {
+        val h = Harness(this)
+        val cameras = (1..2).map { TestPublication("TR_V$it", name = "", kind = Track.Kind.VIDEO, source = Track.Source.CAMERA) }
+        val clear = TestPublication("TR_VC", name = "", kind = Track.Kind.VIDEO, source = Track.Source.CAMERA).apply {
+            encryption = LivekitModels.Encryption.Type.NONE
+        }
+        val people = (cameras + clear).mapIndexed { i, camera -> remoteParticipant("@p$i:example.org:D", camera) }
+        h.room.remoteParticipants = people
+
+        // Two videos played, not three: the top layer for both
+        h.transport.applySubscriptions(h.plan(authorized = (0..2).map { "@p$it:example.org:D" }.toSet()))
+        cameras.forEach { assertThat(it.qualities.last()).isEqualTo(VideoQuality.HIGH) }
+        assertThat(clear.subscribeCalls).isEmpty()
+    }
+
+    @Test
+    fun `in a clear call the walk takes a clear track, as Rust's rule says`() = runTest {
+        val h = Harness(this, isEncrypted = false)
+        val clear = TestPublication("TR_CLEAR").apply { encryption = LivekitModels.Encryption.Type.NONE }
+        h.room.remoteParticipants = listOf(remoteParticipant(PEER, clear))
+        h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))
+        assertThat(clear.subscribeCalls).containsExactly(true)
     }
 
     @Test
@@ -1474,9 +1938,9 @@ class LiveKitCallTransportTest {
         val forbidden = TestPublication("TR_F").apply { isAllowed = false }
         h.room.remoteParticipants = listOf(remoteParticipant(PEER, microphone, forbidden))
 
-        assertThat(h.transport.applySubscriptions(plan(authorized = setOf(PEER)))).isFalse()
+        assertThat(h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))).isFalse()
         microphone.hasTrack = true
-        assertThat(h.transport.applySubscriptions(plan(authorized = setOf(PEER)))).isTrue()
+        assertThat(h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))).isTrue()
         assertThat(microphone.subscribeCalls).containsExactly(true)
     }
 
@@ -1487,7 +1951,7 @@ class LiveKitCallTransportTest {
         val microphone = TestPublication("TR_PM")
         h.room.remoteParticipants = listOf(remoteParticipant(PEER, camera, microphone))
 
-        assertThat(h.transport.applySubscriptions(plan(authorized = setOf(PEER), visibleVideo = emptySet()))).isTrue()
+        assertThat(h.transport.applySubscriptions(h.plan(authorized = setOf(PEER), visibleVideo = emptySet()))).isTrue()
         assertThat(camera.subscribeCalls).isEmpty()
         assertThat(microphone.subscribeCalls).containsExactly(true)
     }
@@ -1498,14 +1962,14 @@ class LiveKitCallTransportTest {
         val camera = TestPublication("TR_V", name = "", kind = Track.Kind.VIDEO, source = Track.Source.CAMERA)
         h.room.remoteParticipants = listOf(remoteParticipant(PEER, camera))
 
-        h.transport.applySubscriptions(plan(authorized = setOf(PEER)))
+        h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))
         assertThat(camera.qualities).containsExactly(VideoQuality.LOW, VideoQuality.HIGH).inOrder()
 
-        h.transport.applySubscriptions(plan(authorized = setOf(PEER)))
+        h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))
         assertThat(camera.qualities).hasSize(2)
 
         // Somebody else on a group's stage: the strip's lowest layer
-        h.transport.applySubscriptions(plan(authorized = setOf(PEER), staged = setOf(OTHER)))
+        h.transport.applySubscriptions(h.plan(authorized = setOf(PEER), staged = setOf(OTHER)))
         assertThat(camera.qualities.drop(2)).containsExactly(VideoQuality.MEDIUM, VideoQuality.LOW).inOrder()
     }
 
@@ -1517,7 +1981,7 @@ class LiveKitCallTransportTest {
         h.room.remoteParticipants = listOf(peer)
 
         // LiveKit ignores a layer for a track not there yet
-        h.transport.applySubscriptions(plan(authorized = setOf(PEER)))
+        h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))
         assertThat(camera.qualities).isEmpty()
 
         camera.hasTrack = true
@@ -1526,7 +1990,7 @@ class LiveKitCallTransportTest {
 
         // Every publication is new after a full reconnect: the walk asks again
         h.room.post(RoomEvent.Reconnected(anyRoom))
-        h.transport.applySubscriptions(plan(authorized = setOf(PEER)))
+        h.transport.applySubscriptions(h.plan(authorized = setOf(PEER)))
         assertThat(camera.qualities).containsExactly(VideoQuality.LOW, VideoQuality.HIGH, VideoQuality.LOW, VideoQuality.HIGH).inOrder()
     }
 
@@ -1539,8 +2003,81 @@ class LiveKitCallTransportTest {
             remoteParticipant(AGENT, agentMicrophone, kind = Participant.Kind.AGENT)
 
         // Three authorised identities, two videos: the top layer for both (an audio-only agent isn't a tile, iOS audit C7)
-        h.transport.applySubscriptions(plan(authorized = cameras.indices.map { "@p$it:example.org:D" }.toSet() + AGENT))
+        h.transport.applySubscriptions(h.plan(authorized = cameras.indices.map { "@p$it:example.org:D" }.toSet() + AGENT))
         cameras.forEach { assertThat(it.qualities.last()).isEqualTo(VideoQuality.HIGH) }
+    }
+
+    // endregion
+
+    // region How loud a voice is
+
+    @Test
+    fun `a voice is as loud as LiveKit says, ours and a peer's, each by its own identity`() = runTest {
+        val h = speaking(PEER to 0.08f, OTHER to 0.3f)
+        h.local.speaks(0.05f)
+
+        assertThat(h.transport.voiceLevel(PEER)).isWithin(TINY).of(0.08)
+        assertThat(h.transport.voiceLevel(OTHER)).isWithin(TINY).of(0.3)
+        assertThat(h.transport.voiceLevel(OWN)).isWithin(TINY).of(0.05)
+        assertThat(h.transport.voiceLevel(AGENT)).isEqualTo(0.0)
+        // Nothing of it is an event: the call's state isn't derived again for a level
+        assertThat(h.events).isEmpty()
+    }
+
+    @Test
+    fun `one who doesn't speak, or sends no unmuted audio, is silent whatever level was said last`() = runTest {
+        val h = Harness(this)
+        val muted = TestPublication("TR_1").apply { isMuted = true }
+        val video = TestPublication("TR_2", kind = Track.Kind.VIDEO, source = Track.Source.CAMERA)
+        h.room.remoteParticipants = listOf(
+            remoteParticipant(PEER, muted, video).speaks(0.2f),
+            remoteParticipant(OTHER, TestPublication("TR_3")).speaks(0.2f, isSpeaking = false),
+        )
+        h.local.microphone = localPublication(isMuted = true)
+        h.local.speaks(0.2f)
+        h.connect()
+
+        for (identity in listOf(PEER, OTHER, OWN)) assertThat(h.transport.voiceLevel(identity)).isEqualTo(0.0)
+
+        muted.isMuted = false
+        assertThat(h.transport.voiceLevel(PEER)).isWithin(TINY).of(0.2)
+    }
+
+    @Test
+    fun `while the link is down the last level isn't a voice, and it is one again after`() = runTest {
+        val h = speaking(PEER to 0.1f)
+
+        h.room.isResuming.value = true
+        assertThat(h.transport.voiceLevel(PEER)).isEqualTo(0.0)
+        h.room.isResuming.value = false
+        assertThat(h.transport.voiceLevel(PEER)).isWithin(TINY).of(0.1)
+        h.room.state.value = Room.State.RECONNECTING
+        assertThat(h.transport.voiceLevel(PEER)).isEqualTo(0.0)
+        h.room.state.value = Room.State.DISCONNECTED
+        assertThat(h.transport.voiceLevel(PEER)).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `a level out of its range is brought into it`() = runTest {
+        assertThat(speaking(PEER to 3f).transport.voiceLevel(PEER)).isEqualTo(1.0)
+        assertThat(speaking(PEER to -1f).transport.voiceLevel(PEER)).isEqualTo(0.0)
+        assertThat(speaking(PEER to Float.NaN).transport.voiceLevel(PEER)).isEqualTo(0.0)
+    }
+
+    private suspend fun TestScope.speaking(vararg levels: Pair<String, Float>) = Harness(this).also { h ->
+        h.room.remoteParticipants = levels.mapIndexed { index, (identity, level) -> remoteParticipant(identity, TestPublication("TR_$index")).speaks(level) }
+        h.local.microphone = localPublication()
+        h.connect()
+    }
+
+    private fun RemoteParticipant.speaks(level: Float, isSpeaking: Boolean = true) = apply {
+        every { this@apply.isSpeaking } returns isSpeaking
+        every { audioLevel } returns level
+    }
+
+    private fun TestLocalParticipant.speaks(level: Float) {
+        every { mock.isSpeaking } returns true
+        every { mock.audioLevel } returns level
     }
 
     // endregion
@@ -1587,6 +2124,8 @@ class LiveKitCallTransportTest {
         assertThat(spiralRoomOptions(null, "vp8").e2eeOptions).isNull()
         assertThat(spiralLiveKitOverrides().audioOptions?.audioHandler).isInstanceOf(NoAudioHandler::class.java)
         assertThat(spiralConnectOptions().autoSubscribe).isFalse()
+        // On since LiveKit 2.32: its fallback to the old path would eat the 404 of a room that isn't there (W7 B3)
+        assertThat(spiralConnectOptions().singlePeerConnection).isFalse()
     }
 
     @Test
@@ -1642,19 +2181,23 @@ class LiveKitCallTransportTest {
     private fun e2ee(participant: RemoteParticipant, publication: TestPublication, state: E2EEState) =
         RoomEvent.TrackE2EEStateEvent(anyRoom, mockk(relaxed = true), publication.mock, participant, state)
 
-    private fun plan(
+    /** Rust plays every audio track of the room by default. */
+    private fun Harness.plan(
         authorized: Set<String>,
         visibleVideo: Set<String> = authorized,
         staged: Set<String> = emptySet(),
+        playedAudio: Set<TrackKey> = room.remoteParticipants.flatMap { participant ->
+            participant.trackPublications.values
+                .filter { it.kind == Track.Kind.AUDIO }
+                .map { TrackKey(participant.identity!!.value, it.sid, it.name) }
+        }.toSet(),
     ) = SubscriptionPlan(
         authorizedIdentities = authorized,
         publications = emptySet(),
-        channel = ListeningChannel.Original,
-        staleTranslationTracks = emptySet(),
+        playedAudioTracks = playedAudio,
         visibleVideoIdentities = visibleVideo,
         stagedVideoIdentities = staged,
         userIdByIdentity = emptyMap(),
-        ownUserId = "@me:example.org",
     )
 
     /** A transport over a fake room, its events collected as they come (or from [startCollecting] on). */
@@ -1664,6 +2207,10 @@ class LiveKitCallTransportTest {
         val native = FakeFrameCryptorKeyProvider()
         val keys = if (isEncrypted) SpiralKeyProvider(OWN, native) else null
         var isPowerSave = false
+
+        /** What the walk asked Rust's rule, by the track's declared encryption; the rule as Rust has it for this call. */
+        val askedUnencrypted = mutableListOf<Boolean>()
+
         val transport = LiveKitCallTransport(
             room = room,
             ownIdentity = OWN,
@@ -1671,6 +2218,10 @@ class LiveKitCallTransportTest {
             scope = testScope.backgroundScope,
             ioDispatcher = UnconfinedTestDispatcher(testScope.testScheduler),
             isPowerSaveMode = { isPowerSave },
+            isMediaUnencrypted = { isTrackEncrypted ->
+                askedUnencrypted += isTrackEncrypted
+                isEncrypted && !isTrackEncrypted
+            },
             callbackDispatcher = Dispatchers.Unconfined,
         )
         val events = mutableListOf<TransportEvent>()
@@ -1679,6 +2230,9 @@ class LiveKitCallTransportTest {
         /** Microphone publishes counted, each one making the publication. */
         var publishes = 0
         var failsPublish = false
+
+        /** For each publish of the microphone, whether its track was sending when it began. */
+        val liveAtPublish = mutableListOf<Boolean>()
         val cameraEnables = mutableListOf<Boolean>()
 
         init {
@@ -1700,10 +2254,17 @@ class LiveKitCallTransportTest {
          * with the track published already (LiveKit then stops it).
          */
         fun publishesMicrophone(options: CapturingSlot<AudioTrackPublishOptions> = slot()): LocalAudioTrack {
-            val track = mockk<LocalAudioTrack>(relaxed = true)
+            // Whether it captures, with LiveKit's `start` turning it on whatever was set before
+            var isLive = false
+            val track = mockk<LocalAudioTrack>(relaxed = true) {
+                every { enabled } answers { isLive }
+                every { enabled = any() } answers { isLive = firstArg() }
+                every { start() } answers { isLive = true }
+            }
             every { local.mock.getOrCreateDefaultAudioTrack() } returns track
             coEvery { local.mock.publishAudioTrack(any(), capture(options), any()) } answers {
                 publishes++
+                liveAtPublish += isLive
                 val canPublish = !failsPublish && room.state.value == Room.State.CONNECTED && local.microphone == null
                 if (canPublish) local.microphone = localPublication(track = track)
                 canPublish
@@ -1723,6 +2284,7 @@ class LiveKitCallTransportTest {
         /** Our camera, as LiveKit's `setCameraEnabled`: the first "on" publishes, later ones unmute; every call is counted. */
         fun publishesCamera(): LocalVideoTrack {
             val track = mockk<LocalVideoTrack>(relaxed = true)
+            every { local.mock.getOrCreateDefaultVideoTrack() } returns track
             coEvery { local.mock.setCameraEnabled(any()) } answers {
                 val isOn = firstArg<Boolean>()
                 cameraEnables += isOn
@@ -1756,6 +2318,8 @@ class LiveKitCallTransportTest {
         const val PEER = "@peer:example.org:PEERDEVICE"
         const val OTHER = "@other:example.org:OTHERDEVICE"
         const val AGENT = "@assistant-1:example.org:AGENT"
+        const val QUIET = 0.15f
+        const val TINY = 1e-6
 
         fun credentials(identity: String = OWN) = SpiralRtcCredentials(url = "wss://sfu.example.org", token = "TOKEN", identity = identity)
     }

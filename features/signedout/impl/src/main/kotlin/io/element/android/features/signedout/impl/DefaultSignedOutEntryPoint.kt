@@ -14,17 +14,19 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.features.signedout.api.SignedOutEntryPoint
 import io.element.android.libraries.architecture.createNode
+import io.element.android.libraries.matrix.api.core.SessionId
 
 @ContributesBinding(AppScope::class)
 class DefaultSignedOutEntryPoint : SignedOutEntryPoint {
     override fun createNode(
         parentNode: Node,
         buildContext: BuildContext,
-        params: SignedOutEntryPoint.Params,
     ): Node {
-        return parentNode.createNode<SignedOutNode>(
-            buildContext = buildContext,
-            plugins = listOf(SignedOutNode.Inputs(params.sessionId))
-        )
+        return parentNode.createNode<SignedOutFlowNode>(buildContext = buildContext)
+    }
+
+    // AGENT-PLATFORM: see SignedOutEntryPoint.createSessionNode
+    override fun createSessionNode(parentNode: Node, buildContext: BuildContext, sessionId: SessionId): Node {
+        return parentNode.createNode<SignedOutNode>(buildContext = buildContext, plugins = listOf(SignedOutNode.Inputs(sessionId)))
     }
 }

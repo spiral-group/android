@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,8 +132,9 @@ internal fun spiralPostFit(content: TimelineItemEventContent, hasQuote: Boolean)
  * The fallback card (W9 § 9): on a phone that can't play posts, or for a runtime this build doesn't carry, the subtitle says why instead,
  * and TalkBack reads it with the line; an old WebView's comes with a button to its store page. It needs no WebView.
  *
- * A live post's card says why its start failed, laid out as a reason, with Retry (held while a try loads; iOS lane AY), and «Tap to open»
- * while every slot runs a post the reader sees as much: a tap on the card makes it the next holder (W9 § 8.7).
+ * A live post's card says why its start failed, laid out as a reason, with Retry (held while a try loads; iOS lane AY; none for a file
+ * the server no longer has, D10), and «Tap to open» while every slot runs a post the reader sees as much: a tap on the card makes it the
+ * next holder (W9 § 8.7).
  */
 @Composable
 internal fun SpiralPostView(
@@ -150,8 +152,13 @@ internal fun SpiralPostView(
         BoxWithConstraints(modifier = modifier.widthIn(max = POST_MAX_WIDTH_DP.dp)) {
             val width = minOf(maxWidth.value.toInt(), POST_MAX_WIDTH_DP)
             val size = PostShape.size(content.displayAspect, maxWidth = width, maxTallHeight = PostShape.MAX_TALL_HEIGHT_DP)
-            if (timeline == null || ref == null || state.fallback != null) {
-                PostCard(content, state, size, cover = null, onContentLayoutChange)
+            val isCard = state.fallback != null || state.waitsForRoom
+            if (timeline == null || ref == null || isCard) {
+                // A post waiting to know its room's encryption looks as one that loads: not run, not refused (§ B3)
+                Box {
+                    PostCard(content, state, size, cover = null, onContentLayoutChange)
+                    if (state.waitsForRoom) LoadingMark(Modifier.align(Alignment.TopEnd))
+                }
             } else {
                 // The live post in the card's own box: the same size before, while and after it loads (W9 § 4.8), so nothing moves
                 // A finger held still on the running app opens the message's actions too (iOS `SpiralAppSurface`)
@@ -181,10 +188,10 @@ internal fun SpiralPostContent.liveRef(): SpiralPostRef? {
     val eventId = eventId ?: return null
     val source = artifactSource ?: return null
     if (artifactSha256.isEmpty()) return null
-    return SpiralPostRef(eventId, artifactSha256, SpiralPostCode.Remote(source), runtime, senderId, title)
+    return SpiralPostRef(eventId, artifactSha256, SpiralPostCode.Remote(source), runtime, senderId, title, cameInClear = cameInClear)
 }
 
-/** A spinner, only once a start has taken 300 ms (W9 § 4.3): a quick start shows none. */
+/** A spinner, only once a start has taken 300 ms (W9 § 4.3): a quick start shows none. The card says it to a screen reader (its state). */
 @Composable
 private fun LoadingMark(modifier: Modifier = Modifier) {
     // A preview has no time passing: it shows the mark as it is once late
@@ -195,7 +202,7 @@ private fun LoadingMark(modifier: Modifier = Modifier) {
         isLate = true
     }
     if (isLate) {
-        CircularProgressIndicator(strokeWidth = 2.dp, modifier = modifier.padding(8.dp).size(16.dp))
+        CircularProgressIndicator(strokeWidth = 2.dp, modifier = modifier.padding(8.dp).size(16.dp).semantics { hideFromAccessibility() })
     }
 }
 
@@ -225,6 +232,8 @@ private fun PostCard(
     val reason = fallback?.let { fallbackWords(it) } ?: failure?.let { failureWords(it) }
     val tapWords = stringResource(SpiralStrings.screen_post_tap_to_open).takeIf { reason == null && cover?.waitsForTap == true }
     val label = stringResource(SpiralStrings.a11y_spiral_app_post, listOfNotNull(line, countdownWords, reason ?: tapWords).joinToString(", "))
+    // What its corner's spinner shows, said: waiting to know the room's encryption, or its app starting; the spinner is no stop of its own
+    val loadingWords = stringResource(CommonStrings.common_loading).takeIf { state.waitsForRoom || cover?.isLoading == true }
     val subtitle = when {
         reason != null -> reason
         tapWords != null -> tapWords
@@ -233,7 +242,9 @@ private fun PostCard(
         else -> content.title
     }
     val update = (fallback as? SpiralPostFallback.NeedsWebViewUpdate)?.packageName
-    val hasButton = update != null || failure != null
+    // A file the server no longer has says so, and offers no Retry that could never work (D10)
+    val hasRetry = failure?.offersRetry == true
+    val hasButton = update != null || hasRetry
     // Retry stays in place, held, while a try loads: the card doesn't move under the finger
     val isRetryEnabled = cover?.isLoading != true
     val openLabel = stringResource(SpiralStrings.screen_media_viewer_open)
@@ -242,7 +253,7 @@ private fun PostCard(
     val retryAction = CustomAccessibilityAction(retryLabel) {
         onRetry()
         true
-    }.takeIf { failure != null && isRetryEnabled }
+    }.takeIf { hasRetry && isRetryEnabled }
     val cardModifier = Modifier
         .size(size.width.dp, size.height.dp)
         .clip(LocalSpiralPostFit.current.shape)
@@ -257,6 +268,7 @@ private fun PostCard(
         )
         .semantics(mergeDescendants = true) {
             contentDescription = label
+            loadingWords?.let { stateDescription = it }
             retryAction?.let { customActions = listOf(it) }
         }
     val reportSize = Modifier.onSizeChanged { onContentLayoutChange(ContentAvoidingLayoutData(contentWidth = it.width, contentHeight = it.height)) }
@@ -286,7 +298,7 @@ private fun PostCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            CardButton(update, failure != null, isRetryEnabled, onRetry)
+            CardButton(update, hasRetry, isRetryEnabled, onRetry)
         }
     } else {
         // A reason must stay whole on the card at any text size, its button too: the line takes what is left, and the icon goes
@@ -335,7 +347,7 @@ private fun PostCard(
                 maxLines = budget?.reasonLines ?: Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
             )
-            CardButton(update, failure != null, isRetryEnabled, onRetry)
+            CardButton(update, hasRetry, isRetryEnabled, onRetry)
         }
     }
 }
@@ -371,6 +383,7 @@ private fun fallbackWords(fallback: SpiralPostFallback): String = stringResource
         SpiralPostFallback.NeedsNewerApp -> SpiralStrings.spiral_app_needs_update
         SpiralPostFallback.PhoneCannotPlay -> SpiralStrings.spiral_app_phone_cannot_play
         is SpiralPostFallback.NeedsWebViewUpdate -> SpiralStrings.spiral_app_needs_newer_webview
+        SpiralPostFallback.SentInClear -> SpiralStrings.screen_post_not_opened_unencrypted
     }
 )
 
@@ -379,6 +392,7 @@ private fun failureWords(failure: SpiralPostFailure): String = stringResource(
     when (failure) {
         SpiralPostFailure.FailedToStart -> SpiralStrings.screen_post_failed_to_start
         SpiralPostFailure.Temporary -> SpiralStrings.screen_post_try_again_later
+        SpiralPostFailure.FileGone -> SpiralStrings.screen_room_interactive_post_file_gone
     }
 )
 
@@ -391,16 +405,16 @@ private fun CardButton(update: String?, hasRetry: Boolean, isRetryEnabled: Boole
     }
 }
 
-/** Starts a failed post again now (iOS lane AY); held while a try loads. */
+/** Starts a failed post, or a draft's preview, again now (iOS lane AY); held while a try loads. */
 @Composable
-private fun RetryButton(isEnabled: Boolean, onClick: () -> Unit) {
+internal fun RetryButton(isEnabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     TextButton(
         text = stringResource(CommonStrings.action_retry),
         onClick = onClick,
         enabled = isEnabled,
         size = ButtonSize.MediumLowPadding,
         // 48 dp to touch, though it looks 40 dp high (a wide card has little height); the card's action for a screen reader
-        modifier = Modifier
+        modifier = modifier
             .minimumInteractiveComponentSize()
             .semantics { hideFromAccessibility() },
     )

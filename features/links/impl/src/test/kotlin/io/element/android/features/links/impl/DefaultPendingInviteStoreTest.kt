@@ -154,10 +154,12 @@ class DefaultPendingInviteStoreTest {
         val store = createStore(lookups)
         store.open("T1234")
         store.open("T5678")
-        lookups.answer("T5678", InviteLookup.Dead)
+        lookups.answer("T5678", InviteLookup.Dead.UsedUp)
         store.awaitOfferAnswered()
         assertThat(store.offered.value).isNull()
         assertThat(store.pending.first()).isEqualTo(PendingInvite("T1234"))
+        // What can be used stands there: the other one needs no words
+        assertThat(store.dead.value).isNull()
     }
 
     @Test
@@ -194,7 +196,7 @@ class DefaultPendingInviteStoreTest {
         lookups.answer("T5678", InviteLookup.Valid(InviteLookup.Inviter("Bob", "@bob:spiral.md")))
         store.awaitOfferAnswered()
         store.open("DEAD1")
-        lookups.answer("DEAD1", InviteLookup.Dead)
+        lookups.answer("DEAD1", InviteLookup.Dead.UsedUp)
         store.awaitOfferAnswered()
         assertThat(store.offered.value).isEqualTo(PendingInvite("T5678", "Bob", "@bob:spiral.md"))
     }
@@ -262,8 +264,166 @@ class DefaultPendingInviteStoreTest {
         val lookups = Lookups()
         val store = createStore(lookups)
         store.open("T1234")
-        lookups.answer("T1234", InviteLookup.Dead)
+        lookups.answer("T1234", InviteLookup.Dead.UsedUp)
         assertThat(store.awaitInvite { it == null }).isNull()
+    }
+
+    // Operator, 2026-12-23: a dead invitation opened as a link says so
+
+    @Test
+    fun `a dead invitation says why, and rides on no sign-up`() = runTest {
+        for (why in InviteLookup.Dead.entries) {
+            val lookups = Lookups()
+            val store = createStore(lookups, factory = SharedFileFactory())
+            store.open("T1234")
+            assertThat(store.dead.value).isNull()
+            lookups.answer("T1234", why)
+            store.awaitInvite { it == null }
+            assertThat(store.dead.value).isEqualTo(why)
+        }
+    }
+
+    @Test
+    fun `an invitation that couldn't be checked is never called dead`() = runTest {
+        val lookups = Lookups()
+        val store = createStore(lookups)
+        store.open("T1234")
+        lookups.answer("T1234", InviteLookup.Failed)
+        store.awaitAnswerWritten()
+        assertThat(store.dead.value).isNull()
+        assertThat(store.pending.first()).isEqualTo(PendingInvite("T1234"))
+    }
+
+    @Test
+    fun `another link takes the words' place, and the same one again leaves them standing`() = runTest {
+        val lookups = Lookups()
+        val store = createStore(lookups)
+        store.open("DEAD1")
+        lookups.answer("DEAD1", InviteLookup.Dead.UsedUp)
+        store.awaitInvite { it == null }
+        store.open("DEAD1")
+        store.awaitAnswerWritten()
+        assertThat(lookups.asked).containsExactly("DEAD1", "DEAD1")
+        assertThat(store.dead.value).isEqualTo(InviteLookup.Dead.UsedUp)
+        assertThat(store.pending.first()).isNull()
+        store.open("T1234")
+        assertThat(store.pending.first()).isEqualTo(PendingInvite("T1234"))
+        assertThat(store.dead.value).isNull()
+    }
+
+    @Test
+    fun `the same link again, usable meanwhile, is an invitation once more`() = runTest {
+        var answer: InviteLookup = InviteLookup.Dead.Unknown
+        val store = createStore(InviteLookupService { answer })
+        store.open("T1234")
+        store.awaitInvite { it == null }
+        assertThat(store.dead.value).isEqualTo(InviteLookup.Dead.Unknown)
+        // No answer says nothing new
+        answer = InviteLookup.Failed
+        store.open("T1234")
+        store.awaitAnswerWritten()
+        assertThat(store.dead.value).isEqualTo(InviteLookup.Dead.Unknown)
+        assertThat(store.pending.first()).isNull()
+        answer = alice
+        store.open("T1234")
+        store.awaitAnswerWritten()
+        assertThat(store.dead.value).isNull()
+        assertThat(store.pending.first()).isEqualTo(PendingInvite("T1234", "Alice", "@alice:spiral.md"))
+    }
+
+    @Test
+    fun `a dead link opened over a sign-in page, with no other invitation, says so too`() = runTest {
+        val lookups = Lookups()
+        val store = createStore(lookups, request = Request(isWaiting = true))
+        store.open("T1234")
+        lookups.answer("T1234", InviteLookup.Dead.Expired)
+        store.awaitOfferAnswered()
+        assertThat(store.offered.value).isNull()
+        assertThat(store.dead.value).isEqualTo(InviteLookup.Dead.Expired)
+    }
+
+    @Test
+    fun `an invitation that died since the last launch says so`() = runTest {
+        val factory = SharedFileFactory()
+        createStore(Lookups(), factory = factory).open("T1234")
+        val lookups = Lookups()
+        val store = createStore(lookups, factory = factory)
+        lookups.answer("T1234", InviteLookup.Dead.Expired)
+        store.awaitInvite { it == null }
+        assertThat(store.dead.value).isEqualTo(InviteLookup.Dead.Expired)
+    }
+
+    @Test
+    fun `the same link again, usable once a sign-in was begun, is only offered`() = runTest {
+        var answer: InviteLookup = InviteLookup.Dead.UsedUp
+        val gate = CompletableDeferred<Unit>()
+        val request = Request()
+        val store = createStore(
+            InviteLookupService {
+                if (answer is InviteLookup.Valid) gate.await()
+                answer
+            },
+            request = request,
+        )
+        store.open("T1234")
+        store.awaitInvite { it == null }
+        answer = alice
+        store.open("T1234")
+        request.isInProgress = true
+        gate.complete(Unit)
+        store.awaitAnswerWritten()
+        assertThat(store.pending.first()).isNull()
+        assertThat(store.offered.value).isEqualTo(PendingInvite("T1234", "Alice", "@alice:spiral.md"))
+        store.acceptOffer()
+        assertThat(store.pending.first()?.token).isEqualTo("T1234")
+        assertThat(store.dead.value).isNull()
+    }
+
+    @Test
+    fun `a late answer about the dead link leaves the one opened after it`() = runTest {
+        val late = Lookups(stubborn = true)
+        var isFirst = true
+        val store = createStore(
+            InviteLookupService { token ->
+                if (isFirst) InviteLookup.Dead.UsedUp.also { isFirst = false } else late.lookup(token)
+            }
+        )
+        store.open("DEAD1")
+        store.awaitInvite { it == null }
+        store.open("DEAD1")
+        late.asked("DEAD1").await()
+        store.open("T1234")
+        late.answer("DEAD1", alice)
+        late.awaitAnswered("DEAD1")
+        withContext(Dispatchers.Default) { delay(200) }
+        assertThat(store.pending.first()).isEqualTo(PendingInvite("T1234"))
+        assertThat(store.dead.value).isNull()
+    }
+
+    @Test
+    fun `a dead answer that comes after a session started says nothing`() = runTest {
+        val lookups = Lookups(stubborn = true)
+        val sessionStore = InMemorySessionStore()
+        val store = createStore(lookups, sessionStore, request = Request(isWaiting = true))
+        store.open("T1234")
+        lookups.asked("T1234").await()
+        sessionStore.addSession(aSessionData(isTokenValid = true))
+        withContext(Dispatchers.Default) { delay(200) }
+        lookups.answer("T1234", InviteLookup.Dead.UsedUp)
+        store.awaitEveryOfferLookup()
+        assertThat(store.dead.value).isNull()
+    }
+
+    @Test
+    fun `a session that starts forgets the words`() = runTest {
+        val lookups = Lookups()
+        val sessionStore = InMemorySessionStore()
+        val store = createStore(lookups, sessionStore)
+        store.open("T1234")
+        lookups.answer("T1234", InviteLookup.Dead.UsedUp)
+        store.awaitInvite { it == null }
+        sessionStore.addSession(aSessionData(isTokenValid = true))
+        withContext(Dispatchers.Default) { withTimeout(5_000) { store.dead.first { it == null } } }
     }
 
     @Test
@@ -336,7 +496,7 @@ class DefaultPendingInviteStoreTest {
 
     private class Request(
         override val isWaiting: Boolean = false,
-        override val isInProgress: Boolean = isWaiting,
+        override var isInProgress: Boolean = isWaiting,
     ) : OAuthRequest {
         override fun onStrayCallback() = Unit
     }

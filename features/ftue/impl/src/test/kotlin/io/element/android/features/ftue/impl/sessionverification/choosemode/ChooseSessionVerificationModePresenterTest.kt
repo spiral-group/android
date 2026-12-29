@@ -11,6 +11,7 @@ package io.element.android.features.ftue.impl.sessionverification.choosemode
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.encryption.RecoveryState
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.AN_AVATAR_URL
@@ -19,6 +20,7 @@ import io.element.android.libraries.matrix.test.A_USER_NAME
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.tests.testutils.test
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -67,6 +69,7 @@ class ChooseSessionVerificationModePresenterTest {
                 ChooseSelfVerificationModeState.ButtonsState(
                     canUseAnotherDevice = false,
                     canUseRecoveryKey = false,
+                    isUsingRecoveryKey = false, // AGENT-PLATFORM
                 )
             )
         }
@@ -86,6 +89,7 @@ class ChooseSessionVerificationModePresenterTest {
                 ChooseSelfVerificationModeState.ButtonsState(
                     canUseAnotherDevice = false,
                     canUseRecoveryKey = false,
+                    isUsingRecoveryKey = false, // AGENT-PLATFORM
                 )
             )
         }
@@ -105,6 +109,7 @@ class ChooseSessionVerificationModePresenterTest {
                 ChooseSelfVerificationModeState.ButtonsState(
                     canUseAnotherDevice = true,
                     canUseRecoveryKey = false,
+                    isUsingRecoveryKey = false, // AGENT-PLATFORM
                 )
             )
         }
@@ -124,8 +129,61 @@ class ChooseSessionVerificationModePresenterTest {
                 ChooseSelfVerificationModeState.ButtonsState(
                     canUseAnotherDevice = false,
                     canUseRecoveryKey = true,
+                    isUsingRecoveryKey = false, // AGENT-PLATFORM
                 )
             )
+        }
+    }
+
+    // AGENT-PLATFORM: after Back on a slow link the page stood as if no key had been given (the staging walk, 2026-12-24)
+    @Test
+    fun `present - while a given key does its work its row is busy and stays, the other choices too, and it comes back when that fails`() = runTest {
+        val encryptionService = FakeEncryptionService().apply {
+            recoveryStateStateFlow.value = RecoveryState.INCOMPLETE
+            hasDevicesToVerifyAgainst.value = AsyncData.Success(true)
+            isRecovering.value = true
+        }
+        val busy = ChooseSelfVerificationModeState.ButtonsState(canUseAnotherDevice = true, canUseRecoveryKey = true, isUsingRecoveryKey = true)
+        createPresenter(encryptionService = encryptionService).test {
+            advanceUntilIdle()
+            assertThat(expectMostRecentItem().buttonsState.dataOrNull()).isEqualTo(busy)
+            // Whatever the state says meanwhile: the network goes, the key is taken over
+            for (state in listOf(RecoveryState.WAITING_FOR_SYNC, RecoveryState.ENABLED, RecoveryState.INCOMPLETE)) {
+                encryptionService.emitRecoveryState(state)
+                advanceUntilIdle()
+                expectNoEvents()
+            }
+            encryptionService.isRecovering.value = false
+            assertThat(awaitItem().buttonsState.dataOrNull()).isEqualTo(busy.copy(isUsingRecoveryKey = false))
+        }
+    }
+
+    // AGENT-PLATFORM: without a network the choices turned into placeholders, and a key that failed after Back said nothing (the staging walk, 2026-12-24)
+    @Test
+    fun `present - choices once known stay without a network, and a failure nobody was told of is said once`() = runTest {
+        val encryptionService = FakeEncryptionService().apply {
+            recoveryStateStateFlow.value = RecoveryState.INCOMPLETE
+            hasDevicesToVerifyAgainst.value = AsyncData.Success(false)
+        }
+        val known = ChooseSelfVerificationModeState.ButtonsState(canUseAnotherDevice = false, canUseRecoveryKey = true, isUsingRecoveryKey = false)
+        createPresenter(encryptionService = encryptionService).test {
+            advanceUntilIdle()
+            assertThat(expectMostRecentItem().buttonsState.dataOrNull()).isEqualTo(known)
+            for (state in listOf(RecoveryState.WAITING_FOR_SYNC, RecoveryState.UNKNOWN)) {
+                encryptionService.emitRecoveryState(state)
+                advanceUntilIdle()
+                expectNoEvents()
+            }
+            val failure = RecoveryKeyException.NotDone()
+            encryptionService.unsaidRecoveryFailure.value = failure
+            awaitItem().also {
+                assertThat(it.recoveryFailure).isSameInstanceAs(failure)
+                assertThat(it.buttonsState.dataOrNull()).isEqualTo(known)
+            }.onRecoveryFailureSaid()
+            assertThat(awaitItem().recoveryFailure).isNull()
+            // What the state says once it is known again counts
+            encryptionService.emitRecoveryState(RecoveryState.DISABLED)
+            assertThat(awaitItem().buttonsState.dataOrNull()).isEqualTo(known.copy(canUseRecoveryKey = false))
         }
     }
 

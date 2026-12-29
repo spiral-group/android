@@ -11,6 +11,7 @@
 package io.element.android.features.poll.impl.history
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +20,9 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.features.poll.api.pollcontent.aPollContentState
 import io.element.android.features.poll.impl.R
 import io.element.android.features.poll.impl.history.model.PollHistoryFilter
+import io.element.android.libraries.designsystem.utils.snackbar.LocalSnackbarDispatcher
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
+import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
@@ -165,6 +169,18 @@ class PollHistoryViewTest : RobolectricTest() {
         eventsRecorder.assertSingle(
             PollHistoryEvent.LoadMore
         )
+    }
+
+    // AGENT-PLATFORM (1.0.5): a vote or an end from the list that wasn't sent says so on the list
+    @Test
+    fun `a send that failed is told on the list`() = runAndroidComposeUiTest<ComponentActivity> {
+        val dispatcher = SnackbarDispatcher().apply { post(SnackbarMessage(CommonStrings.error_unknown)) }
+        setContent {
+            CompositionLocalProvider(LocalSnackbarDispatcher provides dispatcher) {
+                PollHistoryView(state = aPollHistoryState(eventSink = EventsRecorder(expectEvents = false)), onEditPoll = {}, goBack = {})
+            }
+        }
+        onNodeWithText(activity!!.getString(CommonStrings.error_unknown)).assertExists()
     }
 }
 

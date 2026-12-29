@@ -22,6 +22,7 @@ import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.RoomMembershipObserver
+import io.element.android.libraries.matrix.api.room.StateEventType
 import io.element.android.libraries.matrix.api.room.draft.ComposerDraft
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPermissions
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevelsValues
@@ -39,18 +40,24 @@ import io.element.android.libraries.matrix.impl.room.powerlevels.RustRoomPermiss
 import io.element.android.libraries.matrix.impl.room.tombstone.map
 import io.element.android.libraries.matrix.impl.roomdirectory.map
 import io.element.android.libraries.matrix.impl.spiral.RustSpiralRoom
+import io.element.android.libraries.matrix.impl.spiral.mapped
 import io.element.android.libraries.matrix.impl.timeline.toRustReceiptType
 import io.element.android.libraries.matrix.impl.util.mxCallbackFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.CallDeclineListener
+import org.matrix.rustcomponents.sdk.RoomStateEvent
+import org.matrix.rustcomponents.sdk.RoomStateEventsListener
 import org.matrix.rustcomponents.sdk.use
 import timber.log.Timber
 import uniffi.matrix_sdk_base.EncryptionState
@@ -84,8 +91,23 @@ class RustBaseRoom(
     override val roomCoroutineScope = sessionCoroutineScope.childScope(coroutineDispatchers.main, "RoomScope-$roomId")
 
     override val roomInfoFlow: StateFlow<RoomInfo> = innerRoom.roomInfoUpdates(coroutineDispatchers)
-        .map { roomInfoMapper.map(it) }
+        .mapped(roomInfoMapper) // AGENT-PLATFORM: and again when the reader switches language, for an empty chat's name
         .stateIn(roomCoroutineScope + coroutineDispatchers.io, started = SharingStarted.Lazily, initialValue = initialRoomInfo)
+
+    override val powerLevelsUpdates: Flow<Unit> = mxCallbackFlow {
+        innerRoom.subscribeToStateEvents(
+            StateEventType.RoomPowerLevels.map(),
+            object : RoomStateEventsListener {
+                override fun onUpdate(events: List<RoomStateEvent>) {
+                    trySend(Unit)
+                }
+            },
+        )
+    }
+        .buffer(Channel.CONFLATED)
+        .flowOn(coroutineDispatchers.io)
+        // Share a single SDK subscription between all the collectors
+        .shareIn(roomCoroutineScope, started = SharingStarted.WhileSubscribed())
 
     override fun predecessorRoom(): PredecessorRoom? {
         return runCatchingExceptions { innerRoom.predecessorRoom()?.map() }
@@ -233,6 +255,18 @@ class RustBaseRoom(
         }
     }
 
+    override suspend fun getMatrixUri(): Result<String> = withContext(roomDispatcher) {
+        runCatchingExceptions {
+            innerRoom.matrixPermalink(join = false)
+        }
+    }
+
+    override suspend fun getMatrixUriFor(eventId: EventId): Result<String> = withContext(roomDispatcher) {
+        runCatchingExceptions {
+            innerRoom.matrixEventPermalink(eventId.value)
+        }
+    }
+
     override suspend fun getRoomVisibility(): Result<RoomVisibility> = withContext(roomDispatcher) {
         runCatchingExceptions {
             innerRoom.getRoomVisibility().map()
@@ -273,20 +307,16 @@ class RustBaseRoom(
         }
     }
 
-    override suspend fun declineCall(notificationEventId: EventId): Result<Unit> = withContext(roomDispatcher) {
-        runCatchingExceptions {
-            innerRoom.declineCall(notificationEventId.value)
-        }
-    }
+    // AGENT-PLATFORM (1.0.5): directly, never through the room's send queue, where a decline encryption refused held every later message of
+    // the room unseen; the app itself declines through the ring's path (`CallDeclines`, its tries again)
+    override suspend fun declineCall(notificationEventId: EventId): Result<Unit> = spiral.declineCall(notificationEventId)
 
-    override suspend fun subscribeToCallDecline(notificationEventId: EventId): Flow<UserId> = withContext(roomDispatcher) {
-        mxCallbackFlow {
-            innerRoom.subscribeToCallDeclineEvents(notificationEventId.value, object : CallDeclineListener {
-                override fun call(declinerUserId: String) {
-                    trySend(UserId(declinerUserId))
-                }
-            })
-        }
+    override fun subscribeToCallDecline(notificationEventId: EventId): Flow<UserId> = mxCallbackFlow {
+        innerRoom.subscribeToCallDeclineEvents(notificationEventId.value, object : CallDeclineListener {
+            override fun call(declinerUserId: String) {
+                trySend(UserId(declinerUserId))
+            }
+        })
     }
 
     override suspend fun threadRootIdForEvent(eventId: EventId): Result<ThreadId?> = withContext(roomDispatcher) {

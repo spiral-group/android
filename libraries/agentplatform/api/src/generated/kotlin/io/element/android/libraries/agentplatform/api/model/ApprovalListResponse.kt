@@ -12,9 +12,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Renamed S146 from `ListResponse` → `ApprovalListResponse` to avoid an OpenAPI schema name collision with `verifications:: ListResponse`.
- * swift-openapi-generator's idiomatic naming folds both to `Components.Schemas.ListResponse` and picks one arbitrarily, which breaks codegen
- * consumers. Per-module prefixing is the boring fix and matches the rest of the `<Resource>Response` convention already used here.
+ * Prefixed with its resource, not a bare `ListResponse`: OpenAPI schema names are global, and swift-openapi-generator folds two modules'
+ * `ListResponse` into one, picked arbitrarily.
  */
 @Serializable
 data class ApprovalListResponse(

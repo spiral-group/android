@@ -18,6 +18,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import dev.zacsweers.metro.Inject
+import io.element.android.features.call.api.CurrentCallService
+import io.element.android.features.call.api.isIn
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.model.RoomSummaryDisplayType
 import io.element.android.features.home.impl.roomlist.RoomListContentState
@@ -36,6 +38,8 @@ import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermiss
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallRules
+import io.element.android.libraries.matrix.api.spiral.calls.isCallShown
 import io.element.android.libraries.matrix.ui.spiral.PeoplePresence
 import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
 import io.element.android.libraries.spiralconnection.SyncConnection
@@ -86,6 +90,8 @@ class ChatsPresenter(
     private val agentsStore: AgentsStore,
     private val assistantInviteWatch: AssistantInviteWatch,
     private val syncConnection: SyncConnection,
+    private val callRules: SpiralCallRules,
+    private val currentCallService: CurrentCallService,
 ) : Presenter<ChatsState> {
     @Composable
     override fun present(): ChatsState {
@@ -100,8 +106,11 @@ class ChatsPresenter(
         val onlinePeople = onlinePeople(listed ?: persistentListOf(), visibleRows)
 
         var isListShown by remember { mutableStateOf(false) }
-        val baseRows = remember(rooms?.summaries, rooms?.seenRoomInvites, rooms?.showAllActivity, onlinePeople) {
-            rooms?.toRows(onlinePeople) ?: persistentListOf()
+        val currentCall by currentCallService.currentCall.collectAsState()
+        val baseRows = remember(rooms?.summaries, rooms?.seenRoomInvites, rooms?.showAllActivity, onlinePeople, currentCall) {
+            rooms?.toRows(onlinePeople) {
+                callRules.isCallShown(it.hasRoomCall, it.callMembers, client.sessionId, isThisDeviceInCall = currentCall.isIn(it.roomId))
+            } ?: persistentListOf()
         }
         val assistantInvites = assistantInvites(baseRows.mapNotNull { it.assistantInviteCandidate }.toImmutableList(), isListShown)
 
@@ -127,9 +136,10 @@ class ChatsPresenter(
 
         var isRecoveryBannerDismissed by remember { mutableStateOf(false) }
         val recoveryState by remember { client.encryptionService.recoveryStateStateFlow }.collectAsState()
+        val isRecovering by remember { client.encryptionService.isRecovering }.collectAsState()
         // Not a state, as this composition both writes and reads it
         val shownRecoveryBanner = remember { AtomicReference<ChatsBanner?>(null) }
-        val content = roomListState.toChatsContentState(
+        val contentWithRecovery = roomListState.toChatsContentState(
             rows = rows,
             isPlaceholderDue = isPlaceholderDue,
             isEmptinessSettled = isEmptinessSettled,
@@ -139,9 +149,11 @@ class ChatsPresenter(
         // A state that says none ends the kept card whatever the list shows, a list without a place for it too
         if (recoveryState.saysNoRecoveryBanner) {
             shownRecoveryBanner.set(null)
-        } else if (content.hasBannerPlace) {
-            shownRecoveryBanner.set(content.shownBanner?.takeIf { it.isRecovery })
+        } else if (contentWithRecovery.hasBannerPlace) {
+            shownRecoveryBanner.set(contentWithRecovery.shownBanner?.takeIf { it.isRecovery })
         }
+        // The key was given and still does its work: it isn't asked for meanwhile, nor is a reset offered; a failure brings the card back
+        val content = if (isRecovering) contentWithRecovery.withoutRecoveryBanner() else contentWithRecovery
         // The first rows wait for whose an assistant's invite among them is, as its card goes on top; a failed read doesn't hold them
         val isInviteRead = rows.any { it.assistantInvite == AssistantInvite.Unconfirmed(isReading = true) }
         val hasInviteReadLasted = hasLasted(isInviteRead, assistantInviteWait)
@@ -356,12 +368,16 @@ private fun ChatRowState.withAssistants(invites: Map<RoomId, AssistantInvite>, o
     return if (invite == assistantInvite && ownership == assistantOwnership) this else copy(assistantInvite = invite, assistantOwnership = ownership)
 }
 
-internal fun RoomListContentState.Rooms.toRows(onlinePeople: Set<UserId>): ImmutableList<ChatRowState> = summaries
+internal fun RoomListContentState.Rooms.toRows(
+    onlinePeople: Set<UserId>,
+    isCallShown: (RoomListRoomSummary) -> Boolean,
+): ImmutableList<ChatRowState> = summaries
     .map { summary ->
         summary.toChatRowState(
             isInviteSeen = summary.roomId in seenRoomInvites,
             showAllActivity = showAllActivity,
             onlinePeople = onlinePeople,
+            isCallShown = isCallShown(summary),
         )
     }
     .toImmutableList()

@@ -18,6 +18,7 @@ import io.element.android.libraries.matrix.api.room.history.RoomHistoryVisibilit
 import io.element.android.libraries.matrix.api.room.join.JoinRule
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevels
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomHero
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomInfo
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustRoomMember
@@ -47,7 +48,7 @@ class RoomInfoMapperTest {
     @Test
     fun `mapping of RustRoomInfo should map all the fields`() {
         assertThat(
-            RoomInfoMapper().map(
+            aRoomInfoMapper().map( // AGENT-PLATFORM
                 aRustRoomInfo(
                     id = A_ROOM_ID.value,
                     displayName = "displayName",
@@ -69,7 +70,7 @@ class RoomInfoMapperTest {
                     activeMembersCount = 2uL,
                     invitedMembersCount = 3uL,
                     joinedMembersCount = 4uL,
-                    roomPowerLevels = FakeFfiRoomPowerLevels(users = mapOf(A_USER_ID_6.value to 50L)),
+                    roomPowerLevels = FakeFfiRoomPowerLevels(users = mapOf(A_USER_ID_6.value to 50L), canOwnUserInvite = true), // AGENT-PLATFORM
                     highlightCount = 10uL,
                     notificationCount = 11uL,
                     userDefinedNotificationMode = RustRoomNotificationMode.MUTE,
@@ -87,7 +88,6 @@ class RoomInfoMapperTest {
                     isLowPriority = true,
                     activeRoomCallConsensusIntent = RtcCallIntentConsensus.Full(RtcCallIntent.AUDIO),
                     isDm = true,
-                    fullyReadEventId = AN_EVENT_ID.value,
                 )
             )
         ).isEqualTo(
@@ -112,7 +112,8 @@ class RoomInfoMapperTest {
                 joinedMembersCount = 4L,
                 roomPowerLevels = RoomPowerLevels(
                     values = defaultRoomPowerLevelValues(),
-                    users = persistentMapOf(A_USER_ID_6 to 50L)
+                    users = persistentMapOf(A_USER_ID_6 to 50L),
+                    canOwnUserInvite = true, // AGENT-PLATFORM: Rust's answer is carried
                 ),
                 highlightCount = 10L,
                 notificationCount = 11L,
@@ -139,7 +140,6 @@ class RoomInfoMapperTest {
                 isLowPriority = true,
                 activeCallIntentConsensus = CallIntentConsensus.Full(CallIntent.AUDIO),
                 isDm = true,
-                fullyReadEventId = AN_EVENT_ID,
             )
         )
     }
@@ -147,7 +147,7 @@ class RoomInfoMapperTest {
     @Test
     fun `mapping of RustRoomInfo with null members should map all the fields`() {
         assertThat(
-            RoomInfoMapper().map(
+            aRoomInfoMapper().map( // AGENT-PLATFORM
                 aRustRoomInfo(
                     id = A_ROOM_ID.value,
                     displayName = null,
@@ -186,7 +186,6 @@ class RoomInfoMapperTest {
                     isLowPriority = true,
                     activeRoomCallConsensusIntent = RtcCallIntentConsensus.None,
                     isDm = false,
-                    fullyReadEventId = AN_EVENT_ID.value,
                 )
             )
         ).isEqualTo(
@@ -232,7 +231,6 @@ class RoomInfoMapperTest {
                 isLowPriority = true,
                 activeCallIntentConsensus = CallIntentConsensus.None,
                 isDm = false,
-                fullyReadEventId = AN_EVENT_ID,
             )
         )
     }

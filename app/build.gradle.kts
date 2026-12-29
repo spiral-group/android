@@ -23,14 +23,15 @@ import extension.allServicesImpl
 import extension.buildConfigFieldStr
 import extension.environmentOrGradleValue
 import extension.failPackagingWithStrayCallParts // AGENT-PLATFORM
+import extension.failPackagingWithoutTheWholeSdk // AGENT-PLATFORM
 import extension.failPackagingWithoutUploadKey // AGENT-PLATFORM
 import extension.isBuiltForServer // AGENT-PLATFORM
 import extension.isSpiralBuildType // AGENT-PLATFORM
 import extension.locales
 import extension.needsUploadKey // AGENT-PLATFORM
 import extension.setupDependencyInjection
+import extension.setupSentryMappingUpload
 import extension.testCommonDependencies
-import org.sonarqube.gradle.SonarResolverTask
 import java.util.Locale
 
 plugins {
@@ -47,6 +48,9 @@ plugins {
 // AGENT-PLATFORM: -Pspiral.dev is for the builds while developing: arm64 only, no revision in BuildConfig, debug variants only, so
 // nothing that leaves the machine can be built with it.
 val isSpiralDev = providers.gradleProperty("spiral.dev").orNull.let { it != null && it != "false" }
+
+// AGENT-PLATFORM: the architectures an app is packaged for
+val spiralAbis = if (isSpiralDev) setOf("arm64-v8a") else setOf("armeabi-v7a", "arm64-v8a", "x86_64")
 
 android {
     namespace = "io.element.android.x"
@@ -65,7 +69,7 @@ android {
         ndk {
             // AGENT-PLATFORM: this Mac's emulators are arm64. No 32-bit x86: LiveKit's FFI ships no library for it, so calls
             // couldn't run there (operator, 2026-12-02)
-            abiFilters += if (isSpiralDev) listOf("arm64-v8a") else listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+            abiFilters += spiralAbis
         }
 
         // Ref: https://developer.android.com/studio/build/configure-apk-splits.html#configure-abi-split
@@ -245,6 +249,8 @@ androidComponents {
         }
         // Only what Spiral's calls need ships: no element-call, no spike, no screen capture (K1-K3 § 6.2, § 6.5)
         if (variant.buildType != "debug") failPackagingWithStrayCallParts(variant)
+        // The Rust SDK whole: not one of the quick cuts for developing, and for every architecture
+        if (variant.buildType != "debug" && !isSpiralDev) failPackagingWithoutTheWholeSdk(variant, spiralAbis)
     }
 
     // Keep the git info lazy: these providers are only evaluated when the BuildConfig task runs, so they're task inputs
@@ -265,19 +271,9 @@ androidComponents {
                 // Common rules, always applied.
                 keepRules.addStaticSourceDirectory("proguard/common")
 
-                // Depending on whether the app flavor is enterprise or not we want to use different proguard rules.
-                val flavorProguardDir = if (isEnterpriseBuild) {
-                    // Custom rules for enterprise builds
-                    "../enterprise/proguard"
-                } else {
-                    // Custom fules for FOSS builds
-                    "proguard/foss"
-                }
-
-                if (File(projectDir, flavorProguardDir).exists()) {
-                    keepRules.addStaticSourceDirectory(flavorProguardDir)
-                } else {
-                    logger.warn("Proguard folder ${File(projectDir, flavorProguardDir).absolutePath} does not exist")
+                // F-Droid builds are not obfuscated. GPlay builds are obfuscated, as required by Google Play.
+                if (variant.flavorName == "fdroid") {
+                    keepRules.addStaticSourceDirectory("proguard/fdroid")
                 }
             }
         }
@@ -299,10 +295,8 @@ androidComponents {
     configureLicensesTasks(reportingExtension)
 }
 
-// Configure the SonarQube plugin to wait for the resource generation tasks to complete before running the analysis.
-tasks.withType<SonarResolverTask>().configureEach {
-    dependsOn("generateGplayDebugResValues")
-}
+// Upload the R8 mapping file to Sentry, for GPlay release and nightly builds built on the CI.
+setupSentryMappingUpload()
 
 setupDependencyInjection(generateNodeFactories = false)
 
@@ -330,6 +324,8 @@ dependencies {
     if (ModulesConfig.pushProvidersConfig.includeUnifiedPush) {
         implementation(projects.libraries.pushproviders.unifiedpush)
     }
+
+    // AGENT-PLATFORM: no native call's PostHog client: features/callnative is not in Spiral (its calls are features/spiralcall)
 
     // Google Play Services fused location backend. Discovered at runtime via ServiceLoader by the
     // location feature.
@@ -382,7 +378,7 @@ licensee {
     ignoreDependencies(groupId = "org.rustls", artifactId = "rustls-platform-verifier")
     // AGENT-PLATFORM: LiveKit's dependencies (K1-K3 § 1.3) whose POMs name their licence by a URL licensee doesn't know.
     // Each is pinned to its version, so a new version is read again.
-    allowDependency("io.github.webrtc-sdk", "android-prefixed", "150.7871.04") { because("BSD-3-Clause, WebRTC's") }
+    allowDependency("io.github.webrtc-sdk", "android-prefixed", "150.7871.10") { because("BSD-3-Clause, WebRTC's") }
     allowDependency("com.github.davidliu", "audioswitch", "039a35aefab7747c557242fa216c9ea11743b604") {
         because("Apache-2.0, Twilio's audioswitch as forked by LiveKit")
     }

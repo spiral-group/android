@@ -208,6 +208,8 @@ class InviteWelcomePresenterTest {
             var state = awaitItem()
             while (state.opening.isLoading()) state = awaitItem()
             result = state.opening
+            // The own profile may come after a quick answer (a pending invite is found at once): only the opening matters here
+            cancelAndIgnoreRemainingEvents()
         }
         return result
     }

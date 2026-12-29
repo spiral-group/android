@@ -68,7 +68,11 @@ class SpiralReadProgressTest {
         assertThat(aTimelineItemEvent(eventId = EventId("$2"), isMine = true).deliveryStatus(shown)).isEqualTo(DeliveryStatus.Read)
         assertThat(aTimelineItemEvent(isMine = true).copy(eventId = null).deliveryStatus(shown)).isEqualTo(DeliveryStatus.Sending)
         assertThat(
-            aTimelineItemEvent(eventId = EventId("$2"), isMine = true, sendState = LocalEventSendState.Failed.Unknown("x")).deliveryStatus(shown)
+            aTimelineItemEvent(
+                eventId = EventId("$2"),
+                isMine = true,
+                sendState = LocalEventSendState.Failed.Unknown("x", isRecoverable = false),
+            ).deliveryStatus(shown)
         ).isNull()
         assertThat(aTimelineItemEvent(eventId = EventId("$2")).deliveryStatus(shown)).isNull()
         // Share presence off: one tick, never two

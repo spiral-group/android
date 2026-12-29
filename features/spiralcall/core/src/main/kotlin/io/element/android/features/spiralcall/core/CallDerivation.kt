@@ -54,10 +54,15 @@ data class TransportTrack(
     val source: TrackSource = TrackSource.UNKNOWN,
     val isMuted: Boolean = false,
     val isStreamPaused: Boolean = false,
+    /**
+     * Its publisher declared it encrypted (LiveKit's `encryptionType`): what Rust's rule reads, never a verdict by itself. No default:
+     * every source says it, so a track nobody vouched for is never taken as encrypted.
+     */
+    val isEncrypted: Boolean,
 )
 
 /**
- * Every fact the derived state depends on (W7 § 4.1, iOS `NativeCallDerivationInputs` without translation): a new
+ * Every fact the derived state depends on (W7 § 4.1, iOS `NativeCallDerivationInputs`): a new
  * source of truth becomes an input, so [derive] stays total. The session writes them; nothing else does.
  */
 data class DerivationInputs(
@@ -82,9 +87,24 @@ data class DerivationInputs(
     val transportLocalIdentity: String? = null,
     /** Our MatrixRTC identity, `<mxid>:<device>`. */
     val ownIdentity: String = "",
-    /** Agent user ids from the room's member hints. */
-    val serviceMembers: Set<String> = emptySet(),
     val isRoomEncrypted: Boolean = false,
+    /**
+     * The publications Rust calls unencrypted media in this call (`spiral_call_media_is_unencrypted`, SDK spiral.7, the same rule as
+     * iOS's): the session asks it per track and writes the answer here, and the derivation adds no rule of its own. They are refused,
+     * audio and video alike, their publisher waits for keys, and they make no tile.
+     */
+    val unencryptedTracks: Set<TrackKey> = emptySet(),
+    /**
+     * The audio publications this device plays, by Rust's verdict (`spiral_call_audio_track`: the microphones, screen-share audio, and of
+     * the translation lanes only those in the language the person hears). The session asks and writes the answer; nothing here adds to it.
+     */
+    val playedAudioTracks: Set<TrackKey> = emptySet(),
+    /**
+     * The user IDs of the call's agents, and whether one of them records, as Rust has them (`spiral_call_roster`, `spiral_call_agent_live`):
+     * through a dropped link too, when LiveKit has nobody. The session asks and writes the answer; nothing here adds to it.
+     */
+    val agents: Set<String> = emptySet(),
+    val isRecording: Boolean = false,
 )
 
 /** One row of the roster: a user, represented by one of their devices. */
@@ -117,22 +137,20 @@ data class SubscriptionPlan(
     val authorizedIdentities: Set<String>,
     /** Every publication on the SFU, subscribed or not: a lane published after the plan settled makes a new plan. */
     val publications: Set<TrackKey>,
-    val channel: ListeningChannel,
-    /** Translation tracks their publisher's own document doesn't list: never subscribed. */
-    val staleTranslationTracks: Set<TrackKey>,
+    /** [DerivationInputs.playedAudioTracks]. Audio that isn't here is never subscribed: a track published since waits for the next plan. */
+    val playedAudioTracks: Set<TrackKey>,
     val visibleVideoIdentities: Set<String>,
     /** The staged person's devices in a group: the top layer for them, the lowest for the strip. */
     val stagedVideoIdentities: Set<String>,
     val userIdByIdentity: Map<String, String>,
-    val ownUserId: String,
+    /** [DerivationInputs.unencryptedTracks]: never subscribed, whatever else the plan says. */
+    val unencryptedTracks: Set<TrackKey> = emptySet(),
 ) {
-    fun isTrackExcluded(identity: String, name: String, kind: TrackKind, trackId: String = "", source: TrackSource = TrackSource.UNKNOWN): Boolean {
-        // Video has its own policy: the listening rules read an unnamed publication as a microphone.
-        if (kind != TrackKind.AUDIO) return identity !in visibleVideoIdentities
-        if (TrackKey(identity, trackId, name) in staleTranslationTracks) return true
-        // Screen-share audio is presentation audio, not a raw microphone: translation never replaces it.
-        if (source == TrackSource.SCREEN_SHARE_AUDIO && !isTranslationTrack(name)) return false
-        return isTrackExcludedByListening(name, channel, ownUserId)
+    fun isTrackExcluded(identity: String, name: String, kind: TrackKind, trackId: String = ""): Boolean {
+        val track = TrackKey(identity, trackId, name)
+        // An encrypted call plays encrypted media only, by Rust's rule: audio and video alike
+        if (track in unencryptedTracks) return true
+        return if (kind == TrackKind.AUDIO) track !in playedAudioTracks else identity !in visibleVideoIdentities
     }
 }
 
@@ -142,47 +160,31 @@ data class DerivedState(
     val subscriptionPlan: SubscriptionPlan,
     /** On the SFU with a membership and, in an encrypted room, a key: whose media may play (also while held). */
     val authorizedIdentities: Set<String>,
-    /** For the state machine's presence rules. */
-    val presence: Presence,
     /** Somebody's camera or screen is live. */
     val hasActiveVideo: Boolean,
     val videoTiles: List<VideoTile>,
-    /** The agents' documents, verbatim, by identity. */
-    val agentStateDocuments: Map<String, String>,
-    /** Agents' claims by user id. */
-    val agentClaims: Map<String, AgentClaim>,
+    /** REC in the header and on the bar (W7 § 4.11). */
+    val isRecording: Boolean,
     val connectionQuality: ConnectionQuality,
-) {
-    /** REC in the header, on the bar and in PiP (W7 § 4.11). */
-    val isRecording: Boolean get() = agentClaims.values.any { it.isRecording }
-}
+)
 
 /**
- * The call's derived state as one pure function of all its inputs (iOS `NativeCallStateDerivation.derive`). Presence
- * reads the departed's media too: a membership blip must not end a call whose peer still talks; every other pass doesn't.
+ * The call's derived state as one pure function of all its inputs (iOS `NativeCallStateDerivation.derive`), without the departed's media.
  */
 fun derive(allInputs: DerivationInputs): DerivedState {
     val inputs = withoutDeparted(allInputs)
     val membershipsByIdentity = inputs.memberships.associateBy { it.identity }
-    val ownUserId = membershipsByIdentity[inputs.ownIdentity]?.userId ?: userId(inputs.ownIdentity)
-    val agents = agentUserIds(inputs, membershipsByIdentity, ownUserId)
-    val stale = staleTranslationTracks(inputs)
     val authorized = inputs.transportParticipants.map { it.identity }
         .filter { isMediaAuthorized(it, membershipsByIdentity, inputs.identitiesWithKeys, inputs.isRoomEncrypted) }
         .toSet()
-    val participants = roster(inputs, membershipsByIdentity, agents)
-    val presenceAgents = if (allInputs.departedIdentities.isEmpty()) agents else agentUserIds(allInputs, membershipsByIdentity, ownUserId)
+    val participants = roster(inputs, membershipsByIdentity)
     return DerivedState(
         participants = participants,
-        subscriptionPlan = plan(inputs, authorized, stale, membershipsByIdentity, ownUserId),
+        subscriptionPlan = plan(inputs, authorized, membershipsByIdentity),
         authorizedIdentities = authorized,
-        presence = presence(allInputs, membershipsByIdentity, presenceAgents, authorized, ownUserId),
         hasActiveVideo = participants.any { it.isVideoEnabled },
         videoTiles = videoTiles(inputs, participants),
-        agentStateDocuments = inputs.transportParticipants.mapNotNull { p -> agentDocument(p.attributes)?.let { p.identity to it } }.toMap(),
-        agentClaims = inputs.transportParticipants.mapNotNull { p ->
-            agentClaim(p.attributes)?.let { (membershipsByIdentity[p.identity]?.userId ?: userId(p.identity)) to it }
-        }.toMap(),
+        isRecording = inputs.isRecording,
         connectionQuality = inputs.localConnectionQuality,
     )
 }
@@ -217,35 +219,10 @@ private fun withoutDeparted(inputs: DerivationInputs): DerivationInputs {
 private fun DerivationInputs.userIdOf(identity: String, membershipsByIdentity: Map<String, CallMembership>) =
     membershipsByIdentity[identity]?.userId ?: userId(identity)
 
-/**
- * Who is an agent, in user ids (W7 § 4.2): the room's service members, members our agent rule names, and any SFU
- * participant that is LiveKit's agent kind, publishes a valid document or has an agent's name.
- */
-private fun agentUserIds(inputs: DerivationInputs, membershipsByIdentity: Map<String, CallMembership>, ownUserId: String): Set<String> {
-    val agents = inputs.serviceMembers.toMutableSet()
-    inputs.memberships.filter { isAgent(it.userId, ownUserId) }.mapTo(agents) { it.userId }
-    for (participant in inputs.transportParticipants) {
-        val user = inputs.userIdOf(participant.identity, membershipsByIdentity)
-        if (participant.isAgent || agentDocument(participant.attributes) != null || isAgent(user, ownUserId)) agents += user
-    }
-    return agents
-}
-
-/** Translation tracks their publisher's own document doesn't list: a stale lane, or a name anybody can publish. */
-private fun staleTranslationTracks(inputs: DerivationInputs): Set<TrackKey> {
-    val claims = inputs.transportParticipants.mapNotNull { p -> agentClaim(p.attributes)?.let { p.identity to it.translation } }.toMap()
-    return inputs.transportTracks
-        .filter { it.kind == TrackKind.AUDIO && isTranslationTrack(it.name) && !isListed(it.name, claims[it.identity]) }
-        .map { TrackKey(it.identity, it.trackId, it.name) }
-        .toSet()
-}
-
 private fun plan(
     inputs: DerivationInputs,
     allAuthorized: Set<String>,
-    stale: Set<TrackKey>,
     membershipsByIdentity: Map<String, CallMembership>,
-    ownUserId: String,
 ): SubscriptionPlan {
     // Held behind another Spiral call, nothing of this one may play: the two share the audio. Video too.
     val authorized = if (inputs.holdSilencesMedia) emptySet() else allAuthorized
@@ -254,17 +231,16 @@ private fun plan(
     return SubscriptionPlan(
         authorizedIdentities = authorized,
         publications = inputs.transportTracks.map { TrackKey(it.identity, it.trackId, it.name) }.toSet(),
-        channel = ListeningChannel.Original,
-        staleTranslationTracks = stale,
+        playedAudioTracks = inputs.playedAudioTracks,
         visibleVideoIdentities = visibleVideo,
         stagedVideoIdentities = inputs.stagedUserId?.let { staged -> visibleVideo.filter { userIdByIdentity[it] == staged }.toSet() }.orEmpty(),
         userIdByIdentity = userIdByIdentity,
-        ownUserId = ownUserId,
+        unencryptedTracks = inputs.unencryptedTracks,
     )
 }
 
 /** Local first, then one row per remote user sorted by user id (W7 § 4.4). */
-private fun roster(inputs: DerivationInputs, membershipsByIdentity: Map<String, CallMembership>, agents: Set<String>): List<CallParticipant> {
+private fun roster(inputs: DerivationInputs, membershipsByIdentity: Map<String, CallMembership>): List<CallParticipant> {
     val localIdentity = inputs.transportLocalIdentity ?: inputs.ownIdentity
     val localUserId = inputs.userIdOf(localIdentity, membershipsByIdentity)
     val local = CallParticipant(
@@ -279,6 +255,8 @@ private fun roster(inputs: DerivationInputs, membershipsByIdentity: Map<String, 
         isOnHold = inputs.isLocalOnHold,
     )
     val remoteByIdentity = inputs.transportParticipants.associateBy { it.identity }
+    // A device sending media Rust calls unencrypted waits for keys, as iOS shows it
+    val unencrypted = inputs.unencryptedTracks.map { it.identity }.toSet()
     val activeVideo = inputs.transportTracks.filter { it.kind == TrackKind.VIDEO && !it.isMuted }.map { it.identity }.toSet()
     val membershipsByUser = inputs.memberships.filter { it.userId != localUserId }.groupBy { it.userId }.toMutableMap()
     // LiveKit can beat MatrixRTC to the client; only its own agent kind is safe to show before a membership.
@@ -295,7 +273,12 @@ private fun roster(inputs: DerivationInputs, membershipsByIdentity: Map<String, 
         val media = ordered.mapNotNull { remoteByIdentity[it.identity] }
         val isHealthy = ordered.any {
             it.identity in remoteByIdentity &&
-                (!inputs.isRoomEncrypted || it.identity in inputs.identitiesWithKeys && it.identity !in inputs.identitiesWithEncryptionFailure)
+                (
+                    !inputs.isRoomEncrypted ||
+                        it.identity in inputs.identitiesWithKeys &&
+                        it.identity !in inputs.identitiesWithEncryptionFailure &&
+                        it.identity !in unencrypted
+                    )
         }
         val mediaState = when {
             media.isEmpty() -> CallParticipant.MediaState.CONNECTING
@@ -307,7 +290,7 @@ private fun roster(inputs: DerivationInputs, membershipsByIdentity: Map<String, 
         CallParticipant(
             id = representative.identity,
             userId = user,
-            isAgent = user in agents,
+            isAgent = user in inputs.agents,
             mediaState = mediaState,
             isSpeaking = !isOnHold && media.any { it.isSpeaking },
             isAudioEnabled = media.any { it.isAudioEnabled },
@@ -320,43 +303,12 @@ private fun roster(inputs: DerivationInputs, membershipsByIdentity: Map<String, 
     return listOf(local) + remote
 }
 
-/** W7 § 4.6: who answers and who holds a call open. An agent twin counts only on the SFU, never by a membership alone. */
-private fun presence(
-    inputs: DerivationInputs,
-    membershipsByIdentity: Map<String, CallMembership>,
-    agents: Set<String>,
-    authorized: Set<String>,
-    ownUserId: String,
-): Presence {
-    val humanMemberships = inputs.memberships.filter { it.userId != ownUserId && it.userId !in agents }
-    val humansOnTransport = inputs.transportParticipants.filter { p ->
-        val user = inputs.userIdOf(p.identity, membershipsByIdentity)
-        if (user == ownUserId || user in agents) return@filter false
-        val membership = membershipsByIdentity[p.identity]
-        // Not in MatrixRTC yet: LiveKit's kind keeps an agent from answering, and a connection whose owner left the
-        // session must not hold the call open, so only live media counts.
-        membership?.let { it.userId !in agents } ?: (!p.isAgent && (p.isAudioEnabled || p.isCameraEnabled || p.isSpeaking))
-    }.map { it.identity }
-    val agentsOnTransport = inputs.transportParticipants.filter { p ->
-        val user = inputs.userIdOf(p.identity, membershipsByIdentity)
-        user != ownUserId && (p.isAgent || user in agents)
-    }.map { it.identity }
-    val humanOnTransport = inputs.transportParticipants.any { p ->
-        val user = inputs.userIdOf(p.identity, membershipsByIdentity)
-        user != ownUserId && user !in agents && !p.isAgent
-    }
-    return Presence(
-        human = humanMemberships.isNotEmpty() || humansOnTransport.isNotEmpty(),
-        authorizedHuman = humansOnTransport.any { it in authorized },
-        agent = agentsOnTransport.isNotEmpty(),
-        authorizedAgent = agentsOnTransport.any { it in authorized },
-        sfuHuman = humanOnTransport,
-    )
-}
-
 /** An agent is never a tile; the local one goes last, on top. A remote: screen share, else camera, else any video. */
 private fun videoTiles(inputs: DerivationInputs, participants: List<CallParticipant>): List<VideoTile> {
-    val videoByIdentity = inputs.transportTracks.filter { it.kind == TrackKind.VIDEO && it.isSubscribed && !it.isMuted }.groupBy { it.identity }
+    // Video Rust calls unencrypted makes no tile, as its audio doesn't play
+    val videoByIdentity = inputs.transportTracks
+        .filter { it.kind == TrackKind.VIDEO && it.isSubscribed && !it.isMuted && TrackKey(it.identity, it.trackId, it.name) !in inputs.unencryptedTracks }
+        .groupBy { it.identity }
     return participants.filter { !it.isAgent }.sortedBy { it.isLocal }.map { participant ->
         when {
             !participant.isVideoEnabled -> VideoTile(participant, null)

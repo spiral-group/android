@@ -149,7 +149,7 @@ internal fun SpiralFeedCommentRow(
             when (comment.state) {
                 FeedCommentState.Held -> OwnLabel(SpiralStrings.screen_feed_post_held_label)
                 FeedCommentState.Removed -> OwnLabel(SpiralStrings.screen_feed_post_removed_label)
-                else -> Unit
+                is FeedCommentState.Other, FeedCommentState.Visible -> Unit
             }
         }
         when {

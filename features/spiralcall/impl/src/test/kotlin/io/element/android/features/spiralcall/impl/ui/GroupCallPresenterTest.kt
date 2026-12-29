@@ -19,6 +19,7 @@ import io.element.android.features.spiralcall.core.TrackSource
 import io.element.android.features.spiralcall.core.TransportParticipant
 import io.element.android.features.spiralcall.core.TransportTrack
 import io.element.android.features.spiralcall.core.derive
+import io.element.android.features.spiralcall.impl.language.FakeCallLanguages
 import io.element.android.features.spiralcall.impl.session.CallLog
 import io.element.android.features.spiralcall.impl.session.CallSessionState
 import io.element.android.features.spiralcall.impl.session.FakeCallAudio
@@ -163,6 +164,7 @@ class GroupCallPresenterTest {
         presenter(registry, MutableStateFlow(members))
 
     private fun presenter(registry: FakeCallRegistry, members: Flow<Map<String, MemberProfile>>) = CallScreenPresenter(
+        languages = FakeCallLanguages(),
         callId = MutableStateFlow(PRESENTER_CALL),
         startAlert = MutableStateFlow(null),
         registry = registry,
@@ -194,8 +196,7 @@ class GroupCallPresenterTest {
                 isOnHold = identity in held,
             )
         }
-        val recording = """{"v":1,"agent":true,"lifecycle":"live","functions":[{"kind":"recording","active":$isRecording}]}"""
-        val agent = TransportParticipant(AGENT_IDENTITY, isAgent = true, attributes = mapOf("spiral.agent.state" to recording))
+        val agent = TransportParticipant(AGENT_IDENTITY, isAgent = true)
         val tracks = cameras.map { video(it, TrackSource.CAMERA, isPaused = it in paused) } + screens.map { video(it, TrackSource.SCREEN_SHARE_VIDEO) }
         val derived = derive(
             DerivationInputs(
@@ -211,6 +212,8 @@ class GroupCallPresenterTest {
                 ownIdentity = ME_IDENTITY,
                 isCameraEnabled = myCamera,
                 stagedUserId = staged,
+                agents = setOf(AGENT),
+                isRecording = isRecording,
             )
         )
         return CallSessionState.INITIAL.copy(state = CallState.CONNECTED, connectedAtMs = 0, derived = derived, stagedUserId = staged)
@@ -224,6 +227,7 @@ class GroupCallPresenterTest {
         trackId = "TR_${source.name}_$identity",
         source = source,
         isStreamPaused = isPaused,
+        isEncrypted = true,
     )
 
     private companion object {

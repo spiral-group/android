@@ -20,7 +20,6 @@ import io.element.android.features.spiralpost.test.FakeSpiralElapsedClock
 import io.element.android.features.spiralpost.test.FakeSpiralPostThreadStarter
 import io.element.android.features.spiralpost.test.aSpiralDraft
 import io.element.android.libraries.agents.test.FakeAgentsStore
-import io.element.android.libraries.androidutils.toast.FakeToastHelper
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
@@ -32,9 +31,11 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedPost
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContent
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPublishDestination
+import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoom
 import io.element.android.libraries.matrix.test.spiral.FakeSpiralRoomEvents
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.libraries.matrix.test.spiral.posts.aSpiralAppManifest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -110,6 +111,7 @@ internal class SpiralPostHostsHarness {
         openedThreads = openedThreads,
         prompts = prompts,
         snackbarDispatcher = snackbar,
+        postRules = FakeSpiralPostArtifacts(),
     )
 
     /** What a publish of [draft] into [group] says it did. */
@@ -121,6 +123,12 @@ internal class SpiralPostHostsHarness {
         drafts.send(draft, asNew = false)
     }
 
+    /** The device's rooms, for a start that waits for its agent's DM to be accepted. */
+    val client = FakeMatrixClient()
+
+    /** The held starts running in a DM now that it was accepted, which the DM's screen shows. */
+    val afterAccept = SpiralStartsAfterAccept()
+
     val hosts = SpiralPostHosts(
         starts = SpiralPostStarts(
             room = room,
@@ -131,7 +139,8 @@ internal class SpiralPostHostsHarness {
             prompts = prompts,
             snackbarDispatcher = snackbar,
             catalogueOpens = SpiralCatalogueOpens(),
-            toasts = FakeToastHelper(),
+            client = client,
+            afterAccept = afterAccept,
         ),
         drafts = drafts,
         prompts = prompts,
@@ -139,5 +148,6 @@ internal class SpiralPostHostsHarness {
         openedThreads = openedThreads,
         homeRoutes = routes,
         room = room,
+        afterAccept = afterAccept,
     )
 }

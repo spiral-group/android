@@ -23,6 +23,6 @@ class StringsTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
         assertThat(context.getString(SpiralStrings.spiral_screen_bottom_sheet_manage_room_member_member_user_info)).isEqualTo("Переглянути профіль")
-        assertThat(context.getString(SpiralStrings.screen_agent_tools_list_live_translate_later)).startsWith("Переклад дзвінків")
+        assertThat(context.getString(SpiralStrings.screen_native_call_translation_tool_title)).isEqualTo("Переклад дзвінків")
     }
 }

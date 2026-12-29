@@ -63,7 +63,9 @@ class DefaultSpiralAppArtifactStore(
                         fetchAndVerify(digest, source).also { outcome ->
                             when (outcome) {
                                 is SpiralArtifactOutcome.Fetched -> synchronized(cache) { keep(outcome.artifact) }
-                                SpiralArtifactOutcome.Refused, is SpiralArtifactOutcome.TooLarge -> synchronized(cache) { keepFinal(key, outcome) }
+                                SpiralArtifactOutcome.Refused, SpiralArtifactOutcome.NotFound, is SpiralArtifactOutcome.TooLarge -> {
+                                    synchronized(cache) { keepFinal(key, outcome) }
+                                }
                                 SpiralArtifactOutcome.Unavailable -> Unit
                             }
                         }
@@ -102,8 +104,9 @@ class DefaultSpiralAppArtifactStore(
             return when (failure) {
                 // Past what any reader opens; a lower bound, the read stopped there
                 is SpiralArtifactFetchException.TooLarge -> SpiralArtifactOutcome.TooLarge(failure.atLeast.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                // A post's media is uploaded before its event: missing is gone, not late. Asked again at Retry or the app's return
-                is SpiralArtifactFetchException.NotFound -> SpiralArtifactOutcome.Refused
+                // A post's media is uploaded before its event: missing is gone, not late, and said apart (D10). Asked again at Retry or the
+                // app's return
+                is SpiralArtifactFetchException.NotFound -> SpiralArtifactOutcome.NotFound
                 // Its key or hash doesn't match the post: broken or hostile
                 is SpiralArtifactFetchException.Undecryptable -> SpiralArtifactOutcome.Refused
                 else -> SpiralArtifactOutcome.Unavailable

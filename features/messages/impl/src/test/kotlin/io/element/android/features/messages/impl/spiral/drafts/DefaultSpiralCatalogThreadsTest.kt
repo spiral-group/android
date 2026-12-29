@@ -15,12 +15,12 @@ import io.element.android.features.spiralpost.impl.start.DefaultSpiralOpenedThre
 import io.element.android.features.spiralpost.test.FakeSpiralElapsedClock
 import io.element.android.features.spiralpost.test.FakeSpiralPostThreadStarter
 import io.element.android.libraries.agents.test.FakeAgentsStore
-import io.element.android.libraries.androidutils.toast.FakeToastHelper
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -53,7 +53,8 @@ class DefaultSpiralCatalogThreadsTest {
             prompts = SpiralRefusalPrompts(FakeSpiralElapsedClock()),
             snackbarDispatcher = SnackbarDispatcher(),
             catalogueOpens = SpiralCatalogueOpens(),
-            toasts = FakeToastHelper(),
+            client = FakeMatrixClient(),
+            afterAccept = SpiralStartsAfterAccept(),
         )
         return DefaultSpiralCatalogThreads(room = room, starts = starts, openedThreads = openedThreads, homeRoutes = routes)
     }

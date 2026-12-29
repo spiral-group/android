@@ -120,7 +120,7 @@ fun SpiralCatalogPostView(state: SpiralCatalogPostState, onBack: () -> Unit, mod
 private fun Pill(pill: CatalogPill) {
     val position = stringResource(SpiralStrings.screen_interactive_catalog_page_position, pill.number, pill.count)
     Text(
-        text = if (pill.section.isEmpty()) position else "${pill.section} · $position",
+        text = if (pill.section.isEmpty()) position else pill.section + stringResource(SpiralStrings.common_call_length_separator) + position,
         style = ElementTheme.typography.fontBodyMdMedium,
         color = ElementTheme.colors.textPrimary,
         maxLines = 2,

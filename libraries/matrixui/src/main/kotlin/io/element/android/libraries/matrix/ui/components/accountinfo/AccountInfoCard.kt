@@ -161,7 +161,7 @@ private fun AccountInfoCardUser(matrixUser: MatrixUser) {
                 style = ElementTheme.typography.fontBodyLgMedium.forMatrixIdIfOne(matrixUser.getBestName()), // AGENT-PLATFORM: an ID stands in
             )
             // Id
-            subtext?.let {
+            if (subtext != null) {
                 Text(
                     text = subtext,
                     color = ElementTheme.colors.textSecondary,

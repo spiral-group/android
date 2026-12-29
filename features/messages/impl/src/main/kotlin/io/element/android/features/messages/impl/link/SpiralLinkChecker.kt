@@ -6,9 +6,13 @@
 
 package io.element.android.features.messages.impl.link
 
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.URLSpan
 import android.util.Patterns
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.libraries.androidutils.text.LinkifyHelper
 import io.element.android.libraries.core.extensions.containsRtLOverride
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
@@ -20,7 +24,7 @@ import io.element.android.wysiwyg.link.Link
  * (operator, 2026-11-27, W2 § 15 Q5). Upstream compared only the hosts, so `[https://spiral.md/@bank](https://spiral.md/@thief)` passed:
  *
  * - text that is a person's id, or a room's alias, must point at that very person or room, by a Spiral link or matrix.to;
- * - text that is a link must be the same link, whole;
+ * - text that is a link must be the same link, whole, unless the app's own detector makes that URL of the text;
  * - any other text is a label, and is not checked.
  *
  * A URL with a right-to-left override stays refused, as upstream does.
@@ -43,14 +47,25 @@ class SpiralLinkChecker(
             alias != null -> alias.value == text.lowercase().trimOutside(ALIAS_CHARACTERS) &&
                 ((permalinkParser.parse(url) as? PermalinkData.RoomLink)?.roomIdOrAlias as? RoomIdOrAlias.Alias)?.roomAlias?.value != alias.value
             // A URL whose escapes aren't UTF-8 decodes to nothing on iOS, which then differs from any text
-            linkLength > 0 -> text.sanitizedLink().lowercase().trimOutside(URL_CHARACTERS) != url.sanitizedLink().lowercase().percentDecoded()
+            linkLength > 0 -> !opensWhatItSays(displayString, url) &&
+                text.sanitizedLink().lowercase().trimOutside(URL_CHARACTERS) != url.sanitizedLink().lowercase().percentDecoded()
             else -> false
         }
     }
 
+    /**
+     * Whether the app's own detector makes this very URL of this very text, as it does of an address that a person wrote. Such a link can't
+     * name one thing and open another, whatever its scheme (`http://` for a bare domain, `mailto:`), its letters or its escapes are.
+     */
+    private fun opensWhatItSays(text: String, url: String): Boolean {
+        val detected = LinkifyHelper.linkify(SpannableString(text)) as? Spanned ?: return false
+        val span = detected.getSpans(0, detected.length, URLSpan::class.java).singleOrNull() ?: return false
+        return span.url == url && detected.getSpanStart(span) == 0 && detected.getSpanEnd(span) == detected.length
+    }
+
     private companion object {
         const val HOMESERVER = "[A-Z0-9]+((\\.|-)[A-Z0-9]+)*(:[0-9]{2,5})?"
-        val userIdRegex = Regex("@[\\x21-\\x39\\x3B-\\x7F]+:$HOMESERVER", RegexOption.IGNORE_CASE)
+        val userIdRegex = Regex("""@[\x21-\x39\x3B-\x7F]+:$HOMESERVER""", RegexOption.IGNORE_CASE)
         val aliasRegex = Regex("#[A-Z0-9._%#@=+-]+:$HOMESERVER", RegexOption.IGNORE_CASE)
         const val USER_ID_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789._=-/@:"
         const val ALIAS_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789!$&‘()*+/;=?@[]-._:#"

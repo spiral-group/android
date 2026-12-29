@@ -21,6 +21,7 @@ import io.element.android.libraries.matrix.api.room.CallIntentConsensus
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.ui.model.dmUserStatus
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.toInviteSender
@@ -69,7 +70,9 @@ class RoomListRoomSummaryFactory(
                 CurrentUserMembership.KNOCKED -> {
                     RoomSummaryDisplayType.KNOCKED
                 }
-                else -> {
+                CurrentUserMembership.JOINED,
+                CurrentUserMembership.LEFT,
+                CurrentUserMembership.BANNED -> {
                     RoomSummaryDisplayType.ROOM
                 }
             },
@@ -80,7 +83,16 @@ class RoomListRoomSummaryFactory(
             isSpace = roomInfo.isSpace,
             dmUserStatus = roomInfo.dmUserStatus(),
             activeMembersCount = roomInfo.activeMembersCount, // AGENT-PLATFORM
+            callMembers = roomInfo.activeRoomCallParticipants, // AGENT-PLATFORM
+            latestCall = roomSummary.latestEvent.spiralCall(), // AGENT-PLATFORM (1.0.5): the preview line of a call draws Rust's answer
         )
+    }
+
+    // AGENT-PLATFORM (1.0.5): a ring that failed to send keeps its failure line; the row hides the call then (ChatRowState.callLine)
+    private fun LatestEventValue.spiralCall(): SpiralCall? = when (this) {
+        is LatestEventValue.Remote -> spiralCall
+        is LatestEventValue.Local -> spiralCall
+        is LatestEventValue.None, is LatestEventValue.RoomInvite -> null
     }
 
     private fun computeLatestEvent(latestEvent: LatestEventValue, dm: Boolean): LatestEvent {

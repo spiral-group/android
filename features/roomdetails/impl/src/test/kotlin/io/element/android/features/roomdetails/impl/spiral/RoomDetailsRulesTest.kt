@@ -72,9 +72,9 @@ class RoomDetailsRulesTest {
     @Test
     fun `a direct chat keeps its call slots while the call state is read, as the room's call says they will be`() {
         val unread = RoomCallState.Unavailable
-        assertThat(roomActions(true, OwnAgentSlot.None, unread, false, isCallStateKnown = false, hasRoomCall = false))
+        assertThat(roomActions(true, OwnAgentSlot.None, unread, false, isCallStateKnown = false, isCallShown = false))
             .isEqualTo(listOf(CallWaiting, VideoWaiting, Mute, More))
-        assertThat(roomActions(true, OwnAgentSlot.None, unread, false, isCallStateKnown = false, hasRoomCall = true))
+        assertThat(roomActions(true, OwnAgentSlot.None, unread, false, isCallStateKnown = false, isCallShown = true))
             .isEqualTo(listOf(JoinWaiting, Mute, More))
         // Read: the slots the waiting ones stood for, in their place
         assertThat(roomActions(true, OwnAgentSlot.None, canCall, false, isCallStateKnown = true)).isEqualTo(listOf(Call, Video, Mute, More))
@@ -84,7 +84,7 @@ class RoomDetailsRulesTest {
             roomActions(false, OwnAgentSlot.None, unread, false, isCallStateKnown = false)
         ).isEqualTo(listOf(CallWaiting, VideoWaiting, Mute, Invite, More))
         assertThat(
-            roomActions(false, OwnAgentSlot.None, unread, false, isCallStateKnown = false, hasRoomCall = true)
+            roomActions(false, OwnAgentSlot.None, unread, false, isCallStateKnown = false, isCallShown = true)
         ).isEqualTo(listOf(JoinWaiting, Mute, Invite, More))
     }
 

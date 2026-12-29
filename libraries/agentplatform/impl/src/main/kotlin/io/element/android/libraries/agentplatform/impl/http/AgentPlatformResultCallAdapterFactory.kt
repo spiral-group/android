@@ -12,8 +12,8 @@ import io.element.android.libraries.agentplatform.api.NullableBody
 import io.element.android.libraries.agentplatform.api.model.ProblemDetails
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType
 import okhttp3.Request
-import okhttp3.ResponseBody
 import okio.Timeout
 import retrofit2.Call
 import retrofit2.CallAdapter
@@ -103,17 +103,23 @@ private class ResultCall<T : Any>(
         }
     }
 
-    private fun Response<T>.toHttpError() = AgentPlatformError.Http(
-        status = code(),
-        problem = errorBody()?.let(::readProblem),
-        retryAfter = headers()["Retry-After"]?.toDelay(),
-    )
+    private fun Response<T>.toHttpError(): AgentPlatformError.Http {
+        // In memory already, whole (ErrorBodyInterceptor and Retrofit)
+        val errorBody = errorBody()
+        val text = errorBody?.string().orEmpty()
+        return AgentPlatformError.Http(
+            status = code(),
+            problem = errorBody?.contentType()?.let { readProblem(it, text) },
+            retryAfter = headers()["Retry-After"]?.toDelay(),
+            body = text,
+        )
+    }
 
     /** `null` when the body is not a problem, as a proxy's page. The status stands either way. */
-    private fun readProblem(body: ResponseBody): ProblemDetails? = body.use {
-        if (it.contentType()?.subtype?.contains("json") != true) return null
-        try {
-            json.decodeFromString(ProblemDetails.serializer(), it.string())
+    private fun readProblem(type: MediaType, body: String): ProblemDetails? {
+        if (!type.subtype.contains("json")) return null
+        return try {
+            json.decodeFromString(ProblemDetails.serializer(), body)
         } catch (_: IllegalArgumentException) {
             null
         }

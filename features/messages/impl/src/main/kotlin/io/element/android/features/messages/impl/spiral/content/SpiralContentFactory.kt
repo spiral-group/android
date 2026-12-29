@@ -28,7 +28,6 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.asEventId
-import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostArtifacts
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
@@ -41,7 +40,6 @@ import io.element.android.libraries.matrix.api.timeline.item.event.OtherState
 import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
-import io.element.android.libraries.spiral.timeline.CallFacts
 import io.element.android.libraries.spiral.timeline.CallSummary
 import io.element.android.libraries.spiral.timeline.SpiralNotice
 import io.element.android.libraries.spiralrules.people.SpiralAgentId
@@ -78,6 +76,8 @@ class SpiralContentFactory(
      * @param senderName the sender's disambiguated name, for a tools row.
      * @param timestamp the event's, in milliseconds.
      * @param rawJson the event's JSON; null where there is none to read, as in a thread's latest reply.
+     * @param sendFailed the event is a local echo the send queue gave up on, for a call's ring.
+     * @param cameInClear the event reached this device without encryption (a post's or a draft's fact; false where it isn't read).
      */
     fun create(
         content: EventContent,
@@ -86,15 +86,24 @@ class SpiralContentFactory(
         senderName: String,
         timestamp: Long,
         rawJson: (() -> String?)?,
+        sendFailed: Boolean = false,
+        cameInClear: Boolean = false,
     ): Result = when (content) {
-        is MessageContent -> message(content, eventId, sender, timestamp, rawJson)
-        is CallNotifyContent -> Result.Row(SpiralCallTileContent(content.facts(sender)))
+        is MessageContent -> message(content, eventId, sender, timestamp, rawJson, cameInClear)
+        is CallNotifyContent -> Result.Row(SpiralCallTileContent(content, sender, ringTsMillis = timestamp, sendFailed = sendFailed))
         is StateContent -> toolsState(content, sender, senderName, rawJson)
         UnknownContent -> toolsFallback(sender, senderName, rawJson)
         else -> Result.Upstream
     }
 
-    private fun message(content: MessageContent, eventId: EventId?, sender: UserId, timestamp: Long, rawJson: (() -> String?)?): Result = when (
+    private fun message(
+        content: MessageContent,
+        eventId: EventId?,
+        sender: UserId,
+        timestamp: Long,
+        rawJson: (() -> String?)?,
+        cameInClear: Boolean,
+    ): Result = when (
         val type = content.type
     ) {
         is TextMessageType -> ownLivePostMarker(type, content, sender, rawJson)
@@ -119,6 +128,7 @@ class SpiralContentFactory(
                 artifactSha256 = type.sha256,
                 artifactSource = type.source,
                 isEdited = content.isEdited,
+                cameInClear = cameInClear,
             )
         )
         is InteractiveDraftMessageType -> if (isLocalAgent(sender)) {
@@ -130,7 +140,8 @@ class SpiralContentFactory(
                     // The SDK's reading has no error (`spiral_post_display_aspect` returns 1 for an aspect that says nothing usable); only a
                     // panic in it could throw, and the row then takes that same answer rather than fail to draw
                     displayAspect = runCatchingExceptions { postRules.displayAspect(type.aspect) }.getOrDefault(1.0),
-                    draft = eventId?.let { draft(type, it, content.threadInfo, sender) },
+                    draft = eventId?.let { draft(type, it, content.threadInfo, sender, cameInClear) },
+                    cameInClear = cameInClear,
                 )
             )
         } else {
@@ -140,17 +151,17 @@ class SpiralContentFactory(
     }
 
     /** The draft as Send reads it; a draft outside a thread is its own thread's root, so its markers would start one under it. */
-    private fun draft(type: InteractiveDraftMessageType, eventId: EventId, threadInfo: EventThreadInfo?, sender: UserId) = SpiralDraft(
+    private fun draft(type: InteractiveDraftMessageType, eventId: EventId, threadInfo: EventThreadInfo?, sender: UserId, cameInClear: Boolean) = SpiralDraft(
         eventId = eventId,
         threadRoot = (threadInfo as? EventThreadInfo.ThreadResponse)?.threadRootId?.asEventId() ?: eventId,
         sender = sender,
         title = type.title,
         aspect = type.aspect,
-        manifestJson = type.manifestJson,
-        source = type.source,
+        code = type.code,
         sha256 = type.sha256,
         targetRoomId = type.targetRoomId,
         version = type.version,
+        cameInClear = cameInClear,
     )
 
     /**
@@ -200,20 +211,6 @@ class SpiralContentFactory(
     }
 
     private fun isLocalAgent(sender: UserId) = SpiralAgentId.isLocalAgent(sender.value, sessionId.value)
-
-    private fun CallNotifyContent.facts(sender: UserId) = CallFacts(
-        sender = sender.value,
-        notificationType = notificationType,
-        isVoice = callIntent == CallIntent.AUDIO,
-        declinedBy = declinedBy.map { it.value },
-        activeMembers = activeMembers.map { it.value },
-        isJoined = isJoined,
-        answeredBy = outcome?.answeredBy.orEmpty().map { it.value },
-        answeredTs = outcome?.answeredTimestamp,
-        firstJoinedTs = outcome?.firstJoinedTimestamp,
-        ownJoined = outcome?.ownUserJoined ?: false,
-        endedTs = outcome?.endedTimestamp,
-    )
 
     private companion object {
         const val GENERATING_MSGTYPE = "com.spiral.app.generating"

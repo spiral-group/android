@@ -8,18 +8,25 @@
 
 package io.element.android.features.home.impl.spiral
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import app.cash.molecule.RecompositionMode
+import app.cash.molecule.launchMolecule
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.roomlist.RoomListEvent
 import io.element.android.features.home.impl.roomlist.RoomListState
 import io.element.android.features.home.impl.roomlist.aLeaveRoomState
 import io.element.android.features.home.impl.roomlist.aRoomListState
 import io.element.android.features.home.impl.search.GlobalSearchEvent
+import io.element.android.features.home.impl.search.GlobalSearchTarget
 import io.element.android.features.home.impl.search.RoomListSearchEvent
 import io.element.android.features.home.impl.search.aGlobalSearchState
 import io.element.android.features.home.impl.search.aRoomListSearchState
 import io.element.android.features.home.impl.spiral.chats.createChatsPresenter
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleSearch
+import io.element.android.features.home.impl.spiral.people.PeopleSection
+import io.element.android.features.home.impl.spiral.people.aChatsPeopleSearch
 import io.element.android.features.hometabs.api.HomeRoute
 import io.element.android.features.hometabs.api.HomeTab
 import io.element.android.features.hometabs.api.HomeTabContribution
@@ -35,6 +42,7 @@ import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.matrix.api.user.MatrixUser
@@ -45,6 +53,7 @@ import io.element.android.libraries.matrix.test.room.aRoomSummary
 import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.usersearch.test.FakePeopleDirectory
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.awaitLastSequentialItem
@@ -53,10 +62,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 
 class SpiralHomePresenterTest {
     @get:Rule
@@ -90,6 +101,23 @@ class SpiralHomePresenterTest {
             assertThat(state.tabs.map { it.fab }).containsExactly(state.tabs.first().fab, fab, null, null).inOrder()
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `present - a tab that isn't available isn't in the bar, and one that is stands between Feed and Agents`() = runTest {
+        suspend fun tabs(isAvailable: Boolean): List<HomeTab> {
+            var tabs = emptyList<HomeTab>()
+            createSpiralHomePresenter(
+                contributions = setOf(
+                    FakeHomeTabContribution(HomeTab.Agents),
+                    FakeHomeTabContribution(HomeTab.Calls, initialBadgeCount = 2, isAvailable = isAvailable),
+                    FakeHomeTabContribution(HomeTab.Feed),
+                ),
+            ).test { tabs = awaitLastSequentialItem().tabs.map { it.tab } }
+            return tabs
+        }
+        assertThat(tabs(isAvailable = false)).containsExactly(HomeTab.Chats, HomeTab.Feed, HomeTab.Agents).inOrder()
+        assertThat(tabs(isAvailable = true)).containsExactly(HomeTab.Chats, HomeTab.Feed, HomeTab.Calls, HomeTab.Agents).inOrder()
     }
 
     @Test
@@ -203,6 +231,35 @@ class SpiralHomePresenterTest {
         }
     }
 
+    @Test
+    fun `present - people are searched only on the Chats segment of an open search`() = runTest {
+        val directory = FakePeopleDirectory { _, _ -> listOf(MatrixUser(UserId("@olena:spiral.md"), "Olena")) }
+        val search = aGlobalSearchState(isSearchActive = true, queryState = TextFieldState("olena"), currentTarget = GlobalSearchTarget.MESSAGES)
+        val roomListStates = MutableStateFlow(aRoomListState(globalSearchState = search))
+        val presenter = createSpiralHomePresenter(roomListStates = roomListStates, chatsPeopleSearch = aChatsPeopleSearch(directory = directory))
+        val state = backgroundScope.launchMolecule(RecompositionMode.Immediate) { presenter.present() }
+        fun settle() {
+            runCurrent()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+        }
+        // Messages, then the search closed and opened again on Messages, and closed on Chats
+        settle()
+        roomListStates.value = aRoomListState(globalSearchState = search.copy(isSearchActive = false))
+        settle()
+        roomListStates.value = aRoomListState(globalSearchState = search)
+        settle()
+        roomListStates.value = aRoomListState(globalSearchState = search.copy(isSearchActive = false, currentTarget = GlobalSearchTarget.ROOMS))
+        settle()
+        assertThat(state.value.people.section).isEqualTo(PeopleSection.Hidden)
+        assertThat(directory.queries).isEmpty()
+        // Chats, open
+        roomListStates.value = aRoomListState(globalSearchState = search.copy(currentTarget = GlobalSearchTarget.ROOMS))
+        settle()
+        assertThat(state.value.people.section).isInstanceOf(PeopleSection.People::class.java)
+        assertThat(directory.queries).containsExactly("olena")
+    }
+
     private fun SpiralHomeState.badges() = tabs.associate { it.tab to it.badgeCount }
 }
 
@@ -218,6 +275,7 @@ internal fun createSpiralHomePresenter(
     tabSelector: HomeTabSelector = FakeHomeTabSelector(),
     contributions: Set<HomeTabContribution> = emptySet(),
     chatsBadge: ChatsBadge = aChatsBadge(),
+    chatsPeopleSearch: ChatsPeopleSearch = aChatsPeopleSearch(),
 ) = SpiralHomePresenter(
     client = client,
     snackbarDispatcher = snackbarDispatcher,
@@ -230,6 +288,7 @@ internal fun createSpiralHomePresenter(
     tabSelector = tabSelector,
     contributions = contributions,
     chatsBadge = chatsBadge,
+    chatsPeopleSearch = chatsPeopleSearch,
 )
 
 internal fun aChatsBadge(

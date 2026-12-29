@@ -153,7 +153,7 @@ class SpiralPostPreviewSession(
             SpiralBridgeRequest.Members -> membersRead()
             SpiralBridgeRequest.SharedRead -> when (val shown = mutableShared.value) {
                 is SpiralPostShared.Vouched -> bridge.ok("""{"state":${shown.stateJson},"seq":${shown.seq}}""")
-                else -> bridge.failure(SpiralBridgeCode.Unavailable, "this post's state could not be read")
+                SpiralPostShared.Failed, SpiralPostShared.NotRead -> bridge.failure(SpiralBridgeCode.Unavailable, "this post's state could not be read")
             }
             is SpiralBridgeRequest.SharedWrite -> sharedWrite(request)
             SpiralBridgeRequest.PrivateRead -> bridge.ok("""{"state":${lock.withLock { privateState } ?: "{}"}}""")

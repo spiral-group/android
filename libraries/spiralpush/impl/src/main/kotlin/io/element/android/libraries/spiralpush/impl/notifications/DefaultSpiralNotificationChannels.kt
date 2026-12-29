@@ -41,8 +41,8 @@ import io.element.android.libraries.push.impl.R as PushR
  * | Quiet messages | upstream's silent one | LOW | none | yes |
  * | Calls: incoming | upstream's ringing one, versioned by the ringtone | MAX | the ringtone | yes |
  * | Calls: waiting | [SpiralChannels.CALL_WAITING] | HIGH | none, one short vibration | no |
- * | Calls: ongoing | [SpiralChannels.ONGOING_CALL] | LOW | none | no |
- * | Approvals and verifications | [SpiralChannels.APPROVALS] | HIGH | the phone's notification sound | no |
+ * | Calls: ongoing | [SpiralChannels.ONGOING_CALL] | DEFAULT, so the lock screen shows it | none, no vibration | no |
+ * | Approvals | [SpiralChannels.APPROVALS] | HIGH | the phone's notification sound | no |
  * | Your move | [SpiralChannels.YOUR_MOVE] | HIGH, as Messages | the bundled message tone | yes |
  * | Feed | [SpiralChannels.FEED] | LOW | none, no vibration | no |
  *
@@ -73,6 +73,7 @@ class DefaultSpiralNotificationChannels(
                 )
                 notificationChannels.createNotificationChannels()
                 notificationManager.createNotificationChannelsCompat(spiralChannels())
+                notificationManager.deleteNotificationChannel(SILENT_ONGOING_CALL)
             }
         }
             .onSuccess { created = true }
@@ -95,7 +96,7 @@ class DefaultSpiralNotificationChannels(
                 .setVibrationPattern(CALL_WAITING_VIBRATION)
                 .setShowBadge(false)
                 .build(),
-            NotificationChannelCompat.Builder(SpiralChannels.ONGOING_CALL, NotificationManagerCompat.IMPORTANCE_LOW)
+            NotificationChannelCompat.Builder(SpiralChannels.ONGOING_CALL, NotificationManagerCompat.IMPORTANCE_DEFAULT)
                 .setName(stringProvider.getString(SpiralStrings.notification_channel_ongoing_call))
                 .setGroup(SpiralChannels.CALLS_GROUP)
                 .setSound(null, null)
@@ -131,6 +132,9 @@ class DefaultSpiralNotificationChannels(
     private fun bundledMessageSoundUri() = "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${PushR.raw.message}".toUri()
 
     private companion object {
+        /** 1.0.0's ongoing-call channel, silent; importance can't be raised on a channel that exists, so another took its place. */
+        const val SILENT_ONGOING_CALL = "call_foreground_service_channel"
+
         /** One short buzz: a second call rings into the live one (K1–K3 § 6.4). */
         val CALL_WAITING_VIBRATION = longArrayOf(0, 200)
     }

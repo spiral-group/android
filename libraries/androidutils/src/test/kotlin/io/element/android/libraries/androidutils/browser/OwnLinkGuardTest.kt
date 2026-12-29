@@ -130,6 +130,8 @@ class OwnLinkGuardTest : RobolectricTest() {
             "https://spiral.md/auth/x",
             "https://spiral.md/oidc/login",
             "https://spiral.md/brand/privacy",
+            // The way back of the page that adds a phone number is read from outside the app only: tapped in a chat it would send somebody's code
+            "https://spiral.md/phone/linked#code=${"a".repeat(43)}&nonce=${"b".repeat(43)}",
             "https://spiral.md/catalog/",
         )
         for (url in urls) {

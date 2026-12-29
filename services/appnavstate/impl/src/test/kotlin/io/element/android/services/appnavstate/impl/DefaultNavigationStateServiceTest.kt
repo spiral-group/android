@@ -180,10 +180,17 @@ class DefaultNavigationStateServiceTest {
         service.navigateToRoom()
         service.onLeavingRoom(A_ROOM_OWNER)
         assertThat(service.appNavigationState.first().navigationState).isEqualTo(navigationStateSession)
-        // From thread (no effect)
+        // AGENT-PLATFORM: from a thread of the room, which leaves after it
         service.reset()
         service.navigateToThread()
         service.onLeavingRoom(A_ROOM_OWNER)
+        assertThat(service.appNavigationState.first().navigationState).isEqualTo(navigationStateSession)
+        service.onLeavingThread(A_THREAD_OWNER)
+        assertThat(service.appNavigationState.first().navigationState).isEqualTo(navigationStateSession)
+        // From a thread of another room (no effect)
+        service.reset()
+        service.navigateToThread()
+        service.onLeavingRoom("another")
         assertThat(service.appNavigationState.first().navigationState).isEqualTo(navigationStateThread)
     }
 

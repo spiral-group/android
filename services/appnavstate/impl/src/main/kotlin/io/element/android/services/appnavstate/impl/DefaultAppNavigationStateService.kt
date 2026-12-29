@@ -108,7 +108,10 @@ class DefaultAppNavigationStateService(
     override fun onLeavingRoom(owner: String) {
         val currentValue = state.value.navigationState
         Timber.tag(loggerTag.value).d("Leaving room. Current state: $currentValue")
-        if (!currentValue.assertOwner(owner)) return
+        // AGENT-PLATFORM: a chat goes before its own thread does. Refused for the thread's sake, it stayed the one on screen for good once the thread
+        // had left, and its messages were told of no more
+        val room = (currentValue as? NavigationState.Thread)?.parentRoom ?: currentValue
+        if (!room.assertOwner(owner)) return
         val newValue: NavigationState.Session = when (currentValue) {
             NavigationState.Root -> return logError("onNavigateToSession()")
             is NavigationState.Session -> return logError("onNavigateToRoom()")

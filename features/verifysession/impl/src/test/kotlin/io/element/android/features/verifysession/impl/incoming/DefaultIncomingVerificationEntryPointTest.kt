@@ -12,6 +12,7 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.bumble.appyx.core.modality.BuildContext
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.verifysession.api.IncomingVerificationEntryPoint
+import io.element.android.features.verifysession.impl.spiral.anOwnDeviceRefusalPresenter
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.node.TestParentNode
 import kotlinx.coroutines.test.runTest
@@ -29,7 +30,8 @@ class DefaultIncomingVerificationEntryPointTest {
             IncomingVerificationNode(
                 buildContext = buildContext,
                 plugins = plugins,
-                presenterFactory = { _, _ -> createPresenter() }
+                presenterFactory = { _, _ -> createPresenter() },
+                ownDeviceRefusalPresenter = anOwnDeviceRefusalPresenter(), // AGENT-PLATFORM
             )
         }
         val callback = object : IncomingVerificationEntryPoint.Callback {

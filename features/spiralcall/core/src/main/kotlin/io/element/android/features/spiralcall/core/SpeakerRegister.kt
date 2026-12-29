@@ -20,6 +20,12 @@ fun startsOnSpeaker(media: CallMedia, scope: CallScope, hasExternalRoute: Boolea
 fun keepsSpeakerAtActivation(isSpeakerEnabled: Boolean, isDefaulted: Boolean, hasExternalRoute: Boolean): Boolean =
     isSpeakerEnabled && !(isDefaulted && hasExternalRoute)
 
+/**
+ * The interpreter's start brings the call off the earpiece, so that the person beside hears the translation; headphones, Bluetooth or a car
+ * keep the sound (question 407, iOS `NativeCallSpeakerPolicy.interpreterMovesToSpeaker`).
+ */
+fun interpreterMovesToSpeaker(isSpeakerEnabled: Boolean, hasExternalRoute: Boolean): Boolean = !isSpeakerEnabled && !hasExternalRoute
+
 /** An audio device came or went (headphones, Bluetooth, a car). */
 enum class DeviceChange { ARRIVED, GONE }
 
@@ -84,7 +90,7 @@ data class SpeakerRegister(
     /** A held call comes back with its own route. */
     fun resume(call: String) = copy(current = call)
 
-    /** The person's pick of the speaker or the earpiece on the call in use. */
+    /** The person's pick of the speaker or the earpiece on the call in use, or the interpreter's move to the speaker. */
     fun choose(isEnabled: Boolean): SpeakerRegister {
         val call = current ?: return this
         return copy(

@@ -215,7 +215,7 @@ class DefaultAgentsStore(
 
     override fun ownerDmInvited(agentId: AgentId, roomId: RoomId?) = step { life ->
         val agentKey = AgentsResourceKey.Agent(agentId.value)
-        // Its rooms and verifications stay as read; an agent not held gets nothing made up
+        // Its rooms stay as read; an agent not held gets nothing made up
         life.core.ownEdit(agentId.value, hasCard = false) { verdict ->
             val heldPage = life.values[agentKey] as? AgentPage
             if (verdict.writeAgent && heldPage != null) {
@@ -269,7 +269,7 @@ class DefaultAgentsStore(
             isReading = core?.isReading(AgentsResourceKey.Spaces) == true,
             hasFailed = core?.failure(AgentsResourceKey.Spaces) != null,
         )
-        _needsActionCount.value = (life?.values?.get(AgentsResourceKey.NeedsAction) as? NeedsAction)?.items?.size
+        _needsActionCount.value = (life?.values?.get(AgentsResourceKey.NeedsAction) as? NeedsAction)?.approvals?.size
         _syncLine.value = core?.status()
         steps.update { it + 1 }
         life?.follow(followed())

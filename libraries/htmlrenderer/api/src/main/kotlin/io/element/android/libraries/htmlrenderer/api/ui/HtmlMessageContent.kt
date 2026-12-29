@@ -76,12 +76,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.theme.onInverseFill
+import io.element.android.compound.theme.themeColors
 import io.element.android.libraries.designsystem.components.linkify
 import io.element.android.libraries.designsystem.text.toPx
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -105,6 +107,9 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.launch
+
+internal const val MAX_MENTION_PILL_TEXT_LENGTH = 20
+private const val EVENT_LINK_PILL_PREFIX = "💬 > "
 
 /**
  * Renders a parsed message tree ([DocumentNode]) as native Compose content.
@@ -273,9 +278,12 @@ private fun TextBlock(
     val linkColor = ElementTheme.colors.textLinkExternal
     val codeBackgroundColor = ElementTheme.colors.bgSubtleSecondary
     val codeBorderColor = ElementTheme.colors.borderInteractiveSecondary
-    val styledText = remember(text, linkColor) {
-        text.linkify(SpanStyle(color = linkColor))
-            .applyLinkStyles(linkColor = linkColor)
+    // AGENT-PLATFORM: in one's own bubble a link has the text's own ink, so it is underlined there, as on iPhone (linkStyle)
+    val linkStyle = linkStyle(linkColor = linkColor, textColor = ElementTheme.colors.textPrimary)
+    val styledText = remember(text, linkStyle) {
+        text.linkify(linkStyle)
+            .applyLinkStyles(linkStyle = linkStyle)
+            .keepBothLines()
     }
     val resolvedInlineContent = rememberMentionInlineContent(inlineContent, context)
     val layoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -295,7 +303,6 @@ private fun TextBlock(
 }
 
 /** Maps an `<h1>`–`<h6>` [level] to a Compound typography style, largest first. */
-@Composable
 private fun headerTextStyle(level: Int): TextStyle = when (level) {
     // For safety reasons, use the same style for H1 and H2, to avoid people using H1 for 'shouting' spam that fills the timeline with huge text
     1, 2 -> ElementTheme.typography.fontHeadingLgBold
@@ -430,8 +437,9 @@ private fun MentionPill(
     modifier: Modifier = Modifier,
 ) {
     val backgroundColor = if (isCurrentUser) ElementTheme.colors.bgBadgeAccent else ElementTheme.colors.bgBadgePrimary
-    // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt)
-    val textColor = if (isCurrentUser) ElementTheme.colors.textBadgeAccent else ElementTheme.colors.onInverseFill
+    // AGENT-PLATFORM: Spiral's on-solid white vanishes on this fill in dark (SpiralInverseFill.kt). The theme's canvas and not the ink's:
+    // the pill keeps its own fill in one's own bubble, where the ink's canvas is a shade of black
+    val textColor = if (isCurrentUser) ElementTheme.colors.textBadgeAccent else ElementTheme.themeColors.onInverseFill
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -493,8 +501,8 @@ private fun buildMentionInlineContent(
     layoutDirection: LayoutDirection,
 ): ImmutableMap<String, InlineTextContent> {
     return mentions.mapValues { (id, mention) ->
-        val displayText = displayTexts[id] ?: mention.displayText
-        val textSize = PillTextSizeCache.getOrMeasure(displayText, pillTextStyle, density, layoutDirection, textMeasurer)
+        val formattedText = mention.pillText(displayTexts[id] ?: mention.displayText)
+        val textSize = PillTextSizeCache.getOrMeasure(formattedText, pillTextStyle, density, layoutDirection, textMeasurer)
         val width = with(density) { textSize.width.toDp() + PillPaddingHorizontal * 2 }
         val height = with(density) { textSize.height.toDp() + PillPaddingVertical * 2 }
         InlineTextContent(
@@ -505,7 +513,7 @@ private fun buildMentionInlineContent(
             ),
         ) {
             MentionPill(
-                displayText = displayText,
+                displayText = formattedText,
                 isCurrentUser = mention is MentionNodeContent.User && mention.userId == context.currentUserId,
                 onClick = { context.onMentionClick(mention) },
             )
@@ -513,17 +521,43 @@ private fun buildMentionInlineContent(
     }.toImmutableMap()
 }
 
-/** Overlays the theme-dependent link color onto the link-annotated ranges. */
-private fun AnnotatedString.applyLinkStyles(linkColor: Color): AnnotatedString {
+// AGENT-PLATFORM: a link that has the colour of the words around it is told from them by an underline
+internal fun linkStyle(linkColor: Color, textColor: Color): SpanStyle =
+    SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline.takeIf { linkColor == textColor })
+
+/**
+ * AGENT-PLATFORM: words both underlined and struck out keep both lines. Compose takes the decoration of the last style over them, so a
+ * struck link in one's own bubble read as a valid one, and so did any text given both by the toolbar.
+ */
+internal fun AnnotatedString.keepBothLines(): AnnotatedString {
+    fun rangesWith(decoration: TextDecoration) = spanStyles.filter { it.item.textDecoration?.contains(decoration) == true }
+    val struck = rangesWith(TextDecoration.LineThrough)
+    if (struck.isEmpty()) return this
+    val both = SpanStyle(textDecoration = TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough)))
+    val underlined = rangesWith(TextDecoration.Underline)
+    return buildAnnotatedString {
+        append(this@keepBothLines)
+        for (line in underlined) {
+            for (strike in struck) {
+                val start = maxOf(line.start, strike.start)
+                val end = minOf(line.end, strike.end)
+                if (start < end) addStyle(both, start, end)
+            }
+        }
+    }
+}
+
+/** Overlays the theme-dependent link style onto the link-annotated ranges. AGENT-PLATFORM: the whole style and not the colour alone. */
+internal fun AnnotatedString.applyLinkStyles(linkStyle: SpanStyle): AnnotatedString {
     val linkRanges = getStringAnnotations(LINK_ANNOTATION_TAG, 0, length)
     if (linkRanges.isEmpty()) return this
     return buildAnnotatedString {
         append(this@applyLinkStyles)
         linkRanges.forEach { linkRange ->
             val containsColorSpan =
-                spanStyles.any { colorRange -> colorRange.start == linkRange.start && colorRange.end == linkRange.end && colorRange.item.color == linkColor }
+                spanStyles.any { styled -> styled.start == linkRange.start && styled.end == linkRange.end && styled.item.color == linkStyle.color }
             if (!containsColorSpan) {
-                addStyle(SpanStyle(color = linkColor), linkRange.start, linkRange.end)
+                addStyle(linkStyle, linkRange.start, linkRange.end)
             }
         }
     }
@@ -640,3 +674,23 @@ private val InlineCodeHorizontalPadding: Dp = 2.dp
 
 /** The width of the fading edge gradient drawn at the left and right of a [CodeBlockView]. */
 private val CodeBlockFadingEdgeWidth: Dp = 32.dp
+
+/**
+ * Returns the text to display in the mention pill for this [MentionNodeContent]: [displayText] truncated to
+ * [MAX_MENTION_PILL_TEXT_LENGTH] characters, prefixed with a message indicator if the mention links to an event.
+ */
+internal fun MentionNodeContent.pillText(displayText: String): String {
+    val leadingContent = if (this is MentionNodeContent.Room && eventId != null) EVENT_LINK_PILL_PREFIX else ""
+    val truncatedText = if (displayText.length > MAX_MENTION_PILL_TEXT_LENGTH) {
+        // Don't split a surrogate pair (i.e. an emoji) in half
+        val endIndex = if (displayText[MAX_MENTION_PILL_TEXT_LENGTH - 1].isHighSurrogate()) {
+            MAX_MENTION_PILL_TEXT_LENGTH - 1
+        } else {
+            MAX_MENTION_PILL_TEXT_LENGTH
+        }
+        displayText.take(endIndex) + "…"
+    } else {
+        displayText
+    }
+    return leadingContent + truncatedText
+}

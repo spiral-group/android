@@ -6,12 +6,15 @@
 
 package io.element.android.libraries.eventformatter.impl
 
+import android.content.res.Resources
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.eventformatter.api.RoomLatestEventFormatter
+import io.element.android.libraries.eventformatter.api.SpiralCallWords
 import io.element.android.libraries.eventformatter.api.SpiralPlainText
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
@@ -26,24 +29,27 @@ import java.util.Locale
 /**
  * The line of a chat's last event where iOS says something else than Element (W10 § 5.2), and Element's for the rest. A post, a draft
  * and a notice of an agent say their body until the SDK and the timeline know them (A5, A15). An agent's tools change reads as the
- * timeline's row for it, as on iOS. A post's move reads as the SDK's line of it.
+ * timeline's row for it, as on iOS. A post's move reads as the SDK's line of it. A call reads as Rust's answer for it.
  */
 @ContributesBinding(SessionScope::class, replaces = [DefaultRoomLatestEventFormatter::class])
 class SpiralRoomLatestEventFormatter(
     private val defaultFormatter: DefaultRoomLatestEventFormatter,
     private val sp: StringProvider,
+    private val resources: Resources,
 ) : RoomLatestEventFormatter {
     override fun format(
         latestEvent: LatestEventValue.Local,
         isDmRoom: Boolean,
-    ): CharSequence? = latestEvent.content.spiralText()
-        ?.fromSender(latestEvent.senderId, latestEvent.senderProfile, isOutgoing = true, isDmRoom = isDmRoom)
+    ): CharSequence? = latestEvent.spiralCall?.let { callLine(it, latestEvent.senderId, latestEvent.senderProfile) }
+        ?: latestEvent.content.spiralText()
+            ?.fromSender(latestEvent.senderId, latestEvent.senderProfile, isOutgoing = true, isDmRoom = isDmRoom)
         ?: defaultFormatter.format(latestEvent, isDmRoom)
 
     override fun format(
         latestEvent: LatestEventValue.Remote,
         isDmRoom: Boolean,
-    ): CharSequence? = latestEvent.spiralRowText()
+    ): CharSequence? = latestEvent.spiralCall?.let { callLine(it, latestEvent.senderId, latestEvent.senderProfile) }
+        ?: latestEvent.spiralRowText()
         ?: latestEvent.spiralMoveLineText()
         ?: latestEvent.content.spiralText()
             ?.fromSender(latestEvent.senderId, latestEvent.senderProfile, isOutgoing = latestEvent.isOwn, isDmRoom = isDmRoom)
@@ -71,9 +77,21 @@ class SpiralRoomLatestEventFormatter(
 
     private val words = SpiralPlainText.Words { id, args -> sp.getString(id, *args) }
 
+    /**
+     * A call, as Rust says it went (1.0.5, the room list design's concept A): the tile's own words, then its length after a dot, with no
+     * sender prefix in any room; a ring nobody joined yet names who rang. The row draws its icon before it.
+     */
+    private fun callLine(call: SpiralCall, senderId: UserId, senderProfile: ProfileDetails): String = SpiralCallWords.rowLine(
+        call = call,
+        callerName = senderProfile.getDisambiguatedDisplayName(senderId).bidiIsolate(),
+        // The language the app's strings are in (its configuration's, as the tile's), for the length's units
+        locale = resources.configuration.locales[0],
+        words = words,
+    )
+
     /** Null for what Element says. */
     private fun EventContent.spiralText(): String? = when (this) {
-        // Of every call, a missed one too: how it ended isn't in the event
+        // A call Rust has no answer for: how it went isn't known on this device
         is CallNotifyContent -> sp.getString(CommonStrings.common_call_started)
         is UnableToDecryptContent -> sp.getString(reason())
         else -> null

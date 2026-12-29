@@ -234,7 +234,7 @@ private fun ThreadRow(thread: SpiralYoursThread, now: Long, isFirst: Boolean, is
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = description(thread, quotedRoom, now),
+                    text = description(thread, quotedRoom, now, separator = stringResource(SpiralStrings.common_call_length_separator)),
                     style = ElementTheme.typography.fontBodySmRegular,
                     color = ElementTheme.colors.textSecondary,
                     maxLines = 1,
@@ -254,12 +254,12 @@ private fun ThreadRow(thread: SpiralYoursThread, now: Long, isFirst: Boolean, is
 }
 
 /** «“Група” · 44 minutes ago», or the last word when it was no draft (iOS `InteractivePostThreadRow.description`). */
-private fun description(thread: SpiralYoursThread, quotedRoom: String, now: Long): String {
+private fun description(thread: SpiralYoursThread, quotedRoom: String, now: Long, separator: String): String {
     val time = DateUtils.getRelativeTimeSpanString(thread.lastActivity, now, DateUtils.MINUTE_IN_MILLIS).toString()
     return when {
-        thread.title != null -> "$quotedRoom · $time"
+        thread.title != null -> quotedRoom + separator + time
         thread.lastMessage.isNullOrEmpty() -> time
-        else -> "${thread.lastMessage} · $time"
+        else -> thread.lastMessage + separator + time
     }
 }
 

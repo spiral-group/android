@@ -9,6 +9,8 @@ package io.element.android.libraries.agents.impl.store
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.agentplatform.api.AgentPlatformError
 import io.element.android.libraries.agentplatform.api.AgentPlatformResult
+import io.element.android.libraries.agentplatform.api.model.AgentSpaceDetailResponse
+import io.element.android.libraries.agentplatform.api.model.AgentSpaceSummaryResponse
 import io.element.android.libraries.agentplatform.api.model.ListAgentSpacesResponse
 import io.element.android.libraries.agentplatform.api.model.ProblemDetails
 import io.element.android.libraries.agentplatform.test.FakeAgentPlatformClient
@@ -22,6 +24,7 @@ import io.element.android.libraries.agents.api.tools.RoomToolKind
 import io.element.android.libraries.agents.api.tools.ToolCatalog
 import io.element.android.libraries.agents.impl.aSpaceDetail
 import io.element.android.libraries.agents.impl.aSpaceSummary
+import io.element.android.libraries.agents.test.FakeOwnAgents
 import io.element.android.libraries.agents.test.FakeRoomToolsRules
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.tests.testutils.testCoroutineDispatchers
@@ -147,6 +150,7 @@ class RoomToolsReaderTest {
                 ),
             ),
             FakeRoomToolsRules(),
+            FakeOwnAgents(),
             testCoroutineDispatchers(),
         )
 
@@ -154,6 +158,40 @@ class RoomToolsReaderTest {
 
         assertThat(spaces.failedSpaceIds).isEmpty()
         assertThat(spaces.spaces.map { it.id to it.agents?.size }).containsExactly("full" to 1, "empty" to 0).inOrder()
+    }
+
+    @Test
+    fun `every read of the spaces keeps my own assistants, and one that failed keeps what was known`() = runTest {
+        val ownAgents = FakeOwnAgents()
+        val failure = AgentPlatformResult.Failure(AgentPlatformError.Http(500))
+        val personal = aSpaceSummary(id = "p").copy(kind = "solo")
+        suspend fun read(spaces: List<AgentSpaceSummaryResponse>?, detail: AgentPlatformResult<AgentSpaceDetailResponse> = failure) = AgentsReader(
+            FakeAgentPlatformClient(
+                agentSpaces = FakeAgentSpacesApi(
+                    listMyAgentSpacesResult = {
+                        spaces?.let { AgentPlatformResult.Success(ListAgentSpacesResponse(provisioningStatus = "ready", spaces = it)) } ?: failure
+                    },
+                    fetchMyAgentSpaceResult = { detail },
+                ),
+            ),
+            FakeRoomToolsRules(),
+            ownAgents,
+            testCoroutineDispatchers(),
+        ).read(AgentsResourceKey.Spaces, limit = null)
+        read(spaces = null)
+        read(listOf(personal))
+        assertThat(ownAgents.userIds).isNull()
+        val card = aSpaceDetail("p").agents.first()
+        val mine = card.copy(kind = "personal_assistant", matrixUserId = "@assistant-me-2:spiral.md")
+        // As a call reads the same answer: a role isn't mine to have in a call, and what an ID is, is Rust's to say
+        val agents = listOf(mine, card.copy(kind = "role"), mine.copy(matrixUserId = "nobody"))
+        read(listOf(personal), AgentPlatformResult.Success(aSpaceDetail("p").copy(agents = agents)))
+        assertThat(ownAgents.userIds).containsExactly("@assistant-me-2:spiral.md", "nobody")
+        read(spaces = null)
+        read(listOf(personal))
+        assertThat(ownAgents.userIds).containsExactly("@assistant-me-2:spiral.md", "nobody")
+        read(listOf(personal.copy(agentCount = 0)))
+        assertThat(ownAgents.userIds).isEmpty()
     }
 
     private fun aCatalog() = ToolCatalog(
@@ -166,7 +204,7 @@ class RoomToolsReaderTest {
     private fun body(text: String) = text.toResponseBody("application/json".toMediaType())
 
     private fun TestScope.reader(tools: FakeToolsApi, rules: FakeRoomToolsRules = FakeRoomToolsRules()) =
-        AgentsReader(FakeAgentPlatformClient(tools = tools), rules, testCoroutineDispatchers())
+        AgentsReader(FakeAgentPlatformClient(tools = tools), rules, FakeOwnAgents(), testCoroutineDispatchers())
 
     private fun AgentsAnswer.value(): Any = (this as AgentsAnswer.Read).value(null)
 

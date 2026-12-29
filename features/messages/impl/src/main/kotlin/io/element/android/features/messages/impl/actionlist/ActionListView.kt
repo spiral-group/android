@@ -456,9 +456,7 @@ private fun VerifiedUserSendFailureView(
     }
 
     ListItem(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.ErrorSolid())),
         trailingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.ChevronRight())),
         content = {
@@ -473,6 +471,7 @@ private fun VerifiedUserSendFailureView(
             trailingIconColor = ElementTheme.colors.iconPrimary,
             headlineColor = ElementTheme.colors.textCriticalPrimary,
         ),
+        onClick = onClick,
     )
 }
 

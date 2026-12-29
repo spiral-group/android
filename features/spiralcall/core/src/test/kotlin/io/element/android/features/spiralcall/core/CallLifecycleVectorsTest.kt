@@ -6,6 +6,7 @@
 
 package io.element.android.features.spiralcall.core
 
+import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import kotlinx.serialization.json.JsonObject
 import org.junit.Test
@@ -16,17 +17,51 @@ class CallLifecycleVectorsTest {
     private val slotRows = SlotRows(callsOf(file))
 
     @Test
-    fun `the vector file holds the plan's 75 checks, the 44 its reviews added and K3's 8`() {
+    fun `the vector file holds the plan's 75 checks, the 44 its reviews added, K3's 8 and § A5's 1`() {
         // The review's 12, the follow-up's 3, the re-offer's 7, its review's 10, its checks' 5, the kept answer's 5 and its
         // review's 2
         val count = listOf("lifecycle", "slots", "ringRemaining").sumOf { file.getValue(it).rows.size }
-        assertWithMessage("rows").that(count).isEqualTo(75 + 12 + 3 + 7 + 10 + 5 + 5 + 2 + 4 + 2 + 2)
+        assertWithMessage("rows").that(count).isEqualTo(75 + 12 + 3 + 7 + 10 + 5 + 5 + 2 + 4 + 2 + 2 + 1)
     }
 
     @Test
     fun `every lifecycle row passes`() {
         val failures = file.getValue("lifecycle").rows.mapNotNull { row -> lifecycleFailure(row) }
         assertWithMessage(failures.joinToString("\n")).that(failures).isEmpty()
+    }
+
+    @Test
+    fun `whom I call may come and go unanswered, and only the ring's time, a hang-up or a refusal ends it`() {
+        val ringing = Lifecycle(CallScope.DIRECT).run { runLifecycle(this, listOf(CallEvent.Rang, CallEvent.TransportUp, CallEvent.MediaReady)).first }
+        val comesAndGoes = listOf(CallEvent.PartyChanged(CallParty(mayBeHere = true)), CallEvent.PartyChanged(CallParty()))
+        val still = runLifecycle(ringing, comesAndGoes).first
+        assertThat(still.phase).isEqualTo(CallPhase.RINGING)
+        assertThat(still.isOver).isFalse()
+        val ends = mapOf(
+            CallEvent.TimerFired(CallTimer.RING) to CallEnd.Unanswered,
+            CallEvent.HangUp() to CallEnd.UserHungUp,
+            CallEvent.PeerDeclined to CallEnd.Declined,
+        )
+        for ((event, end) in ends) assertThat(runLifecycle(still, listOf(event)).first.stopping).isEqualTo(end)
+    }
+
+    @Test
+    fun `a call that is over ends whatever it was doing, held, reconnecting or not connected yet`() {
+        val over = CallEvent.PartyChanged(CallParty(isAnswered = true, isOver = true))
+        val connected = listOf(CallEvent.TransportUp, CallEvent.MediaReady, CallEvent.PartyChanged(CallParty(mayBeHere = true, isAnswered = true)))
+        val befores = listOf(
+            // Whoever called hung up while I was still connecting: no wait for them then
+            emptyList(),
+            connected,
+            connected + CallEvent.Reconnecting,
+            connected + CallEvent.Hold(HoldCause.PHONE_CALL),
+        )
+        for (before in befores) {
+            val (state, effects) = runLifecycle(Lifecycle(CallScope.DIRECT, isAnswer = true), before + over)
+            assertWithMessage("$before").that(state.stopping).isEqualTo(CallEnd.RemoteEnded)
+            assertWithMessage("$before").that(effects.last()).isEqualTo(CallEffect.TearDown(CallEnd.RemoteEnded))
+        }
+        assertThat(runLifecycle(Lifecycle(CallScope.GROUP, isAnswer = true), connected + over).first.stopping).isEqualTo(CallEnd.EveryoneLeft)
     }
 
     @Test
@@ -51,7 +86,7 @@ class CallLifecycleVectorsTest {
 
     private fun lifecycleFailure(row: JsonObject): String? {
         val name = row["name"].text!!
-        val (state, effects) = runLifecycle(lifecycleStart(row), row["events"].texts.map(::callEvent))
+        val (state, effects) = lifecycleStart(row).let { runLifecycle(it, callEvents(it, row["events"].texts)) }
         val tokens = effects.map(::token)
         val wrong = buildList {
             row["state"].text?.let { if (label(state) != it) add("state ${label(state)}, want $it") }
@@ -102,17 +137,30 @@ internal fun runTimedSlots(start: Slots, events: List<TimedSlotEvent>): Pair<Slo
     return state to effects
 }
 
+/** The rows' events, with who came and went as Rust answers it for a call like [start]. */
+private fun callEvents(start: Lifecycle, tokens: List<String>): List<CallEvent> {
+    var isAnswered = false
+    return tokens.map { token ->
+        val isWith = if (token == "agentPeer") start.scope == CallScope.ASSISTANT else start.scope != CallScope.ASSISTANT
+        when (token) {
+            "peer", "agentPeer" -> {
+                isAnswered = isAnswered || isWith
+                CallEvent.PartyChanged(CallParty(mayBeHere = isWith, isAnswered = isAnswered))
+            }
+            "sfuHuman", "unauthorizedHuman" -> CallEvent.PartyChanged(CallParty(mayBeHere = true, isAnswered = isAnswered))
+            // Over only where somebody answered; whom nobody answered went without a word
+            "gone" -> CallEvent.PartyChanged(CallParty(isAnswered = isAnswered, isOver = isAnswered))
+            else -> callEvent(token)
+        }
+    }
+}
+
 internal fun callEvent(token: String): CallEvent {
     val (head, arg) = token.split(':', limit = 2).let { it[0] to it.getOrNull(1) }
     return when (head) {
         "rang" -> CallEvent.Rang
         "transportUp" -> CallEvent.TransportUp
         "mediaReady" -> CallEvent.MediaReady
-        "peer" -> CallEvent.PresenceChanged(Presence(human = true, authorizedHuman = true))
-        "gone" -> CallEvent.PresenceChanged(Presence())
-        "agentPeer" -> CallEvent.PresenceChanged(Presence(agent = true, authorizedAgent = true))
-        "sfuHuman" -> CallEvent.PresenceChanged(Presence(sfuHuman = true))
-        "unauthorizedHuman" -> CallEvent.PresenceChanged(Presence(human = true))
         "peerDeclined" -> CallEvent.PeerDeclined
         "timer" -> CallEvent.TimerFired(CallTimer.valueOf(constant(arg!!)))
         "reconnecting" -> CallEvent.Reconnecting

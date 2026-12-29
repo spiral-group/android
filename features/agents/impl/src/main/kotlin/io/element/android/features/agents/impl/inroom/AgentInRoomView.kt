@@ -269,11 +269,6 @@ private fun ToolDialog(dialog: AgentToolDialog, eventSink: (AgentInRoomEvent) ->
             content = stringResource(SpiralStrings.screen_agent_tools_list_not_editable_message),
             eventSink = eventSink,
         )
-        is AgentToolDialog.CallTranslationLater -> TurnOffDialog(
-            title = stringResource(SpiralStrings.screen_arm_tool_live_call_title),
-            content = stringResource(SpiralStrings.screen_agent_tools_list_live_translate_later),
-            eventSink = eventSink,
-        )
         is AgentToolDialog.TurnOffFailed -> ErrorDialog(content = writeErrorText(dialog.error), onSubmit = dismiss)
     }
 }

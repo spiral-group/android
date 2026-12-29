@@ -18,6 +18,12 @@ sealed interface SpiralPostFallback {
 
     /** The phone's WebView is too old or lacks what the host needs: its own update helps, from [packageName]'s store page. */
     data class NeedsWebViewUpdate(val packageName: String) : SpiralPostFallback
+
+    /**
+     * The post came in the clear into an encrypted room, as Rust answers (rings-and-clear-posts-1.0.5 § B3): «Unencrypted post not
+     * opened.», no Retry, no line of its actions. Nothing cures it on this side.
+     */
+    data object SentInClear : SpiralPostFallback
 }
 
 /**

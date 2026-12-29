@@ -84,8 +84,8 @@ class DefaultBaseRoomGroupMessageCreatorTest : RobolectricTest() {
             existingNotification = null,
             threadId = null,
         )
-        // AGENT-PLATFORM: the account ID is isolated left to right
-        assertThat(result.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString()).isEqualTo("\u2066${matrixUser.userId.value}\u2069")
+        // AGENT-PLATFORM (1.0.5, Q11): the account's saved name, isolated in its own direction
+        assertThat(result.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString()).isEqualTo("\u2068${matrixUser.displayName}\u2069")
         assertThat(NotificationCompat.getShortcutId(result)).isNull()
     }
 
@@ -250,6 +250,50 @@ class DefaultBaseRoomGroupMessageCreatorTest : RobolectricTest() {
             )
         )
         assertThat(fakeImageLoader.getExecutedRequestsData()).isEmpty()
+    }
+
+    @Test
+    fun `test createRoomMessage when user cannot send message in the room`() = runTest {
+        val sut = createRoomGroupMessageCreator()
+        val fakeImageLoader = FakeImageLoader()
+        val result = sut.createRoomMessage(
+            notificationAccountParams = aNotificationAccountParams(),
+            events = listOf(
+                aNotifiableMessageEvent(timestamp = A_TIMESTAMP, canSendMessage = false),
+            ),
+            roomId = A_ROOM_ID,
+            imageLoader = fakeImageLoader,
+            existingNotification = null,
+            threadId = null,
+        )
+        val actionTitles = result.actions?.map { it.title }
+        assertThat(actionTitles).isEqualTo(
+            listOfNotNull(
+                MARK_AS_READ_ACTION_TITLE.takeIf { NotificationConfig.SHOW_MARK_AS_READ_ACTION }
+            )
+        )
+    }
+
+    @Test
+    fun `test createRoomMessage uses the latest event to know if the user can send message in the room`() = runTest {
+        val sut = createRoomGroupMessageCreator()
+        val result = sut.createRoomMessage(
+            notificationAccountParams = aNotificationAccountParams(),
+            events = listOf(
+                aNotifiableMessageEvent(timestamp = A_TIMESTAMP, canSendMessage = true),
+                aNotifiableMessageEvent(timestamp = A_TIMESTAMP + 10, canSendMessage = false),
+            ),
+            roomId = A_ROOM_ID,
+            imageLoader = FakeImageLoader(),
+            existingNotification = null,
+            threadId = null,
+        )
+        val actionTitles = result.actions?.map { it.title }
+        assertThat(actionTitles).isEqualTo(
+            listOfNotNull(
+                MARK_AS_READ_ACTION_TITLE.takeIf { NotificationConfig.SHOW_MARK_AS_READ_ACTION }
+            )
+        )
     }
 
     @Test

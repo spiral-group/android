@@ -14,6 +14,9 @@ import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.poll.api.actions.EndPollAction
 import io.element.android.features.poll.api.actions.SendPollResponseAction
+import io.element.android.features.poll.api.spiral.SpiralCountedPoll
+import io.element.android.features.poll.api.spiral.SpiralPendingPolls
+import io.element.android.features.poll.api.spiral.SpiralPollSends
 import io.element.android.features.poll.impl.aPollTimelineItems
 import io.element.android.features.poll.impl.anEndedPollContent
 import io.element.android.features.poll.impl.anOngoingPollContent
@@ -22,6 +25,7 @@ import io.element.android.features.poll.impl.history.model.PollHistoryItemsFacto
 import io.element.android.features.poll.impl.model.DefaultPollContentStateFactory
 import io.element.android.features.poll.test.actions.FakeEndPollAction
 import io.element.android.features.poll.test.actions.FakeSendPollResponseAction
+import io.element.android.features.poll.test.spiral.FakeSpiralPollSends
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
@@ -124,14 +128,37 @@ class PollHistoryPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM (1.0.5)
+    @Test
+    fun `present - a vote not counted yet is shown in its open poll, and the polls as counted are settled`() = runTest {
+        val sends = FakeSpiralPollSends(FakeTimeline(), pending = SpiralPendingPolls().voting(AN_EVENT_ID, listOf("1"), token = 1))
+        val presenter = createPollHistoryPresenter(room = room, spiralPollSends = sends)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            skipItems(1)
+            awaitItem().also { state ->
+                val ongoing = state.pollHistoryItems.ongoing.single().state
+                assertThat(ongoing.answerItems.map { it.isSelected }).containsExactly(true, false, false).inOrder()
+                assertThat(ongoing.answerItems.map { it.votesCount }).containsExactly(1, 0, 0).inOrder()
+            }
+            runCurrent()
+            assertThat(sends.settled.last()).isEqualTo(
+                mapOf(
+                    AN_EVENT_ID to SpiralCountedPoll(emptySet(), isEnded = false),
+                    AN_EVENT_ID_2 to SpiralCountedPoll(emptySet(), isEnded = true),
+                )
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `present - load more scenario`() = runTest {
         val paginateLambda = lambdaRecorder { _: Timeline.PaginationDirection ->
             Result.success(false)
         }
-        timeline.apply {
-            this.paginateLambda = paginateLambda
-        }
+        timeline.paginateLambda = paginateLambda
         val presenter = createPollHistoryPresenter(room = room)
         moleculeFlow(RecompositionMode.Immediate) {
             presenter.present()
@@ -158,6 +185,7 @@ internal fun TestScope.createPollHistoryPresenter(
     room: FakeJoinedRoom = FakeJoinedRoom(),
     endPollAction: EndPollAction = FakeEndPollAction(),
     sendPollResponseAction: SendPollResponseAction = FakeSendPollResponseAction(),
+    spiralPollSends: SpiralPollSends = FakeSpiralPollSends(FakeTimeline(), sendPollResponseAction, endPollAction), // AGENT-PLATFORM (1.0.5)
     pollHistoryItemFactory: PollHistoryItemsFactory = PollHistoryItemsFactory(
         pollContentStateFactory = DefaultPollContentStateFactory(FakeMatrixClient()),
         dateFormatter = FakeDateFormatter(),
@@ -166,8 +194,7 @@ internal fun TestScope.createPollHistoryPresenter(
 ): PollHistoryPresenter {
     return PollHistoryPresenter(
         sessionCoroutineScope = this,
-        sendPollResponseAction = sendPollResponseAction,
-        endPollAction = endPollAction,
+        spiralPollSends = spiralPollSends, // AGENT-PLATFORM (1.0.5)
         pollHistoryItemFactory = pollHistoryItemFactory,
         room = room,
     )

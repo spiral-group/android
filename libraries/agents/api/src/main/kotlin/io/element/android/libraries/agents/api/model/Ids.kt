@@ -31,15 +31,6 @@ value class ApprovalId private constructor(val value: String) : Serializable {
     }
 }
 
-@JvmInline
-value class VerificationId private constructor(val value: String) : Serializable {
-    override fun toString(): String = value
-
-    companion object {
-        fun of(value: String) = VerificationId(value.lowercase())
-    }
-}
-
 /** `null` when it isn't one: the app's own types refuse it, and stop a debug build. */
 fun String.toUserIdOrNull(): UserId? = takeIf { MatrixPatterns.isUserId(it) }?.let(::UserId)
 

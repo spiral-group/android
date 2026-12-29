@@ -32,7 +32,7 @@ class SpiralReactionSendStateMapperTest {
             A_UNIQUE_ID,
         )
         assertThat(mapped.reactions.map { it.senders.single().sendState }).containsExactly(
-            LocalEventSendState.Failed.Unknown("refused"),
+            LocalEventSendState.Failed.Unknown("refused", isRecoverable = false),
             null,
         ).inOrder()
     }

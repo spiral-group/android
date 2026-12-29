@@ -8,6 +8,7 @@ package io.element.android.libraries.spiralpush.impl.registration
 
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.SingleIn
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -17,6 +18,7 @@ import io.element.android.libraries.push.impl.DefaultPusherSubscriber
 import io.element.android.libraries.pushproviders.api.PusherSubscriber
 import io.element.android.libraries.pushstore.api.UserPushStoreFactory
 import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecret
+import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.spiralpush.api.SpiralNotificationsAllowed
 import timber.log.Timber
 
@@ -24,18 +26,24 @@ import timber.log.Timber
  * Upstream's pusher registration, with the platform's registry beside it (A13 § 5.3). Every caller of upstream's — every start of
  * a verified session, a new Firebase id, the switch, the provider's choice, the troubleshooter's rotation — goes through here, so
  * the registry learns each change of the session's push key and applies its one rule ([SpiralPushDevices]).
+ *
+ * One for the whole app, as upstream's is: its lock lets one registration through at a time, and a first sign-in makes two at once (the
+ * sign-in's own and the new Firebase id's). With a lock each, both made a client secret, and when the server kept the one the app didn't,
+ * every push was dropped, calls too, until the app was started again (found on Android 9, 2026-12-28).
  */
+@SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class, replaces = [DefaultPusherSubscriber::class])
 class SpiralPusherSubscriber(
     buildMeta: BuildMeta,
     pushClientSecret: PushClientSecret,
     private val userPushStoreFactory: UserPushStoreFactory,
+    sessionStore: SessionStore,
     private val enterpriseService: EnterpriseService,
     private val spiralPushDevices: SpiralPushDevices,
     private val notificationsAllowed: SpiralNotificationsAllowed,
 ) : PusherSubscriber {
     // Built here, from the same arguments, rather than injected: nothing depends on Metro still injecting a replaced class
-    private val delegate = DefaultPusherSubscriber(buildMeta, pushClientSecret, userPushStoreFactory)
+    private val delegate = DefaultPusherSubscriber(buildMeta, pushClientSecret, userPushStoreFactory, sessionStore)
 
     override suspend fun registerPusher(matrixClient: MatrixClient, pushKey: String, gateway: String): Result<Unit> {
         // Read before upstream overwrites it

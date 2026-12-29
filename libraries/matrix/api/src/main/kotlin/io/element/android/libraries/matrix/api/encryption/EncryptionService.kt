@@ -39,6 +39,9 @@ interface EncryptionService {
     /** Whether the account has another device this one could be verified against; it stays loading until the first answer arrives. */
     val hasDevicesToVerifyAgainst: StateFlow<AsyncData<Boolean>>
 
+    /** Asks for [hasDevicesToVerifyAgainst] now rather than at the next turn: a sign-out waits for it, and the server has just come back. */
+    fun checkDevicesToVerifyAgainstNow() = Unit // AGENT-PLATFORM
+
     /** Enables the room key backup on the server, so that the keys survive losing every device. */
     suspend fun enableBackups(): Result<Unit>
 
@@ -82,8 +85,31 @@ interface EncryptionService {
      * Restores the secrets from server-side storage, which unlocks the room key backup for this device.
      *
      * @param recoveryKey the recovery key, or the passphrase it was derived from; both are accepted.
+     *
+     * AGENT-PLATFORM: a failure is a [RecoveryKeyException].
      */
     suspend fun recover(recoveryKey: String): Result<Unit>
+
+    /**
+     * AGENT-PLATFORM: whether [recoveryKey] is the account's, on a device that has its secrets already. The SDK can't only look at a key, so
+     * the secrets are taken over again, but the backup is never replaced, as [recover] may. A failure is a [RecoveryKeyException].
+     */
+    suspend fun checkRecoveryKey(recoveryKey: String): Result<Unit>
+
+    /**
+     * AGENT-PLATFORM: a [recover] or a [checkRecoveryKey] runs, from its call to its end, whatever the end. It goes on though the screen that
+     * asked for it left, so whatever would ask for the key again, or start something beside it, waits for this.
+     */
+    val isRecovering: StateFlow<Boolean>
+
+    /**
+     * AGENT-PLATFORM: how the last [recover] failed after whoever asked for it had left, so that nobody was told; null once [recoveryFailureSaid]
+     * or a new [recover] takes it away.
+     */
+    val unsaidRecoveryFailure: StateFlow<RecoveryKeyException?>
+
+    /** AGENT-PLATFORM: the person was told of [unsaidRecoveryFailure]. */
+    fun recoveryFailureSaid()
 
     /**
      * Wait for backup upload steady state.

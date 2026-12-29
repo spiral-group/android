@@ -37,8 +37,12 @@ class FakeAppForegroundStateService(
         this.isInCall.value = isInCall
     }
 
+    // AGENT-PLATFORM: holds are counted, as the interface says
+    private var notificationSyncHolders = if (initialIsSyncingNotificationEventValue) 1 else 0
+
     override fun updateIsSyncingNotificationEvent(isSyncingNotificationEvent: Boolean) {
-        this.isSyncingNotificationEvent.value = isSyncingNotificationEvent
+        notificationSyncHolders = (notificationSyncHolders + if (isSyncingNotificationEvent) 1 else -1).coerceAtLeast(0)
+        this.isSyncingNotificationEvent.value = notificationSyncHolders > 0
     }
 
     override fun updateHasRingingCall(hasRingingCall: Boolean) {

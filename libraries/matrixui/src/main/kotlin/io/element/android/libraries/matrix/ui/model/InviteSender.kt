@@ -9,6 +9,7 @@
 package io.element.android.libraries.matrix.ui.model
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -28,6 +29,7 @@ data class InviteSender(
     val membershipChangeReason: String?,
 ) {
     @Composable
+    @ReadOnlyComposable
     fun annotatedString(): AnnotatedString {
         // AGENT-PLATFORM: the ID is isolated left to right inside the sentence, which keeps the screen's way
         return stringResource(R.string.screen_invites_invited_you, displayName, userId.value.isolatedLtr()).let { text ->
@@ -51,7 +53,7 @@ data class InviteSender(
 
 fun RoomMember.toInviteSender() = InviteSender(
     userId = userId,
-    displayName = displayName ?: "",
+    displayName = displayName.orEmpty(),
     avatarData = getAvatarData(size = AvatarSize.InviteSender),
     membershipChangeReason = membershipChangeReason
 )

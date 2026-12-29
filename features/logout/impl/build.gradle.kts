@@ -37,13 +37,16 @@ dependencies {
     implementation(projects.libraries.testtags)
     implementation(projects.libraries.uiStrings)
     implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.services.toolbox.api) // AGENT-PLATFORM
     implementation(projects.libraries.sessionStorage.api)
     implementation(projects.libraries.workmanager.api)
     implementation(projects.features.securebackup.api)
     api(projects.features.logout.api)
 
     testCommonDependencies(libs, true)
+    testImplementation(projects.features.securebackup.impl) // AGENT-PLATFORM: Back on the real key page
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.libraries.sessionStorage.test)
     testImplementation(projects.libraries.workmanager.test)
+    testImplementation(projects.services.toolbox.test)
 }

@@ -107,7 +107,7 @@ class PushShowRuleTest {
                 expect.withMessage("on screen ${row.data()}").that(decide(row.data(), signedIn.copy(onScreen = route)))
                     .isEqualTo(SpiralPushDecision.Drop(SpiralPushDecision.Reason.OnScreen))
             }
-            for (other in listOf(SpiralPushRoute.Approval("other"), SpiralPushRoute.Verification("other"), SpiralPushRoute.Post("other"))) {
+            for (other in listOf(SpiralPushRoute.Approval("other"), SpiralPushRoute.Post("other"))) {
                 expect.withMessage("$other open ${row.data()}").that(decide(row.data(), signedIn.copy(onScreen = other)))
                     .isInstanceOf(SpiralPushDecision.Show::class.java)
             }
@@ -115,19 +115,26 @@ class PushShowRuleTest {
     }
 
     @Test
-    fun `the notices list hides a notice, an open post its like, comment and reply, not a verification of the same id`() {
+    fun `the notices list hides a notice, an open post its like, comment and reply, not an approval of the same id`() {
         fun shown(data: Map<String, String?>, onScreen: SpiralPushRoute) =
             decide(data + ("cs" to "s"), signedIn.copy(onScreen = onScreen)) is SpiralPushDecision.Show
         assertThat(shown(mapOf("spiral_kind" to "feed_notice", "spiral_id" to "n1"), SpiralPushRoute.Notices)).isFalse()
         assertThat(shown(mapOf("spiral_kind" to "feed_like", "spiral_id" to "P1", "spiral_group" to "2026-10-30"), SpiralPushRoute.Post("p1"))).isFalse()
         assertThat(shown(mapOf("spiral_kind" to "feed_comment", "spiral_id" to "c1", "spiral_post" to "p1"), SpiralPushRoute.Post("p1"))).isFalse()
         assertThat(shown(mapOf("spiral_kind" to "feed_reply", "spiral_id" to "c2", "spiral_post" to "p1"), SpiralPushRoute.Post("p2"))).isTrue()
-        assertThat(shown(mapOf("spiral_kind" to "verification", "spiral_id" to "a1"), SpiralPushRoute.Approval("a1"))).isTrue()
-        // The app's ids are lowercased (ApprovalId, VerificationId); the platform's may not be
+        assertThat(shown(mapOf("spiral_kind" to "approval", "spiral_id" to "p1"), SpiralPushRoute.Post("p1"))).isTrue()
+        // The app's ids are lowercased (ApprovalId); the platform's may not be
         assertThat(shown(mapOf("spiral_kind" to "approval", "spiral_id" to "A1"), SpiralPushRoute.Approval("a1"))).isFalse()
-        assertThat(shown(mapOf("spiral_kind" to "verification", "spiral_id" to "V1"), SpiralPushRoute.Verification("v1"))).isFalse()
         // An update has no route, so nothing on screen can be what it is about
         assertThat(shown(mapOf("spiral_kind" to "future-kind", "spiral_id" to "x"), SpiralPushRoute.Notices)).isTrue()
+    }
+
+    @Test
+    fun `a push about verifying an agent is dropped, never worded as an update that would bring it`() {
+        val data = mapOf("spiral_kind" to "verification", "spiral_id" to "v1", "cs" to "s")
+        for (facts in listOf(signedIn, signedIn.copy(isPinOn = true), signedIn.copy(notificationsAllowed = false), null)) {
+            assertThat(decide(data, facts)).isEqualTo(SpiralPushDecision.Drop(SpiralPushDecision.Reason.Withdrawn))
+        }
     }
 
     @Test

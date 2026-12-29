@@ -35,8 +35,8 @@ data class AgentActivityEntry(
     val createdAt: Instant,
     val id: String,
     /**
-     * Redacted input bundle per the capability's `AuditRedaction` rule. Body / suggestion fields land here as `{"sha256":..., "len":...}`; IDs and
-     * structural fields are verbatim.
+     * Redacted input bundle per the capability's `AuditRedaction` rule. A note's or a query's text lands here as `{"sha256":..., "len":...}`, a
+     * reply's not at all; IDs and structural fields are verbatim.
      */
     @SerialName("input_redacted")
     val inputRedacted: JsonElement,
@@ -60,7 +60,8 @@ data class AgentActivityEntry(
     @SerialName("policy_reason")
     val policyReason: String,
     /**
-     * Free-text reasoning trace emitted by the strategy. Capped at 512 chars by domain layer.
+     * Where the proposal came from, for a person reading the log; never what the model wrote beside a tool call. Capped at 512 chars by domain
+     * layer.
      */
     @SerialName("reasoning_summary")
     val reasoningSummary: String,

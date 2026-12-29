@@ -18,4 +18,9 @@ android {
 
 dependencies {
     testCommonDependencies(libs)
+
+    // AGENT-PLATFORM: the month's case, which only a device can show (MonthCaseOnDeviceTest)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.test.truth)
 }

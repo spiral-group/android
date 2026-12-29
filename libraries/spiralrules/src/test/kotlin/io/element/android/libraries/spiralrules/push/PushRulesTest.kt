@@ -63,7 +63,6 @@ class PushRulesTest {
 
     private fun SpiralPushRoute.asText(): String = when (this) {
         is SpiralPushRoute.Approval -> "approval/$id"
-        is SpiralPushRoute.Verification -> "verification/$id"
         SpiralPushRoute.Notices -> "notices"
         is SpiralPushRoute.Post -> "post/$id"
     }
@@ -82,7 +81,6 @@ class PushRulesTest {
         fun category(kind: String, post: String? = "p") =
             SpiralPushContent.of(SpiralPushPayload.Subject(kind, "x", null, post, "2026-10-30", null)).category
         assertThat(category("approval")).isEqualTo(SpiralPushCategory.Reminder)
-        assertThat(category("verification")).isEqualTo(SpiralPushCategory.Reminder)
         assertThat(category("feed_like")).isEqualTo(SpiralPushCategory.Social)
         assertThat(category("feed_comment")).isEqualTo(SpiralPushCategory.Social)
         assertThat(category("feed_notice")).isEqualTo(SpiralPushCategory.None)

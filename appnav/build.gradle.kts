@@ -53,6 +53,7 @@ dependencies {
     implementation(projects.features.login.api)
     implementation(projects.features.links.api) // AGENT-PLATFORM
     implementation(projects.libraries.spiralStrings) // AGENT-PLATFORM
+    implementation(projects.libraries.spiralcontacts.api) // AGENT-PLATFORM: the way back of the page that confirms a phone number
 
     implementation(libs.coil)
 
@@ -64,6 +65,7 @@ dependencies {
     implementation(projects.libraries.spiralpush.api) // AGENT-PLATFORM: what a direct notification's tap opens (A13 § 8)
     implementation(projects.features.spiralinvite.api) // AGENT-PLATFORM
     implementation(projects.features.feed.api) // AGENT-PLATFORM
+    implementation(projects.features.spiralaccount.api) // AGENT-PLATFORM: the words of a phone link nobody here asked for
     implementation(projects.features.spiralcall.api) // AGENT-PLATFORM: the call bar (K1-K3 § 6.7)
     implementation(projects.features.linknewdevice.api)
     implementation(projects.features.migration.api)
@@ -91,6 +93,7 @@ dependencies {
     testImplementation(projects.libraries.push.test)
     testImplementation(projects.libraries.pushproviders.test)
     testImplementation(projects.libraries.sessionStorage.test)
+    testImplementation(projects.libraries.spiralcontacts.test) // AGENT-PLATFORM
     testImplementation(projects.features.announcement.test)
     testImplementation(projects.features.agecheck.test) // AGENT-PLATFORM
     testImplementation(projects.features.agents.test) // AGENT-PLATFORM

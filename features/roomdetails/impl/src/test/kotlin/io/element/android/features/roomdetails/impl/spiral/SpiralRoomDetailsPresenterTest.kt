@@ -10,7 +10,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.Lifecycle
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.element.android.appconfig.SpiralEnvironment
+import io.element.android.features.call.api.CurrentCall
+import io.element.android.features.call.test.FakeCurrentCallService
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.features.roomcall.api.aStandByCallState
 import io.element.android.features.roomdetails.impl.FakeRoomDetailsNavigator
@@ -33,17 +36,22 @@ import io.element.android.libraries.agents.test.anAgentCard
 import io.element.android.libraries.androidutils.clipboard.FakeClipboardHelper
 import io.element.android.libraries.androidutils.toast.FakeToastHelper
 import io.element.android.libraries.architecture.Presenter
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.room.StateEventType
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
+import io.element.android.libraries.matrix.test.spiral.FakeSpiralClient
+import io.element.android.libraries.matrix.test.spiral.accountKinds
+import io.element.android.libraries.matrix.test.spiral.calls.FakeSpiralCallRules
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
 import io.element.android.libraries.push.test.notifications.FakeNotificationCleaner
@@ -53,6 +61,7 @@ import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.element.android.tests.testutils.testWithLifecycleOwner
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -141,6 +150,19 @@ class SpiralRoomDetailsPresenterTest {
             assertThat(expectMostRecentItem().presence?.isOnline).isTrue()
             assertThat(presence.people.toSet()).containsExactly(bob)
             cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a direct chat's hero has a presence line unless Rust calls the other side a bridge`() = runTest {
+        val bob = UserId("@bob:spiral.md")
+        for ((kind, hasLine) in listOf(SpiralAccountKind.BRIDGE to false, SpiralAccountKind.PERSON to true, SpiralAccountKind.ASSISTANT to true)) {
+            val presenter = createPresenter(aPersonChat(canCall = true), accountKind = accountKinds(bob.value to kind))
+            presenter.testWithLifecycleOwner(lifecycleOwner = lifecycleOwner) {
+                runCurrent()
+                assertWithMessage("$kind").that(expectMostRecentItem().hasPresenceLine).isEqualTo(hasLine)
+                cancelAndIgnoreRemainingEvents()
+            }
         }
     }
 
@@ -380,6 +402,53 @@ class SpiralRoomDetailsPresenterTest {
         }
     }
 
+    // D12 (operator 2026-12-22): while the call state is read, the slots stand for what Rust says a tap will do in the room's call
+    @Test
+    fun `with a call in the room, the slots reserved are Join with somebody to join, and Call and Video otherwise`() = runTest {
+        val bob = UserId("@bob:spiral.md")
+        val assistant = UserId("@assistant-me:spiral.md")
+        for ((inCall, rings, reserved) in listOf(
+            Triple(listOf(assistant), true, listOf(RoomAction.CallWaiting, RoomAction.VideoWaiting)),
+            Triple(listOf(assistant, bob), false, listOf(RoomAction.JoinWaiting)),
+        )) {
+            val room = aPersonChat(canCall = true, inCall = inCall)
+            val rules = FakeSpiralCallRules(startRingsLambda = { isAnswer, participants, ownUserId ->
+                assertThat(Triple(isAnswer, participants, ownUserId)).isEqualTo(Triple(false, inCall, A_SESSION_ID))
+                rings
+            })
+            createPresenter(room, callState = mutableStateOf(RoomCallState.Unavailable), callRules = rules)
+                .testWithLifecycleOwner(lifecycleOwner = lifecycleOwner) {
+                    assertThat(awaitItem().actions.take(reserved.size)).isEqualTo(reserved)
+                    cancelAndIgnoreRemainingEvents()
+                }
+        }
+    }
+
+    // The parity batch's review: the call's state says Join for the call this device is in, whoever else is in it
+    @Test
+    fun `in one's own call with one's assistant, the slot reserved is Join, which stays when the call state is read`() = runTest {
+        val callState = mutableStateOf<RoomCallState>(RoomCallState.Unavailable)
+        for (held in listOf(false, true)) {
+            callState.value = RoomCallState.Unavailable
+            val room = aPersonChat(canCall = true, inCall = listOf(A_SESSION_ID, UserId("@assistant-me:spiral.md")))
+            val call = if (held) CurrentCall.RoomCall(RoomId("!another:spiral.md"), heldRoomId = room.roomId) else CurrentCall.RoomCall(room.roomId)
+            createPresenter(
+                room,
+                callState = callState,
+                callRules = FakeSpiralCallRules(startRingsLambda = { _, _, _ -> true }),
+                currentCall = call,
+            ).testWithLifecycleOwner(lifecycleOwner = lifecycleOwner) {
+                assertThat(awaitItem().actions.first()).isEqualTo(RoomAction.JoinWaiting)
+                callState.value = RoomCallState.OnGoing(canJoinCall = true, isAudioCall = true, isUserInTheCall = true, isUserLocallyInTheCall = true)
+                runCurrent()
+                val actions = expectMostRecentItem().actions
+                assertThat(actions.first()).isEqualTo(RoomAction.Join)
+                assertThat(actions).containsNoneOf(RoomAction.Call, RoomAction.Video)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
     @Test
     fun `without the right to call, the reserved call slots go once the rights are read`() = runTest {
         val callState = mutableStateOf<RoomCallState>(aStandByCallState(canStartCall = false, isDM = true))
@@ -427,7 +496,7 @@ class SpiralRoomDetailsPresenterTest {
         }
     }
 
-    private fun aPersonChat(canCall: Boolean, joined: Long = 2): JoinedRoom {
+    private fun aPersonChat(canCall: Boolean, joined: Long = 2, inCall: List<UserId> = emptyList()): JoinedRoom {
         val me = aRoomMember(A_SESSION_ID)
         val bob = aRoomMember(UserId("@bob:spiral.md"))
         return aJoinedRoom(
@@ -438,7 +507,15 @@ class SpiralRoomDetailsPresenterTest {
             userAvatarUrlResult = { Result.success(null) },
         ).apply {
             givenRoomMembersState(RoomMembersState.Ready(persistentListOf(me, bob)))
-            givenRoomInfo(aRoomInfo(isEncrypted = true, isDm = true, joinedMembersCount = joined))
+            givenRoomInfo(
+                aRoomInfo(
+                    isEncrypted = true,
+                    isDm = true,
+                    joinedMembersCount = joined,
+                    hasRoomCall = inCall.isNotEmpty(),
+                    activeRoomCallParticipants = inCall,
+                )
+            )
         }
     }
 
@@ -458,8 +535,11 @@ class SpiralRoomDetailsPresenterTest {
         isDebuggable: Boolean = true,
         callState: MutableState<RoomCallState> = mutableStateOf(aStandByCallState()),
         peoplePresence: FakePeoplePresence = FakePeoplePresence(),
+        accountKind: (String) -> SpiralAccountKind = accountKinds(),
+        callRules: FakeSpiralCallRules = FakeSpiralCallRules(),
+        currentCall: CurrentCall = CurrentCall.None,
     ) = run {
-        val client = FakeMatrixClient(canReportRoomLambda = { true })
+        val client = FakeMatrixClient(canReportRoomLambda = { true }, spiral = FakeSpiralClient(accountKindResult = accountKind))
         val upstream = object : RoomDetailsPresenter.Factory {
             override fun create(navigator: RoomDetailsNavigator) = RoomDetailsPresenter(
                 navigator = navigator,
@@ -495,6 +575,8 @@ class SpiralRoomDetailsPresenterTest {
             agentsStore = agentsStore,
             buildMeta = aBuildMeta(isDebuggable = isDebuggable),
             peoplePresence = peoplePresence,
+            callRules = callRules,
+            currentCallService = FakeCurrentCallService(MutableStateFlow(currentCall)),
         )
     }
 }

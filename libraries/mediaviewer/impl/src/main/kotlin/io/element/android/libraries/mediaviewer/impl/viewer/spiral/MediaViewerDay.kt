@@ -6,6 +6,7 @@
 
 package io.element.android.libraries.mediaviewer.impl.viewer.spiral
 
+import io.element.android.libraries.dateformatter.api.spiral.MonthCase
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -48,8 +49,8 @@ object MediaViewerDay {
         val day = when (kind(sent.toLocalDate(), today)) {
             Kind.Today -> todayLabel
             Kind.Yesterday -> yesterdayLabel
-            Kind.ThisYear -> DateTimeFormatter.ofPattern(dayMonthPattern, locale).format(sent)
-            Kind.OtherYear -> DateTimeFormatter.ofPattern(dayMonthYearPattern, locale).format(sent)
+            Kind.ThisYear -> MonthCase.ofPattern(dayMonthPattern, locale).format(sent)
+            Kind.OtherYear -> MonthCase.ofPattern(dayMonthYearPattern, locale).format(sent)
         }
         val time = DateTimeFormatter.ofPattern(timePattern, locale).format(sent)
         return "$day, $time"

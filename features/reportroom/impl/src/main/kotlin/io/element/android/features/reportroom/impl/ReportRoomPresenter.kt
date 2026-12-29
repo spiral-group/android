@@ -8,6 +8,7 @@
 
 package io.element.android.features.reportroom.impl
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -41,9 +42,9 @@ class ReportRoomPresenter(
 
     @Composable
     override fun present(): ReportRoomState {
-        var reason by rememberSaveable { mutableStateOf("") }
+        val reason = rememberTextFieldState()
         var leaveRoom by rememberSaveable { mutableStateOf(false) }
-        var reportAction: MutableState<AsyncAction<Unit>> = remember { mutableStateOf(AsyncAction.Uninitialized) }
+        val reportAction: MutableState<AsyncAction<Unit>> = remember { mutableStateOf(AsyncAction.Uninitialized) }
 
         val coroutineScope = rememberCoroutineScope()
         // AGENT-PLATFORM: no Leave for the person's own assistant's chat, nor before it is known not to be one (W10 § 7.4)
@@ -51,12 +52,9 @@ class ReportRoomPresenter(
 
         fun handleEvent(event: ReportRoomEvent) {
             when (event) {
-                ReportRoomEvent.Report -> coroutineScope.reportRoom(reason, leaveRoom, reportAction)
+                ReportRoomEvent.Report -> coroutineScope.reportRoom(reason.text.toString(), leaveRoom, reportAction)
                 ReportRoomEvent.ToggleLeaveRoom -> {
                     leaveRoom = !leaveRoom
-                }
-                is ReportRoomEvent.UpdateReason -> {
-                    reason = event.reason
                 }
                 ReportRoomEvent.ClearReportAction -> {
                     reportAction.value = AsyncAction.Uninitialized
@@ -65,6 +63,7 @@ class ReportRoomPresenter(
         }
         return ReportRoomState(
             reason = reason,
+            canReport = reason.text.isNotBlank(),
             leaveRoom = leaveRoom,
             canLeaveRoom = canLeaveRoom, // AGENT-PLATFORM
             reportAction = reportAction.value,

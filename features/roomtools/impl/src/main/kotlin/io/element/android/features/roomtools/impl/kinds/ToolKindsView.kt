@@ -6,6 +6,7 @@
 
 package io.element.android.features.roomtools.impl.kinds
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,18 +15,21 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import androidx.compose.ui.unit.dp
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
@@ -34,18 +38,21 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.roomtools.api.words.LONG_LANGUAGE_CODES
 import io.element.android.features.roomtools.api.words.kindExplanation
 import io.element.android.features.roomtools.api.words.kindIcon
 import io.element.android.features.roomtools.api.words.kindTitle
+import io.element.android.features.roomtools.api.words.languageName
 import io.element.android.features.roomtools.impl.common.AfterPlaceholderDelay
 import io.element.android.features.roomtools.impl.common.AgentJoiningLine
+import io.element.android.features.roomtools.impl.common.PlaceholderBar
 import io.element.android.features.roomtools.impl.common.PlaceholderListRow
 import io.element.android.features.roomtools.impl.common.ToolsRoom
 import io.element.android.features.roomtools.impl.common.agentName
 import io.element.android.features.roomtools.impl.common.loadingSemantics
-import io.element.android.features.roomtools.impl.common.offered
 import io.element.android.features.roomtools.impl.common.silentPlaceholder
 import io.element.android.features.roomtools.impl.sheet.RetryRow
+import io.element.android.features.spiralcall.api.ListeningLanguage
 import io.element.android.libraries.agents.api.AgentsRead
 import io.element.android.libraries.agents.api.AgentsResource
 import io.element.android.libraries.agents.api.AgentsStore
@@ -76,6 +83,9 @@ import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 
 /** Add a tool (W6 § 4.3): what the agent's catalog offers here, and nothing else. */
@@ -83,8 +93,20 @@ import kotlinx.coroutines.launch
 data class ToolKindsState(
     val agentName: String?,
     val kinds: KindsContent,
+    /** What the chat's calls are heard in now, on the call translation's row. */
+    val listening: ListeningLine,
     val eventSink: (ToolKindsEvent) -> Unit,
 )
+
+/** The line under the call translation: what it does now, or what it would do. */
+@Immutable
+sealed interface ListeningLine {
+    /** The chat or this phone isn't read yet: the line's place is held. */
+    data object Reading : ListeningLine
+
+    /** [language] null: off, or not to be told, and the row says what the tool does, as every other. */
+    data class Known(val language: String?) : ListeningLine
+}
 
 @Immutable
 sealed interface KindsContent {
@@ -111,6 +133,7 @@ class ToolKindsPresenter(
     @Assisted private val onPick: (RoomToolKind) -> Unit,
     private val store: AgentsStore,
     private val rules: RoomToolsRules,
+    private val listening: ListeningLanguage,
 ) : Presenter<ToolKindsState> {
     @AssistedFactory
     fun interface Factory {
@@ -124,9 +147,11 @@ class ToolKindsPresenter(
         val catalog by store.collectShown(resource)
         val isJoining by remember { store.isWaitingForTheAgent(resource) }.collectAsState()
         val tools by store.collectShown(AgentsResource.RoomTools(room.roomId))
+        val listeningLine by remember { listeningLines() }.collectAsState(ListeningLine.Reading)
         return ToolKindsState(
             agentName = store.agentName(agentId, tools),
             kinds = catalog.toKinds(rules, isJoining),
+            listening = listeningLine,
             eventSink = { event ->
                 when (event) {
                     ToolKindsEvent.Retry -> coroutineScope.launch { store.reread(resource) }
@@ -135,12 +160,24 @@ class ToolKindsPresenter(
             },
         )
     }
+
+    /** Of the chat's read and the phone's word together, by Rust's rule; a phone that can't be read ends its flow, and says nothing. */
+    private fun listeningLines(): Flow<ListeningLine> = combine(
+        store.read(AgentsResource.RoomTools(room.roomId)),
+        listening.follow(room.roomId).onCompletion { emit(null) },
+    ) { tools, kept ->
+        when (tools) {
+            AgentsRead.Loading -> ListeningLine.Reading
+            is AgentsRead.Failed -> ListeningLine.Known(null)
+            is AgentsRead.Loaded -> rules.callTranslation(tools.value, agentId, kept).let { ListeningLine.Known(it.language.takeIf { _ -> it.isEnabled }) }
+        }
+    }
 }
 
 internal fun AgentsRead<ToolCatalog>.toKinds(rules: RoomToolsRules, isJoining: Boolean = false): KindsContent = when (this) {
     AgentsRead.Loading -> if (isJoining) KindsContent.Joining else KindsContent.Loading
     is AgentsRead.Failed -> KindsContent.Failed
-    is AgentsRead.Loaded -> rules.offered(value).let { KindsContent.Loaded(it.text.toImmutableList(), it.calls.toImmutableList()) }
+    is AgentsRead.Loaded -> rules.offer(value.availableToolKinds).let { KindsContent.Loaded(it.text.toImmutableList(), it.calls.toImmutableList()) }
 }
 
 @ContributesNode(SessionScope::class)
@@ -202,27 +239,54 @@ fun ToolKindsView(state: ToolKindsState, onBackClick: () -> Unit, modifier: Modi
                         ListItem { Text(text = noneText, color = ElementTheme.colors.textSecondary) }
                     }
                 } else {
-                    section("text", textTitle, kinds.text, state.eventSink)
-                    section("calls", callsTitle, kinds.calls, state.eventSink)
+                    section("text", textTitle, kinds.text, state)
+                    section("calls", callsTitle, kinds.calls, state)
                 }
             }
         }
     }
 }
 
-private fun LazyListScope.section(key: String, title: String, kinds: List<RoomToolKind>, eventSink: (ToolKindsEvent) -> Unit) {
+private fun LazyListScope.section(key: String, title: String, kinds: List<RoomToolKind>, state: ToolKindsState) {
     if (kinds.isEmpty()) return
     item(key = "header-$key") { ListSectionHeader(title = title, hasDivider = key != "text") }
     items(kinds, key = { it.name }) { kind ->
         ListItem(
             modifier = Modifier.testTag(TestTags.spiralRoomToolsKind),
             leadingContent = ListItemContent.Icon(IconSource.Vector(kindIcon(kind))),
-            supportingContent = { Text(kindExplanation(kind)) },
-            onClick = { eventSink(ToolKindsEvent.Pick(kind)) },
+            supportingContent = {
+                if (kind == RoomToolKind.LiveTranslate) ListeningLine(state.listening) else Text(kindExplanation(kind))
+            },
+            onClick = { state.eventSink(ToolKindsEvent.Pick(kind)) },
         ) {
             Text(kindTitle(kind))
         }
     }
+}
+
+/** The call translation's line, in the place of the longer of its two whichever it says, so that nothing under it moves once it is known. */
+@Composable
+private fun ListeningLine(line: ListeningLine) {
+    val explanation = kindExplanation(RoomToolKind.LiveTranslate)
+    Box {
+        val place = Modifier.alpha(0f).silentPlaceholder()
+        Text(text = explanation, modifier = place)
+        LONG_LANGUAGE_CODES.forEach { Text(text = listeningText(it), modifier = place) }
+        when (line) {
+            ListeningLine.Reading -> AfterPlaceholderDelay(modifier = Modifier.loadingSemantics()) {
+                PlaceholderBar(style = ElementTheme.typography.fontBodyMdRegular, width = 160.dp)
+            }
+            is ListeningLine.Known -> Text(line.language?.let { listeningText(it) } ?: explanation)
+        }
+    }
+}
+
+/** «In this chat's calls you listen in Ukrainian»: what the call translation does now, in the place of what it would do. */
+@Composable
+@ReadOnlyComposable
+private fun listeningText(language: String): String {
+    val name = languageName(language, LocalConfiguration.current.locales[0], isInSentence = true)
+    return stringResource(SpiralStrings.screen_native_call_translation_tool_summary, name)
 }
 
 @Composable
@@ -256,27 +320,30 @@ internal fun TitleWithSubtitle(title: String, subtitle: String?) {
 
 class ToolKindsStatePreviewParam : PreviewParameterProvider<ToolKindsState> {
     override val values = sequenceOf(
-        ToolKindsState(
-            agentName = "Nova",
-            kinds = KindsContent.Loaded(
-                text = persistentListOf(
-                    RoomToolKind.Translate,
-                    RoomToolKind.Simplify,
-                    RoomToolKind.Correct,
-                    RoomToolKind.Rephrase,
-                    RoomToolKind.Summarize,
-                    RoomToolKind.Custom,
-                ),
-                calls = persistentListOf(RoomToolKind.CallSummary, RoomToolKind.CallRecording),
-            ),
-            eventSink = {},
-        ),
-        ToolKindsState(agentName = "Nova", kinds = KindsContent.Loaded(persistentListOf(), persistentListOf()), eventSink = {}),
-        ToolKindsState(agentName = "Nova", kinds = KindsContent.Loading, eventSink = {}),
-        ToolKindsState(agentName = "Nova", kinds = KindsContent.Failed, eventSink = {}),
-        ToolKindsState(agentName = "Nova", kinds = KindsContent.Joining, eventSink = {}),
+        aToolKindsState(ALL_KINDS),
+        aToolKindsState(KindsContent.Loaded(persistentListOf(), persistentListOf())),
+        aToolKindsState(KindsContent.Loading),
+        aToolKindsState(KindsContent.Failed),
+        aToolKindsState(KindsContent.Joining),
+        aToolKindsState(ALL_KINDS.copy(text = persistentListOf(RoomToolKind.Translate)), listening = ListeningLine.Known("uk")),
+        aToolKindsState(ALL_KINDS.copy(text = persistentListOf(RoomToolKind.Translate)), listening = ListeningLine.Reading),
     )
 }
+
+private val ALL_KINDS = KindsContent.Loaded(
+    text = persistentListOf(
+        RoomToolKind.Translate,
+        RoomToolKind.Simplify,
+        RoomToolKind.Correct,
+        RoomToolKind.Rephrase,
+        RoomToolKind.Summarize,
+        RoomToolKind.Custom,
+    ),
+    calls = persistentListOf(RoomToolKind.LiveTranslate, RoomToolKind.CallSummary, RoomToolKind.CallRecording),
+)
+
+private fun aToolKindsState(kinds: KindsContent, listening: ListeningLine = ListeningLine.Known(null)) =
+    ToolKindsState(agentName = "Nova", kinds = kinds, listening = listening, eventSink = {})
 
 @PreviewsDayNight
 @Composable

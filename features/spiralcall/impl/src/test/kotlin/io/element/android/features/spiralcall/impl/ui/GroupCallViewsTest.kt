@@ -27,6 +27,7 @@ import io.element.android.features.spiralcall.core.VideoSource
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.collections.immutable.toImmutableList
 import org.junit.Test
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** A group call drawn (W7 § 9; iOS `groupVideoFocus`, `NativeCallTileStrip`): its pictures, what TalkBack says, the strip's pages. */
@@ -184,6 +185,27 @@ class GroupCallViewsTest : RobolectricTest() {
         onNodeWithText("Taras", useUnmergedTree = true).assertExists()
     }
 
+    // A name that ends in a digit, then its note: a «·» there reads as a zero in Persian
+    @Test
+    @Config(qualifiers = "fa")
+    fun `over a picture a name and its note join with the language's separator`() = runAndroidComposeUiTest<ComponentActivity> {
+        val mira = VideoSource("@mira:spiral.md:A", "TR_mira", isLocal = false)
+        setContent {
+            CallScreenView(
+                state = groupState(
+                    stage = seat("@mira:spiral.md", "Mira 2", video = mira, note = SeatNote.WAITING_FOR_KEYS),
+                    strip = listOf(seat("@me:spiral.md", null, isLocal = true)),
+                    hasVideo = true,
+                ),
+                onMinimise = {},
+                onOpenSettings = {},
+                video = { _, _, _ -> },
+            )
+        }
+        onNodeWithText("Mira 2\u060C ", substring = true, useUnmergedTree = true).assertExists()
+        onNodeWithText("Mira 2 \u00B7", substring = true, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExists() = assertExists()
 
     private fun groupState(stage: SeatState, strip: List<SeatState>, hasVideo: Boolean) = aCallScreenState(
@@ -210,6 +232,7 @@ class GroupCallViewsTest : RobolectricTest() {
         isMuted = isMuted,
         note = note,
         video = video,
-        isStreamPaused = false
+        isStreamPaused = false,
+        heardIn = null,
     )
 }

@@ -26,10 +26,13 @@ import io.element.android.features.messages.api.timeline.HtmlConverterProvider
 import io.element.android.features.messages.impl.UserEventPermissions
 import io.element.android.features.messages.impl.actionlist.ActionListState
 import io.element.android.features.messages.impl.actionlist.model.TimelineItemAction
+import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
 import io.element.android.features.messages.impl.link.LinkState
 import io.element.android.features.messages.impl.pinned.DefaultPinnedEventsTimelineProvider
 import io.element.android.features.messages.impl.pinned.keepDisplayablePinnedEvents
 import io.element.android.features.messages.impl.spiral.rows.TimelineRowsKind
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralSendFailuresPresenter
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralSendFailuresState
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.components.customreaction.CustomReactionState
 import io.element.android.features.messages.impl.timeline.components.reactionsummary.ReactionSummaryState
@@ -37,7 +40,7 @@ import io.element.android.features.messages.impl.timeline.factories.TimelineItem
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
-import io.element.android.features.messages.impl.userEventPermissions
+import io.element.android.features.messages.impl.userEventPermissionsAsState
 import io.element.android.features.roomcall.api.aStandByCallState
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.architecture.Presenter
@@ -47,8 +50,10 @@ import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.room.JoinedRoom
-import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
+import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
+import io.element.android.libraries.preferences.api.store.AppPreferencesStore
+import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analyticsproviders.api.trackers.captureInteraction
@@ -78,7 +83,10 @@ class PinnedMessagesListPresenter(
     private val sessionCoroutineScope: CoroutineScope,
     private val analyticsService: AnalyticsService,
     private val featureFlagService: FeatureFlagService,
+    private val appPreferencesStore: AppPreferencesStore,
     private val htmlConverterProvider: HtmlConverterProvider,
+    // AGENT-PLATFORM (1.0.5): its failed marks and the menu's banner answer as the room's do, through the pinned timeline
+    resolveVerifiedUserSendFailurePresenter: Presenter<ResolveVerifiedUserSendFailureState>,
 ) : Presenter<PinnedMessagesListState> {
     @AssistedFactory
     interface Factory {
@@ -96,13 +104,26 @@ class PinnedMessagesListPresenter(
         )
     )
 
+    // AGENT-PLATFORM (1.0.5)
+    private val spiralSendFailuresPresenter = SpiralSendFailuresPresenter(
+        resolvePresenter = resolveVerifiedUserSendFailurePresenter,
+        snackbarDispatcher = snackbarDispatcher,
+        retry = { id, target -> onPinnedTimeline { retrySend(id, target) } },
+        abort = { id, target -> onPinnedTimeline { abortSend(id, target) } },
+    )
+
+    // AGENT-PLATFORM (1.0.5): a request on the pinned timeline; with no timeline loaded there is nothing to answer, which says so
+    private suspend fun onPinnedTimeline(action: suspend Timeline.() -> Result<Boolean>): Result<Boolean> {
+        var result: Result<Boolean> = Result.failure(IllegalStateException("No pinned timeline"))
+        timelineProvider.invokeOnTimeline { result = action() }
+        return result
+    }
+
     @Composable
     override fun present(): PinnedMessagesListState {
         htmlConverterProvider.Update()
         val roomInfo by room.roomInfoFlow.collectAsState()
-        val userEventPermissions by room.permissionsAsState(UserEventPermissions.DEFAULT) { perms ->
-            perms.userEventPermissions()
-        }
+        val userEventPermissions by room.userEventPermissionsAsState()
         val timelineRoomInfo by remember {
             derivedStateOf {
                 TimelineRoomInfo(
@@ -127,8 +148,15 @@ class PinnedMessagesListPresenter(
         val linkState = linkPresenter.present()
         val customReactionState = customReactionPresenter.present()
         val reactionSummaryState = reactionSummaryPresenter.present()
+        val spiralSendFailures = spiralSendFailuresPresenter.present() // AGENT-PLATFORM (1.0.5)
 
         val displayThreadSummaries by featureFlagService.isFeatureEnabledFlow(FeatureFlags.Threads).collectAsState(false)
+        val useNewTimelineEventRenderer by featureFlagService
+            .isFeatureEnabledFlow(FeatureFlags.NewTimelineEventRenderer)
+            .collectAsState(false)
+        val timelineFontScale by remember {
+            appPreferencesStore.getMessageTextSizeFlow().map { MessageTextSize.scaleOf(it) }
+        }.collectAsState(initial = 1f)
 
         var pinnedMessageItems by remember {
             mutableStateOf<AsyncData<ImmutableList<TimelineItem>>>(AsyncData.Uninitialized)
@@ -152,10 +180,13 @@ class PinnedMessagesListPresenter(
             timelineProtectionState = timelineProtectionState,
             linkState = linkState,
             displayThreadSummaries = displayThreadSummaries,
+            timelineFontScale = timelineFontScale,
+            useNewTimelineEventRenderer = useNewTimelineEventRenderer,
             userEventPermissions = userEventPermissions,
             timelineItems = pinnedMessageItems,
             customReactionState = customReactionState,
             reactionSummaryState = reactionSummaryState,
+            spiralSendFailures = spiralSendFailures, // AGENT-PLATFORM (1.0.5)
             eventSink = ::handleEvent,
         )
     }
@@ -168,6 +199,8 @@ class PinnedMessagesListPresenter(
         }
     }
 
+    // Only a few actions are available on pinned messages, listing all the other TimelineItemActions would not add value
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
     private fun CoroutineScope.handleTimelineAction(
         action: TimelineItemAction,
         targetEvent: TimelineItem.Event,
@@ -247,11 +280,14 @@ class PinnedMessagesListPresenter(
         timelineRoomInfo: TimelineRoomInfo,
         timelineProtectionState: TimelineProtectionState,
         displayThreadSummaries: Boolean,
+        timelineFontScale: Float,
+        useNewTimelineEventRenderer: Boolean,
         linkState: LinkState,
         userEventPermissions: UserEventPermissions,
         timelineItems: AsyncData<ImmutableList<TimelineItem>>,
         customReactionState: CustomReactionState,
         reactionSummaryState: ReactionSummaryState,
+        spiralSendFailures: SpiralSendFailuresState, // AGENT-PLATFORM (1.0.5)
         eventSink: (PinnedMessagesListEvent) -> Unit
     ): PinnedMessagesListState {
         return when (timelineItems) {
@@ -266,12 +302,15 @@ class PinnedMessagesListPresenter(
                         timelineRoomInfo = timelineRoomInfo,
                         timelineProtectionState = timelineProtectionState,
                         displayThreadSummaries = displayThreadSummaries,
+                        timelineFontScale = timelineFontScale,
+                        useNewTimelineEventRenderer = useNewTimelineEventRenderer,
                         linkState = linkState,
                         userEventPermissions = userEventPermissions,
                         timelineItems = timelineItems.data,
                         actionListState = actionListState,
                         customReactionState = customReactionState,
                         reactionSummaryState = reactionSummaryState,
+                        spiralSendFailures = spiralSendFailures, // AGENT-PLATFORM (1.0.5)
                         eventSink = eventSink
                     )
                 }

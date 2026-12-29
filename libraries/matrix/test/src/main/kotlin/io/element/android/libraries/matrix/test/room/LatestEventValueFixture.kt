@@ -11,6 +11,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
 import io.element.android.libraries.matrix.api.roomlist.SpiralLatestEventRow
 import io.element.android.libraries.matrix.api.roomlist.SpiralMoveLine
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
 import io.element.android.libraries.matrix.test.A_USER_ID
@@ -25,6 +26,7 @@ fun aRemoteLatestEvent(
     senderProfile: ProfileDetails = aProfileDetails(),
     spiralRow: SpiralLatestEventRow? = null, // AGENT-PLATFORM: the timeline row of a tools change
     spiralMoveLine: SpiralMoveLine? = null, // AGENT-PLATFORM: the SDK's line of a post's move
+    spiralCall: SpiralCall? = null, // AGENT-PLATFORM: Rust's answer for a call
 ): LatestEventValue.Remote {
     return LatestEventValue.Remote(
         timestamp = timestamp,
@@ -34,6 +36,7 @@ fun aRemoteLatestEvent(
         isOwn = isOwn,
         spiralRow = spiralRow, // AGENT-PLATFORM
         spiralMoveLine = spiralMoveLine, // AGENT-PLATFORM
+        spiralCall = spiralCall, // AGENT-PLATFORM
     )
 }
 
@@ -43,6 +46,7 @@ fun aLocalLatestEvent(
     isSending: Boolean = false,
     senderId: UserId = A_USER_ID,
     senderProfile: ProfileDetails = aProfileDetails(),
+    spiralCall: SpiralCall? = null, // AGENT-PLATFORM: Rust's answer for my own ring
 ): LatestEventValue.Local {
     return LatestEventValue.Local(
         timestamp = timestamp,
@@ -50,5 +54,6 @@ fun aLocalLatestEvent(
         senderId = senderId,
         senderProfile = senderProfile,
         isSending = isSending,
+        spiralCall = spiralCall, // AGENT-PLATFORM
     )
 }

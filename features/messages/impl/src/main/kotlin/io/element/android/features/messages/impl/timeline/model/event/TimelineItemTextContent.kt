@@ -18,6 +18,8 @@ data class TimelineItemTextContent(
     override val formattedBody: CharSequence,
     override val isEdited: Boolean,
     override val messageTree: DocumentNode? = null,
+    // AGENT-PLATFORM: an assistant's reply that says it is AI, beside its time
+    val hasAiNotice: Boolean = false,
 ) : TimelineItemTextBasedContent {
     override val type: String = "TimelineItemTextContent"
     override val plainText: String = htmlDocument?.toPlainText() ?: body

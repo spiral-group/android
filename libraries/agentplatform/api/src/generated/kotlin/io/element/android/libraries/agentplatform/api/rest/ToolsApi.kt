@@ -9,6 +9,7 @@
 package io.element.android.libraries.agentplatform.api.rest
 
 import io.element.android.libraries.agentplatform.api.AgentPlatformResult
+import io.element.android.libraries.agentplatform.api.NullableBody
 import io.element.android.libraries.agentplatform.api.Operation
 import io.element.android.libraries.agentplatform.api.model.ArmToolRequest
 import io.element.android.libraries.agentplatform.api.model.ControlSetResponse
@@ -60,6 +61,22 @@ interface ToolsApi {
         @Path("room_id") roomId: String,
         @Path("tool_id") toolId: String,
     ): AgentPlatformResult<ControlSetResponse>
+
+    /**
+     * [deleteTool] with its bodies as they are on the wire.
+     *
+     * @param id Agent id
+     * @param roomId Matrix room id
+     * @param toolId Tool id to disable
+     */
+    @Operation("tools.deleteTool")
+    @NullableBody
+    @DELETE("api/v1/agents/{id}/rooms/{room_id}/tools/{tool_id}")
+    suspend fun deleteToolRaw(
+        @Path("id") id: String,
+        @Path("room_id") roomId: String,
+        @Path("tool_id") toolId: String,
+    ): AgentPlatformResult<ResponseBody?>
 
     /**
      * `GET /api/v1/rooms/{room_id}/tools`. Read-only, group-wide; per-agent detail is owner-scoped (safe slice for other owners' Tools).

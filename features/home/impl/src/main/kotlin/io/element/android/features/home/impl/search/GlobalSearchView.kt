@@ -76,6 +76,10 @@ import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.spiral.chats.ChatAvatar // AGENT-PLATFORM
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleState // AGENT-PLATFORM
+import io.element.android.features.home.impl.spiral.people.PeopleSection // AGENT-PLATFORM
+import io.element.android.features.home.impl.spiral.people.chatsPeopleChatsHeader // AGENT-PLATFORM
+import io.element.android.features.home.impl.spiral.people.chatsPeopleSection // AGENT-PLATFORM
 import io.element.android.libraries.designsystem.atomic.molecules.IconTitleSubtitleMolecule
 import io.element.android.libraries.designsystem.components.BigIcon
 import io.element.android.libraries.designsystem.components.avatar.Avatar
@@ -126,6 +130,7 @@ fun GlobalSearchView(
     state: GlobalSearchState,
     onSelectSearchResult: (RoomId, EventId?) -> Unit,
     modifier: Modifier = Modifier,
+    people: ChatsPeopleState = ChatsPeopleState.None, // AGENT-PLATFORM (1.0.5): «People in Spiral» under the chats, from SpiralHomeView
 ) {
     BackHandler(enabled = state.isSearchActive) {
         state.eventSink(GlobalSearchEvent.ToggleSearchVisibility)
@@ -139,6 +144,7 @@ fun GlobalSearchView(
         Column(modifier = modifier) {
             GlobalSearchContent(
                 state = state,
+                people = people, // AGENT-PLATFORM (1.0.5)
                 onBackButtonClick = {
                     state.eventSink(GlobalSearchEvent.ToggleSearchVisibility)
                 },
@@ -156,6 +162,7 @@ fun GlobalSearchView(
 @Composable
 private fun GlobalSearchContent(
     state: GlobalSearchState,
+    people: ChatsPeopleState, // AGENT-PLATFORM (1.0.5)
     onBackButtonClick: () -> Unit,
     onClickLearnMore: () -> Unit,
     onSelectSearchResult: (RoomId, EventId?) -> Unit,
@@ -215,17 +222,26 @@ private fun GlobalSearchContent(
                     results?.isEmpty() == true -> {
                         val query = state.queryState.text.toString()
                         when (state.currentTarget) {
-                            GlobalSearchTarget.ROOMS -> emptyRoomsSearchResults(query)
+                            // AGENT-PLATFORM (1.0.5): people found under no chats take «No results»'s place
+                            GlobalSearchTarget.ROOMS -> if (people.section == PeopleSection.Hidden) {
+                                emptyRoomsSearchResults(query)
+                            } else {
+                                chatsPeopleSection(people)
+                            }
                             GlobalSearchTarget.MESSAGES -> emptyMessagesSearchResults(
                                 query = query,
                                 onClickLearnMore = onClickLearnMore,
                             )
                         }
                     }
-                    else -> searchResultItems(
-                        results = results,
-                        onSearchResultSelected = onSelectSearchResult,
-                    )
+                    else -> {
+                        chatsPeopleChatsHeader(people) // AGENT-PLATFORM (1.0.5)
+                        searchResultItems(
+                            results = results,
+                            onSearchResultSelected = onSelectSearchResult,
+                        )
+                        chatsPeopleSection(people) // AGENT-PLATFORM (1.0.5): «People in Spiral» under the chats
+                    }
                 }
             }
         }
@@ -498,6 +514,7 @@ private fun LazyListScope.searchHistory(
                             color = ElementTheme.colors.textPrimary,
                         )
 
+                        val canonicalAlias = result.roomInfo.canonicalAlias
                         if (result.roomInfo.isDm) {
                             val dmUserId = result.roomInfo.heroes.firstOrNull()?.userId
                             dmUserId?.let { userId ->
@@ -509,9 +526,9 @@ private fun LazyListScope.searchHistory(
                                     color = ElementTheme.colors.textSecondary,
                                 )
                             }
-                        } else if (result.roomInfo.canonicalAlias != null) {
+                        } else if (canonicalAlias != null) {
                             Text(
-                                text = result.roomInfo.canonicalAlias?.value!!,
+                                text = canonicalAlias.value,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = ElementTheme.typography.fontBodyMdRegular.forMatrixId(), // AGENT-PLATFORM: an ID reads left to right on an RTL screen

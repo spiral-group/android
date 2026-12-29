@@ -7,11 +7,16 @@
 package io.element.android.features.home.impl.spiral.chats
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.model.LatestEvent
 import io.element.android.features.home.impl.model.RoomListRoomSummary
+import io.element.android.libraries.eventformatter.api.SpiralCallWords
+import io.element.android.libraries.eventformatter.api.SpiralPlainText
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCall
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.spiral.strings.SpiralPlurals
 import io.element.android.libraries.spiral.strings.SpiralStrings
@@ -25,9 +30,10 @@ internal fun ChatRowState.description(): String = listOfNotNull(
     if (isOnline) stringResource(SpiralStrings.common_presence_online) else null,
     unread.description(),
     if (isMuted) stringResource(CommonStrings.a11y_notifications_muted) else null,
-    if (summary.hasRoomCall) stringResource(CommonStrings.a11y_notifications_ongoing_call) else null,
+    // Not when the line is the live call: it says so itself, as the badge it hides (1.0.5)
+    if (showsCallBadge) stringResource(CommonStrings.a11y_notifications_ongoing_call) else null,
     summary.timestamp,
-    summary.previewDescription(),
+    summary.previewDescription(callLine),
 ).filter { it.isNotBlank() }.joinToString()
 
 @Composable
@@ -57,9 +63,17 @@ private fun ChatRowUnread.description(): String? = when (this) {
 }
 
 @Composable
-private fun RoomListRoomSummary.previewDescription(): String? = when {
+private fun RoomListRoomSummary.previewDescription(call: SpiralCall?): String? = when {
     isTombstoned -> stringResource(R.string.screen_roomlist_tombstoned_room_description)
     latestEvent is LatestEvent.Error -> stringResource(CommonStrings.common_message_failed_to_send)
+    // A call's line draws no clock while my ring is sent (1.0.5); its length is said in full words
+    call != null -> call.spokenLine() ?: latestEvent.content()?.toString()
     latestEvent is LatestEvent.Sending -> listOfNotNull(stringResource(CommonStrings.common_sending), latestEvent.content()).joinToString()
     else -> latestEvent.content()?.toString()
+}
+
+@Composable
+private fun SpiralCall.spokenLine(): String? {
+    val resources = LocalResources.current
+    return SpiralCallWords.spokenRowLine(this, LocalConfiguration.current.locales[0], SpiralPlainText.Words { id, args -> resources.getString(id, *args) })
 }

@@ -105,11 +105,11 @@ class AgentToolsRoomTest {
     }
 
     @Test
-    fun `Add a tool opens the kinds, an edit its form, and call translation, which has none in this version, the kinds`() {
+    fun `Add a tool opens the kinds, an edit its form, and call translation its own page`() {
         assertThat(AgentToolsTarget(AN_AGENT, A_ROOM_ID, edit = null).toNavTarget()).isEqualTo(AgentToolsFlowNode.NavTarget.Kinds)
         assertThat(AgentToolsTarget(AN_AGENT, A_ROOM_ID, ToolEdit(RoomToolKind.Simplify, "t1")).toNavTarget())
             .isEqualTo(AgentToolsFlowNode.NavTarget.Form(RoomToolKind.Simplify, "t1"))
         assertThat(AgentToolsTarget(AN_AGENT, A_ROOM_ID, ToolEdit(RoomToolKind.LiveTranslate, "t2")).toNavTarget())
-            .isEqualTo(AgentToolsFlowNode.NavTarget.Kinds)
+            .isEqualTo(AgentToolsFlowNode.NavTarget.CallTranslation)
     }
 }

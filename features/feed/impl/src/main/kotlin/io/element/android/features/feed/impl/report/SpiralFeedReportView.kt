@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.compound.tokens.spiral.generated.SpiralRadius
 import io.element.android.features.feed.api.FeedReportSubject
 import io.element.android.features.feed.impl.components.currentLocale
+import io.element.android.libraries.dateformatter.api.spiral.MonthCase
 import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.components.dialogs.ErrorDialog
 import io.element.android.libraries.designsystem.components.list.ListItemContent
@@ -50,6 +52,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.theme.components.rememberSpiralTextFieldState
 import io.element.android.libraries.feed.api.model.FeedReportReason
 import io.element.android.libraries.spiral.strings.SpiralPlurals
 import io.element.android.libraries.spiral.strings.SpiralStrings
@@ -57,7 +60,6 @@ import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.strings.CommonStrings
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.time.Instant
@@ -128,12 +130,11 @@ private fun Form(state: FeedReportState) {
         OTHERS.forEach { ReasonRow(reason = it, state = state) }
         val count = state.detail.codePointCount(0, state.detail.length)
         TextField(
-            value = state.detail,
-            onValueChange = { state.eventSink(FeedReportEvent.DetailChanged(it)) },
+            state = rememberSpiralTextFieldState(state.detail) { state.eventSink(FeedReportEvent.DetailChanged(it)) },
             placeholder = stringResource(SpiralStrings.screen_feed_report_detail_placeholder),
             supportingText = if (count >= FeedReportPresenter.DETAIL_COUNTER_FROM) "$count / ${FeedReportPresenter.DETAIL_MAX}" else null,
             enabled = !state.isSending,
-            minLines = 3,
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -289,8 +290,7 @@ private val FeedReportReason.description: Int?
     }
 
 /** A date, medium, and a short time, in the person's zone (W12 § 6.8). */
-private fun Instant.formatted(locale: Locale): String = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-    .withLocale(locale)
+private fun Instant.formatted(locale: Locale): String = MonthCase.ofLocalized(FormatStyle.MEDIUM, FormatStyle.SHORT, locale)
     .withZone(ZoneId.systemDefault())
     .format(toJavaInstant())
 

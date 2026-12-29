@@ -8,6 +8,7 @@ package io.element.android.features.spiralpost.impl.registry
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.spiralpost.api.SpiralArtifactOutcome
+import io.element.android.features.spiralpost.host.client.SpiralPostsRelay
 import io.element.android.features.spiralpost.host.ipc.SpiralGoneReason
 import io.element.android.features.spiralpost.host.ipc.SpiralRevealOutcome
 import io.element.android.features.spiralpost.impl.registry.SpiralPostLiveState.Phase
@@ -119,18 +120,27 @@ class SpiralPostViewerTest {
     }
 
     @Test
-    fun `no picture is taken of the full-screen page, so the row never shows a slice of it`() = runTest {
+    fun `the full-screen page's picture is the viewer's alone, so the row never shows a slice of it`() = runTest {
         val world = readyWorld("a")
         world.registry.expand(world.id("a"))
         world.viewer("a")
         runCurrent()
         world.slots.pictures.clear()
+        // At rest in the viewer: no picture at all
         advanceTimeBy(SpiralPostRegistry.WATCH_EVERY_MILLIS * 4)
         runCurrent()
+        assertThat(world.slots.pictures).isEmpty()
+        // Going away: one of the viewer's page, for the viewer
         world.registry.setForeground(false)
         advanceTimeBy(1_000)
         runCurrent()
-        assertThat(world.slots.pictures).isEmpty()
+        assertThat(world.slots.pictures).containsExactly(0)
+        assertThat(world.state("a").viewerPicture).isEqualTo("picture of a")
+        assertThat(world.state("a").picture).isNull()
+        // Closed, the viewer's picture goes with it: the row is left with its own (none here)
+        world.registry.collapse()
+        assertThat(world.state("a").viewerPicture).isNull()
+        assertThat(world.state("a").picture).isNull()
         world.close()
     }
 
@@ -259,16 +269,163 @@ class SpiralPostViewerTest {
     }
 
     @Test
-    fun `the room covered closes the viewer`() = runTest {
+    fun `the room covered stops the open app but keeps its viewer, where the app starts again on the way back`() = runTest {
         val world = readyWorld("a")
         world.registry.expand(world.id("a"))
-        world.viewer("a")
+        val viewer = world.viewer("a")
         runCurrent()
         world.registry.setCovered(true)
         advanceTimeBy(1_000)
         runCurrent()
-        assertThat(world.registry.expanded.value).isNull()
         assertThat(world.slots.calls).contains("unmount 0")
+        assertThat(world.registry.expanded.value).isEqualTo(world.id("a"))
+        assertThat(world.state("a").isExpanded).isTrue()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Waiting)
+        assertThat(world.state("a").viewerPicture).isEqualTo("picture of a")
+
+        world.slots.calls.clear()
+        world.registry.setCovered(false)
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.slots.calls).containsAtLeast("present viewer", "mount 0 a", "viewport 0 expanded 1.0").inOrder()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        assertThat(viewer.shown).isNotNull()
+        assertThat(world.registry.expanded.value).isEqualTo(world.id("a"))
+        world.close()
+    }
+
+    @Test
+    fun `the app back from the background starts the open post again in its viewer`() = runTest {
+        val world = readyWorld("a")
+        world.registry.expand(world.id("a"))
+        world.viewer("a")
+        runCurrent()
+        world.registry.setForeground(false)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertThat(world.registry.expanded.value).isEqualTo(world.id("a"))
+
+        world.slots.calls.clear()
+        world.registry.setForeground(true)
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.slots.calls).containsAtLeast("present viewer", "mount 0 a", "viewport 0 expanded 1.0").inOrder()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        world.close()
+    }
+
+    @Test
+    fun `an open post that may not start again on the way back closes its viewer, its row showing the card`() = runTest {
+        val world = readyWorld("a")
+        world.registry.expand(world.id("a"))
+        world.viewer("a")
+        runCurrent()
+        world.registry.setForeground(false)
+        advanceTimeBy(1_000)
+        runCurrent()
+        world.artifacts.final["sha-a"] = SpiralArtifactOutcome.Refused
+        world.registry.setForeground(true)
+        advanceTimeBy(SETTLED)
+        runCurrent()
+
+        assertThat(world.registry.expanded.value).isNull()
+        assertThat(world.state("a").isExpanded).isFalse()
+        assertThat(world.state("a").phase).isNotEqualTo(Phase.Loading)
+        world.close()
+    }
+
+    @Test
+    fun `a viewer reopened in a screen made anew starts its post in it, with no touch and no ask of the person's`() = runTest {
+        val world = SpiralPostWorld(this)
+        // A screen made anew is covered until its node starts
+        world.registry.setCovered(true)
+        world.show("a")
+        assertThat(world.registry.reopen(world.id("a"), picture = "kept")).isTrue()
+        assertThat(world.registry.expanded.value).isEqualTo(world.id("a"))
+        assertThat(world.state("a").isExpanded).isTrue()
+        assertThat(world.state("a").viewerPicture).isEqualTo("kept")
+        assertThat(world.registry.viewerStandIn(world.id("a"))).isEqualTo("kept")
+        val viewer = world.viewer("a")
+        runCurrent()
+        assertThat(world.slots.mounts).isEmpty()
+
+        world.registry.setCovered(false)
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.slots.calls).containsAtLeast("present viewer", "mount 0 a", "viewport 0 expanded 1.0").inOrder()
+        assertThat(world.slots.calls).doesNotContain("present a")
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        assertThat(viewer.shown).isNotNull()
+        // Nothing the person did now: no read of the post's actions asked for them, no touch recorded for its app
+        assertThat(world.asked).isEmpty()
+        assertThat(world.sessions.getValue("a").personAsks).isEqualTo(0)
+        assertThat(world.touchesMade.single().calls.map { it.first }).doesNotContain("record")
+        world.close()
+    }
+
+    @Test
+    fun `a viewer reopened while the screen made anew still binds the posts service waits for it, and its post starts in it`() = runTest {
+        val world = SpiralPostWorld(this)
+        // A recreation's registry is new: `:posts` is bound again, and the row is here before it answers
+        world.slots.state.value = SpiralPostsRelay.State.Connecting
+        world.show("a")
+        assertThat(world.registry.reopen(world.id("a"), picture = null)).isTrue()
+        world.viewer("a")
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.registry.expanded.value).isEqualTo(world.id("a"))
+        assertThat(world.slots.mounts).isEmpty()
+
+        world.slots.state.value = SpiralPostsRelay.State.Live
+        advanceTimeBy(SETTLED)
+        runCurrent()
+        assertThat(world.registry.expanded.value).isEqualTo(world.id("a"))
+        assertThat(world.slots.calls).containsAtLeast("present viewer", "mount 0 a", "viewport 0 expanded 1.0").inOrder()
+        assertThat(world.state("a").phase).isEqualTo(Phase.Ready)
+        world.close()
+    }
+
+    @Test
+    fun `a viewer waiting for the posts service closes when it can't be had, rather than load for good`() = runTest {
+        val world = SpiralPostWorld(this)
+        world.slots.state.value = SpiralPostsRelay.State.Connecting
+        world.show("a")
+        assertThat(world.registry.reopen(world.id("a"), picture = null)).isTrue()
+        world.viewer("a")
+        advanceTimeBy(SETTLED)
+        runCurrent()
+
+        world.slots.state.value = SpiralPostsRelay.State.NotLive("the posts service couldn't be bound", isWebViewRefused = false, isTransient = true)
+        runCurrent()
+        assertThat(world.registry.expanded.value).isNull()
+        assertThat(world.state("a").isExpanded).isFalse()
+        assertThat(world.state("a").phase).isNotEqualTo(Phase.Loading)
+        world.close()
+    }
+
+    @Test
+    fun `a reopened post that may not start closes its viewer rather than leave it loading`() = runTest {
+        val world = SpiralPostWorld(this)
+        world.artifacts.final["sha-a"] = SpiralArtifactOutcome.Refused
+        world.show("a")
+        assertThat(world.registry.reopen(world.id("a"), picture = null)).isTrue()
+        world.viewer("a")
+        advanceTimeBy(SETTLED)
+        runCurrent()
+
+        assertThat(world.registry.expanded.value).isNull()
+        assertThat(world.state("a").isExpanded).isFalse()
+        assertThat(world.state("a").phase).isNotEqualTo(Phase.Loading)
+        world.close()
+    }
+
+    @Test
+    fun `no reopen of a post the timeline doesn't know, nor over another open post`() = runTest {
+        val world = readyWorld("a", "b")
+        assertThat(world.registry.reopen(world.id("nobody"), picture = null)).isFalse()
+        assertThat(world.registry.expand(world.id("a"))).isTrue()
+        assertThat(world.registry.reopen(world.id("b"), picture = null)).isFalse()
+        assertThat(world.registry.expanded.value).isEqualTo(world.id("a"))
         world.close()
     }
 

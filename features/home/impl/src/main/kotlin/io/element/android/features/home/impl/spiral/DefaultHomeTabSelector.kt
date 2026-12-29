@@ -28,7 +28,7 @@ class DefaultHomeTabSelector(
     // Lazy, so that a tab can ask for the selector
     contributions: Lazy<Set<HomeTabContribution>>,
 ) : HomeTabSelector {
-    private val tabs by lazy { contributions.value.mapTo(mutableSetOf(HomeTab.Chats)) { it.tab } }
+    private val tabs by lazy { contributions.value.filter { it.isAvailable }.mapTo(mutableSetOf(HomeTab.Chats)) { it.tab } }
 
     private val _selected = MutableStateFlow(HomeTab.Chats)
     override val selected: StateFlow<HomeTab> = _selected

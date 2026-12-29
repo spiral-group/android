@@ -35,6 +35,7 @@ import io.element.android.features.messages.impl.timeline.di.rememberPresenter
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.SpiralNoticeContent
 import io.element.android.libraries.architecture.Presenter
+import io.element.android.libraries.dateformatter.api.spiral.MonthCase
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.core.MatrixPatterns
 import io.element.android.libraries.matrix.api.core.UserId
@@ -80,7 +81,9 @@ internal fun SpiralNoticeCard(
     val words = remember(resources) { SpiralWords(resources) }
     val notice = content.notice
     val relayedSender = notice.relayedSender()
-    val relayedName = relayedSender?.let { rememberRoomMember(it)?.displayName }
+    val relayedName = relayedSender?.let { rememberRoomMember(it)?.displayName?.takeIf(String::isNotBlank) }
+        ?: state?.relayedPersonName
+        ?: (notice as? SpiralNotice.RelayedToOwner)?.fromDisplayName // Until their profile is read, which has a newer name
     val isFromMe = relayedSender == ownUserId
     val profile = notice.profileToOpen(ownUserId)
     // While the reader doesn't allow AI, the whole card opens the setting; the action's own words say it (iOS: no hint). Not before the
@@ -160,7 +163,9 @@ private fun NoticeBody(notice: SpiralNotice, event: TimelineItem.Event, state: S
         )
         SpiralNotice.AppleLinked -> SpiralCardParagraphs(stringResource(SpiralStrings.notice_apple_linked_body))
         SpiralNotice.GoogleLinked -> SpiralCardParagraphs(stringResource(SpiralStrings.notice_google_linked_body))
+        SpiralNotice.PhoneNumberMoved -> SpiralCardParagraphs(stringResource(SpiralStrings.notice_phone_number_moved_body))
         SpiralNotice.ReplyFailed -> SpiralCardParagraphs(stringResource(SpiralStrings.notice_reply_failed_body))
+        SpiralNotice.ActionDoneReplyFailed -> SpiralCardParagraphs(stringResource(SpiralStrings.notice_action_done_reply_failed_body))
         SpiralNotice.ReplyWithheld -> SpiralCardParagraphs(stringResource(SpiralStrings.notice_reply_withheld_body))
         is SpiralNotice.AiBudgetReached -> {
             val at = notice.resetsAt.atZone(zone)
@@ -169,7 +174,7 @@ private fun NoticeBody(notice: SpiralNotice, event: TimelineItem.Event, state: S
                 stringResource(
                     SpiralStrings.notice_ai_budget_reached_body,
                     DateTimeFormatter.ofPattern("EEEE", locale).format(at),
-                    DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(at),
+                    MonthCase.ofLocalized(FormatStyle.MEDIUM, time = null, locale).format(at),
                     DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(at),
                 )
             )
@@ -235,13 +240,16 @@ private fun SpiralNotice.providerName(): String? = when (this) {
 
 /** W3 § 10.1's glyphs. Apple's and Google's own marks wait for their drawables; the disc names the provider to TalkBack meanwhile. */
 @Composable
-private fun SpiralNotice.icon(): ImageVector = when (this) {
+internal fun SpiralNotice.icon(): ImageVector = when (this) {
     is SpiralNotice.ReferralJoined -> CompoundIcons.UserAdd()
     is SpiralNotice.Welcome -> CompoundIcons.UserProfile()
     is SpiralNotice.PhraseChanged -> CompoundIcons.Key()
     SpiralNotice.AppleLinked,
     SpiralNotice.GoogleLinked -> CompoundIcons.Lock()
+    SpiralNotice.PhoneNumberMoved -> CompoundIcons.Mobile()
     SpiralNotice.ReplyFailed -> CompoundIcons.Error()
+    // Done, so not the failure's red: there is nothing to send again (iOS `checkCircle`)
+    SpiralNotice.ActionDoneReplyFailed -> CompoundIcons.CheckCircle()
     SpiralNotice.ReplyWithheld -> CompoundIcons.Info()
     is SpiralNotice.AiBudgetReached -> CompoundIcons.Time()
     is SpiralNotice.AiCategoryPaused -> CompoundIcons.Pause()

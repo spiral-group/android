@@ -7,6 +7,7 @@
 package io.element.android.features.links.test
 
 import io.element.android.features.links.api.PendingInviteStore
+import io.element.android.libraries.spirallinks.InviteLookup
 import io.element.android.libraries.spirallinks.PendingInvite
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -17,6 +18,7 @@ class FakePendingInviteStore(
     val openedTokens = mutableListOf<String>()
 
     override val offered = MutableStateFlow<PendingInvite?>(null)
+    override val dead = MutableStateFlow<InviteLookup.Dead?>(null)
     var acceptedOffers = 0
     var declinedOffers = 0
 

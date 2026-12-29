@@ -34,7 +34,7 @@ sealed interface AgentsResourceKey {
     /** The spaces and every space's agent cards. */
     data object Spaces : AgentsResourceKey
 
-    /** One agent's read model, rooms and pending verifications. */
+    /** One agent's read model and rooms. */
     data class Agent(val agentId: String) : AgentsResourceKey
 
     data class Activity(val agentId: String, val filter: String) : AgentsResourceKey

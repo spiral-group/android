@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +68,7 @@ import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TextFieldValidity
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
+import io.element.android.libraries.designsystem.theme.components.rememberSpiralTextFieldState
 import io.element.android.libraries.designsystem.theme.placeholderBackground
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarHost
 import io.element.android.libraries.designsystem.utils.snackbar.rememberSnackbarHostState
@@ -241,14 +243,13 @@ private fun PersonaTextField(
             // The field's frame, its text not read yet
             AfterPlaceholderDelay(modifier = if (isAnnounced) Modifier.loadingSemantics() else Modifier.silentPlaceholder()) {
                 Box(contentAlignment = Alignment.CenterStart) {
-                    TextField(value = "", onValueChange = {}, enabled = false, modifier = Modifier.fillMaxWidth())
+                    TextField(state = rememberTextFieldState(), enabled = false, modifier = Modifier.fillMaxWidth())
                     PlaceholderBar(style = ElementTheme.typography.fontBodyLgRegular, width = 180.dp, modifier = Modifier.padding(start = 16.dp))
                 }
             }
         } else {
             TextField(
-                value = text.value,
-                onValueChange = onChange,
+                state = rememberSpiralTextFieldState(text.value, onChange),
                 enabled = text.isEditable,
                 // The header over it is drawn apart: an emptied field says its name with its placeholder, as text, so that a screen
                 // reader still reads and selects the typed words (a description would replace them)
@@ -345,7 +346,7 @@ private fun SearchSection(
             modifier = Modifier.testTag(TestTags.spiralAgentSettingsSearch),
         )
         // Not known yet, so neither on nor off
-        else -> ListItem(
+        SettingSlot.Unread -> ListItem(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Search())),
             trailingContent = ListItemContent.Custom {
                 AfterPlaceholderDelay(modifier = if (isAnnounced) Modifier.loadingSemantics() else Modifier.silentPlaceholder()) {
@@ -386,7 +387,7 @@ private fun LanguageSection(
                 modifier = Modifier.testTag(TestTags.spiralAgentSettingsLanguage),
             )
         }
-        else -> UnreadValueRow(title = title, isAnnounced = true)
+        SettingSlot.Unread -> UnreadValueRow(title = title, isAnnounced = true)
     }
     ListSupportingText(text = stringResource(SpiralStrings.screen_agent_edit_voice_language_footer))
 }

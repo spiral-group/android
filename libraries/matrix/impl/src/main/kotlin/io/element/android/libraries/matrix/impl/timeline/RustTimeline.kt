@@ -9,6 +9,7 @@
 package io.element.android.libraries.matrix.impl.timeline
 
 import io.element.android.libraries.androidutils.hash.hash
+import io.element.android.libraries.core.extensions.mapFailure
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -38,6 +39,7 @@ import io.element.android.libraries.matrix.impl.media.map
 import io.element.android.libraries.matrix.impl.poll.toInner
 import io.element.android.libraries.matrix.impl.room.RoomContentForwarder
 import io.element.android.libraries.matrix.impl.room.location.into
+import io.element.android.libraries.matrix.impl.spiral.toDirectSendException
 import io.element.android.libraries.matrix.impl.timeline.item.event.EventTimelineItemMapper
 import io.element.android.libraries.matrix.impl.timeline.item.event.StableEventProviders
 import io.element.android.libraries.matrix.impl.timeline.item.event.TimelineEventContentMapper
@@ -49,11 +51,12 @@ import io.element.android.libraries.matrix.impl.timeline.postprocessor.SpiralCus
 import io.element.android.libraries.matrix.impl.timeline.postprocessor.TypingNotificationPostProcessor
 import io.element.android.libraries.matrix.impl.timeline.reply.InReplyToMapper
 import io.element.android.libraries.matrix.impl.util.MessageEventContent
+import io.element.android.libraries.matrix.impl.util.mxCallbackFlow
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +65,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -72,6 +76,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.EditedContent
 import org.matrix.rustcomponents.sdk.FormattedBody
+import org.matrix.rustcomponents.sdk.FullyReadEventIdListener
 import org.matrix.rustcomponents.sdk.GalleryUploadParameters
 import org.matrix.rustcomponents.sdk.LazyTimelineItemProvider
 import org.matrix.rustcomponents.sdk.MessageFormat
@@ -156,7 +161,9 @@ class RustTimeline(
     init {
         when (mode) {
             is Timeline.Mode.Live, is Timeline.Mode.FocusedOnEvent -> coroutineScope.fetchMembers()
-            else -> Unit
+            Timeline.Mode.PinnedEvents,
+            Timeline.Mode.Media,
+            is Timeline.Mode.Thread -> Unit
         }
 
         if (mode == Timeline.Mode.Live) {
@@ -186,6 +193,15 @@ class RustTimeline(
     override val onSyncedEventReceived: Flow<Unit> = _onSyncedEventReceived
         .onStart { timelineItemsSubscriber.subscribeIfNeeded() }
         .onCompletion { timelineItemsSubscriber.unsubscribeIfNeeded() }
+
+    override val fullyReadEventIdFlow: Flow<EventId?> = mxCallbackFlow {
+        channel.trySend(inner.fullyReadEventId()?.let(::EventId))
+        inner.subscribeToFullyReadEventId(object : FullyReadEventIdListener {
+            override fun onUpdate(eventId: String?) {
+                channel.trySend(eventId?.let(::EventId))
+            }
+        })
+    }.flowOn(dispatcher)
 
     override suspend fun sendReadReceipt(eventId: EventId, receiptType: ReceiptType): Result<Unit> = withContext(dispatcher) {
         runCatchingExceptions {
@@ -232,6 +248,15 @@ class RustTimeline(
         }
     }
 
+    /**
+     * Each emission adds loading indicators with a new timestamp, and a displayed loading indicator paginates again when its timestamp changes.
+     * Starting a pagination must not emit: the pagination it would trigger would be rejected, since one is already running. Finishing it must,
+     * so the timeline paginates again if the loading indicator is still displayed (i.e. the pagination didn't bring new events).
+     */
+    private fun Flow<Timeline.PaginationStatus>.ignorePaginationStart(): Flow<Timeline.PaginationStatus> {
+        return distinctUntilChanged { old, new -> new.isPaginating && new.hasMoreToLoad == old.hasMoreToLoad }
+    }
+
     private fun canPaginate(direction: Timeline.PaginationDirection): Boolean {
         return when (direction) {
             Timeline.PaginationDirection.BACKWARDS -> backwardPaginationStatus.value.canPaginate
@@ -241,8 +266,8 @@ class RustTimeline(
 
     override val timelineItems: Flow<List<MatrixTimelineItem>> = combine(
         _timelineItems,
-        backwardPaginationStatus,
-        forwardPaginationStatus,
+        backwardPaginationStatus.ignorePaginationStart(),
+        forwardPaginationStatus.ignorePaginationStart(),
         joinedRoom.roomInfoFlow.map { RoomTimelineInfo(it.creators, it.isDm, it.joinRule, it.isEncrypted) }.distinctUntilChanged(),
     ) {
         timelineItems,
@@ -251,7 +276,7 @@ class RustTimeline(
         roomInfo,
         ->
         withContext(dispatcher) {
-            val (roomCreators, isDm, joinRule, isEncrypted) = roomInfo
+            val (roomCreators, isDm) = roomInfo
             timelineItems
                 // AGENT-PLATFORM: no RoomBeginningPostProcessor: the rows pass hides a DM's create event and my own joins (W3 § 2.1)
                 .let { items -> spiralCustomStatePostProcessor.process(items) } // AGENT-PLATFORM
@@ -285,6 +310,8 @@ class RustTimeline(
     private fun CoroutineScope.fetchMembers() = launch(dispatcher) {
         try {
             inner.fetchMembers()
+        } catch (e: CancellationException) {
+            throw e
         } catch (exception: Exception) {
             Timber.tag(loggerTag).e(exception, "Error fetching members for room ${joinedRoom.roomId}")
         }
@@ -353,7 +380,7 @@ class RustTimeline(
                 },
                 mentions = null,
             )
-            withContext(Dispatchers.IO) {
+            withContext(dispatcher) {
                 inner.edit(
                     newContent = editedContent,
                     eventOrTransactionId = eventOrTransactionId.toRustEventOrTransactionId(),
@@ -393,7 +420,7 @@ class RustTimeline(
         inReplyToEventId: EventId?,
     ): Result<MediaUploadHandler> {
         Timber.tag(loggerTag).d("Sending image ${file.path.hash()}")
-        return sendAttachment(listOfNotNull(file, thumbnailFile)) {
+        return sendAttachment {
             inner.sendImage(
                 params = UploadParameters(
                     source = UploadSource.File(file.path),
@@ -419,7 +446,7 @@ class RustTimeline(
         inReplyToEventId: EventId?,
     ): Result<MediaUploadHandler> {
         Timber.tag(loggerTag).d("Sending video ${file.path.hash()}")
-        return sendAttachment(listOfNotNull(file, thumbnailFile)) {
+        return sendAttachment {
             inner.sendVideo(
                 params = UploadParameters(
                     source = UploadSource.File(file.path),
@@ -444,7 +471,7 @@ class RustTimeline(
         inReplyToEventId: EventId?,
     ): Result<MediaUploadHandler> {
         Timber.tag(loggerTag).d("Sending audio ${file.path.hash()}")
-        return sendAttachment(listOf(file)) {
+        return sendAttachment {
             inner.sendAudio(
                 params = UploadParameters(
                     source = UploadSource.File(file.path),
@@ -468,7 +495,7 @@ class RustTimeline(
         inReplyToEventId: EventId?,
     ): Result<MediaUploadHandler> {
         Timber.tag(loggerTag).d("Sending file ${file.path.hash()}")
-        return sendAttachment(listOf(file)) {
+        return sendAttachment {
             inner.sendFile(
                 params = UploadParameters(
                     source = UploadSource.File(file.path),
@@ -527,7 +554,7 @@ class RustTimeline(
         waveform: List<Float>,
         inReplyToEventId: EventId?,
     ): Result<MediaUploadHandler> {
-        return sendAttachment(listOf(file)) {
+        return sendAttachment {
             inner.sendVoiceMessage(
                 params = UploadParameters(
                     source = UploadSource.File(file.path),
@@ -550,15 +577,7 @@ class RustTimeline(
         inReplyToEventId: EventId?,
     ): Result<MediaUploadHandler> {
         Timber.d("Sending gallery with ${items.size} items")
-        val allFiles = items.flatMap { item ->
-            when (item) {
-                is GalleryItemInfo.Image -> listOfNotNull(item.file, item.thumbnailFile)
-                is GalleryItemInfo.Video -> listOfNotNull(item.file, item.thumbnailFile)
-                is GalleryItemInfo.Audio -> listOf(item.file)
-                is GalleryItemInfo.MediaFile -> listOf(item.file)
-            }
-        }
-        return sendGalleryAttachment(allFiles) {
+        return sendGalleryAttachment {
             inner.sendGallery(
                 params = GalleryUploadParameters(
                     caption = caption,
@@ -573,9 +592,9 @@ class RustTimeline(
         }
     }
 
-    private fun sendGalleryAttachment(files: List<File>, handle: () -> org.matrix.rustcomponents.sdk.SendGalleryJoinHandle): Result<MediaUploadHandler> {
+    private fun sendGalleryAttachment(handle: () -> org.matrix.rustcomponents.sdk.SendGalleryJoinHandle): Result<MediaUploadHandler> {
         return runCatchingExceptions {
-            GalleryMediaUploadHandlerImpl(files, handle())
+            GalleryMediaUploadHandlerImpl(handle())
         }
     }
 
@@ -622,29 +641,32 @@ class RustTimeline(
         pollStartId: EventId,
         answers: List<String>
     ): Result<Unit> = withContext(dispatcher) {
+        // AGENT-PLATFORM (1.0.5): sent directly, never through the room's send queue, where a vote encryption refused stayed at its head
+        // unseen and every later message of the room waited behind it; a refusal comes back as its kind
         runCatchingExceptions {
-            inner.sendPollResponse(
+            inner.spiralSendPollResponse(
                 pollStartEventId = pollStartId.value,
                 answers = answers,
             )
-        }
+        }.mapFailure { it.toDirectSendException() }
     }
 
     override suspend fun endPoll(
         pollStartId: EventId,
         text: String
     ): Result<Unit> = withContext(dispatcher) {
+        // AGENT-PLATFORM (1.0.5): sent directly, as a vote is
         runCatchingExceptions {
-            inner.endPoll(
+            inner.spiralEndPoll(
                 pollStartEventId = pollStartId.value,
                 text = text,
             )
-        }
+        }.mapFailure { it.toDirectSendException() }
     }
 
-    private fun sendAttachment(files: List<File>, handle: () -> SendAttachmentJoinHandle): Result<MediaUploadHandler> {
+    private fun sendAttachment(handle: () -> SendAttachmentJoinHandle): Result<MediaUploadHandler> {
         return runCatchingExceptions {
-            MediaUploadHandlerImpl(files, handle())
+            MediaUploadHandlerImpl(handle())
         }
     }
 

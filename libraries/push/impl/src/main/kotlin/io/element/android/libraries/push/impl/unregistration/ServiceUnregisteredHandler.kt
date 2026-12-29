@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.push.impl.notifications.NotificationDisplayer
 import io.element.android.libraries.push.impl.notifications.factories.NotificationAccountParams
 import io.element.android.libraries.push.impl.notifications.factories.NotificationCreator
+import io.element.android.libraries.push.impl.notifications.spiral.spiralNotificationAccountLabel // AGENT-PLATFORM
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import kotlinx.coroutines.flow.first
 
@@ -34,12 +35,14 @@ class DefaultServiceUnregisteredHandler(
     override suspend fun handle(userId: UserId) {
         val color = enterpriseService.brandColorsFlow(userId).first()?.toArgb()
             ?: NotificationConfig.NOTIFICATION_ACCENT_COLOR
-        val hasMultipleAccounts = sessionStore.numberOfSessions() > 1
+        val sessions = sessionStore.getAllSessions() // AGENT-PLATFORM: every account's saved name, for the prefix (1.0.5, Q11)
+        val hasMultipleAccounts = sessions.size > 1
         val notification = notificationCreator.createUnregistrationNotification(
             NotificationAccountParams(
                 user = MatrixUser(userId),
                 color = color,
                 showSessionId = hasMultipleAccounts,
+                accountLabel = sessions.spiralNotificationAccountLabel(userId), // AGENT-PLATFORM (1.0.5, Q11)
             )
         )
         notificationDisplayer.displayUnregistrationNotification(notification)

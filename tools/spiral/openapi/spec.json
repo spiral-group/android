@@ -458,94 +458,6 @@
     ]
    }
   },
-  "/api/v1/agents/{agent_id}/verifications": {
-   "get": {
-    "tags": [
-     "verifications"
-    ],
-    "summary": "List non-terminal verification approvals for an agent.\nOwner-only.",
-    "operationId": "list_for_agent",
-    "parameters": [
-     {
-      "name": "agent_id",
-      "in": "path",
-      "description": "Agent id (UUIDv7)",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "format": "uuid"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Pending verification approvals",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/VerificationListResponse"
-        }
-       }
-      }
-     },
-     "400": {
-      "description": "Request could not be read (`/errors/validation-failed`): a path parameter does not parse",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Missing or invalid bearer token",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "Caller is not the agent's org owner",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Agent not found",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "500": {
-      "description": "Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer_auth": []
-     }
-    ]
-   }
-  },
   "/api/v1/agents/{id}": {
    "delete": {
     "tags": [
@@ -1197,7 +1109,7 @@
     "tags": [
      "agents"
     ],
-    "summary": "Ask the agent to join a Matrix room (must be invited or open\njoin). Records the membership in `agent_rooms` so the worker\nroutes messages in this room through this agent.",
+    "summary": "Ask the agent to join a Matrix room (must be invited or open\njoin). The join's member event records the membership in\n`agent_rooms`, so the worker routes messages in this room through\nthis agent.",
     "operationId": "join_room_handler",
     "parameters": [
      {
@@ -3201,6 +3113,132 @@
      },
      "500": {
       "description": "Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer_auth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/contacts/lookup": {
+   "post": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Which of the caller's contacts are on Spiral and allow being found.",
+    "operationId": "lookup_contacts",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LookupRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "The matches",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LookupResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Malformed JSON",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or invalid bearer token",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "No number of one's own (`/errors/phone-number-required`), or a service account or an agent (`/errors/phone-not-for-this-account`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "The body is over 64 KiB",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "Not JSON",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "More than 1000 hashes (`/errors/lookup-batch-too-large`), or a malformed hash (`/errors/invalid-request-body`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Today's quota is used up (`/errors/lookup-quota-reached`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "Internal error",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Phone numbers are not configured (`/errors/phone-link-unavailable`)",
       "content": {
        "application/problem+json": {
         "schema": {
@@ -6370,7 +6408,7 @@
     "tags": [
      "feed"
     ],
-    "summary": "Accept the current feed rules.",
+    "summary": "Accept the feed rules the app shows.",
     "operationId": "accept_rules",
     "requestBody": {
      "content": {
@@ -6414,7 +6452,7 @@
       }
      },
      "409": {
-      "description": "`/errors/feed-rules-not-accepted`: `version` is not the current rules (`rules_version` names it); the app's rules are outdated — ask the person to update Spiral",
+      "description": "`/errors/feed-rules-not-accepted`: `version` is not one the server knows; nothing was stored. `rules_version` names the oldest one that is enough to post: an app whose rules are older asks the person to update Spiral",
       "content": {
        "application/problem+json": {
         "schema": {
@@ -6835,7 +6873,7 @@
      "me"
     ],
     "summary": "Export the caller's account (GDPR Article 20 — data portability).",
-    "description": "Returns a structured JSON bundle: the tenant and one array per\ntable holding the caller's data — agents and their configs, voice\nsessions, transcripts, summaries, consent log, recording\npublications, voice and AI usage, the person's company spaces and their\nseats in other people's, approvals, the agents' action log,\nmemory, contact relationships, outreach targets, long flows, tools,\nAI-consent decisions, push devices, the hub read marker, invites and\ntheir redemptions, phrase resets, `gdpr_audit_log` rows and the\nvisitor messages an assistant under «Не отвечать» kept (decision 195,\nthe fields the notifications hub shows). Secrets\nare left out: invite tokens, LiveKit JWTs, recording encryption keys\n(and memory embeddings, derived numbers). Records a surviving row in\n`gdpr_audit_log` (`kind = gdpr_tenant_export`).",
+    "description": "Returns a structured JSON bundle: the tenant and one array per\ntable holding the caller's data — agents and their configs, voice\nsessions, transcripts, summaries, consent log, recording\npublications, voice and AI usage, the person's company spaces and their\nseats in other people's, approvals, the agents' action log,\nmemory, contact relationships, outreach targets, long flows, tools,\nAI-consent decisions, push devices, the hub read marker, invites and\ntheir redemptions, phrase resets, `gdpr_audit_log` rows and the\nvisitor messages an assistant under «Не отвечать» kept (decision 195,\nthe fields the notifications hub shows). Three more sections come from\noutside the platform's database, each `{ \"status\", \"data\" }`:\n`sign_in_identity` (the sign-in service: public sign-in keys, passkeys,\nthe Apple and Google links, the registration language, the accepted Terms\nversions), `sign_in_sessions` and `matrix_devices` (name, dates, last\nuse, IP address). `status` is `complete`, `truncated` (not every session:\nthere are more than one export reads, the newest are given, or the time ran\nout) or\n`unavailable` (the store did not answer: `data` is\nnull, the rest of the file stands). Secrets\nare left out: invite tokens, LiveKit JWTs, recording encryption keys,\npush keys, Apple's token\n(and memory embeddings, derived numbers). Records a surviving row in\n`gdpr_audit_log` (`kind = gdpr_tenant_export`).",
     "operationId": "export_me",
     "responses": {
      "200": {
@@ -7063,8 +7101,32 @@
     "tags": [
      "me"
     ],
-    "summary": "Who registered through the caller's invites, newest first (50 max).",
+    "summary": "Who registered through the caller's invites, newest first, in pages of at\nmost 50. Without parameters: the newest 50.",
     "operationId": "list_joined",
+    "parameters": [
+     {
+      "name": "cursor",
+      "in": "query",
+      "description": "`next_cursor` of the previous page; absent for the first.",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "description": "People a page, 1 to 50 (the default).",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "format": "int32",
+       "default": 50,
+       "maximum": 50,
+       "minimum": 1
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "People who joined through the caller's links",
@@ -7072,6 +7134,16 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/JoinedResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Malformed `cursor` or a `limit` outside 1–50 (`/errors/validation-failed`): start from the first page",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
         }
        }
       }
@@ -7304,7 +7376,7 @@
     ],
     "responses": {
      "200": {
-      "description": "Needs-action union + activity page",
+      "description": "Needs-action section + activity page",
       "content": {
        "application/json": {
         "schema": {
@@ -7492,6 +7564,415 @@
      },
      "500": {
       "description": "Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer_auth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/me/phone": {
+   "get": {
+    "tags": [
+     "me"
+    ],
+    "summary": "The caller's phone number (a mask) and today's lookup quota.",
+    "operationId": "get_phone",
+    "responses": {
+     "200": {
+      "description": "The caller's number, or `phone: null`",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or invalid bearer token",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "A service account or an agent (`/errors/phone-not-for-this-account`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "Internal error",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer_auth": []
+     }
+    ]
+   },
+   "delete": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Remove the caller's phone number for good. `204` also when there was\nnone.",
+    "operationId": "delete_phone",
+    "responses": {
+     "204": {
+      "description": "No number on the account now"
+     },
+     "401": {
+      "description": "Missing or invalid bearer token",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "A service account or an agent (`/errors/phone-not-for-this-account`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "Internal error",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer_auth": []
+     }
+    ]
+   },
+   "patch": {
+    "tags": [
+     "me"
+    ],
+    "summary": "«Don't show me»: whether people who have the number find the caller.",
+    "operationId": "patch_phone",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PatchPhoneRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "The number after the change",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Malformed JSON",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or invalid bearer token",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "A service account or an agent (`/errors/phone-not-for-this-account`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No number on the account (`/errors/phone-not-found`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "Not JSON",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "The body does not fit the schema. `/errors/invalid-request-body`: the body is JSON but does not fit the schema; `detail` names the field and what was expected",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "Internal error",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer_auth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/me/phone-link": {
+   "post": {
+    "tags": [
+     "me"
+    ],
+    "summary": "A one-time link to add or replace the caller's phone number. Issuing a\nnew link retires the previous unused one.",
+    "operationId": "create_phone_link",
+    "responses": {
+     "200": {
+      "description": "A one-time add-a-number link",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneLinkResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or invalid bearer token",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "A service account or an agent (`/errors/phone-not-for-this-account`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No account for this caller yet",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "Internal error",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Phone numbers are not configured (`/errors/phone-link-unavailable`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer_auth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/me/phone/complete": {
+   "post": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Finish adding a phone number: the code from the page's return link, sent\nby the app that asked for the link.",
+    "operationId": "complete_phone",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CompletePhoneRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Finished. The same code sent again by the same account answers the same and changes nothing",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CompletePhoneResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Malformed JSON",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or invalid bearer token",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The link was started by another account (`/errors/phone-link-other-account`; it is dead now), or a service account or an agent (`/errors/phone-not-for-this-account`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "No number waits behind this code: unknown, past its ten minutes, or refused (`/errors/phone-link-expired`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "Not JSON",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "The body does not fit the schema. `/errors/invalid-request-body`: the body is JSON but does not fit the schema; `detail` names the field and what was expected",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Ten tries in ten minutes (`/errors/too-many-requests`)",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "Internal error; send the same code again",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Phone numbers are off (`/errors/phone-link-unavailable`), or the tries could not be counted (`/errors/service-unavailable`; send the same code again)",
       "content": {
        "application/problem+json": {
         "schema": {
@@ -7881,7 +8362,7 @@
      "sync"
     ],
     "summary": "The app's change stream over Server-Sent Events.",
-    "description": "Events: `ready` (`SyncReady`, first), `changes` (`SyncChanges`, with\n`id:` = its position), `limited` (`SyncLimited`). Resume with\n`Last-Event-ID` or `since` (the header wins). The server ends a stream\nafter 30 minutes and at shutdown: resume at once. Keepalive comments\nevery 15 s. `Accept-Language` picks the translation `feed.post_published`\nannounces by the rule Latest uses (`feed::reader_language`), so the two\nnever disagree; without it, English.",
+    "description": "Events: `ready` (`SyncReady`, first), `changes` (`SyncChanges`, with\n`id:` = its position), `limited` (`SyncLimited`). Resume with\n`Last-Event-ID` or `since` (the header wins). The server ends a stream\nafter 30 minutes and at shutdown: resume at once. Keepalive comments\nevery 8 s. `Accept-Language` picks the translation `feed.post_published`\nannounces by the rule Latest uses (`feed::reader_language`), so the two\nnever disagree; without it, English.",
     "operationId": "get_sync",
     "parameters": [
      {
@@ -8048,320 +8529,6 @@
      },
      "404": {
       "description": "User not found",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "500": {
-      "description": "Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer_auth": []
-     }
-    ]
-   }
-  },
-  "/api/v1/verifications/{id}": {
-   "get": {
-    "tags": [
-     "verifications"
-    ],
-    "summary": "Fetch one verification approval (with emojis if the SAS flow\nhas reached the Key phase). Owner-only.",
-    "operationId": "fetch_detail",
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "description": "Verification approval id (UUIDv7)",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "format": "uuid"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Verification approval",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/VerificationApprovalResponse"
-        }
-       }
-      }
-     },
-     "400": {
-      "description": "Request could not be read (`/errors/validation-failed`): a path parameter does not parse",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Missing or invalid bearer token",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "Caller is not the agent's org owner",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Verification approval not found",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "500": {
-      "description": "Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer_auth": []
-     }
-    ]
-   }
-  },
-  "/api/v1/verifications/{id}/confirm": {
-   "post": {
-    "tags": [
-     "verifications"
-    ],
-    "summary": "Confirm a verification: the owner has compared SAS emojis with\nthe requester out-of-band and accepts. Calls `Sas::confirm()`\non the live `OlmMachine`, dispatches MAC + signature uploads,\nmoves the row to `AwaitingRemoteDone`.",
-    "operationId": "confirm_handler",
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "description": "Verification approval id (UUIDv7)",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "format": "uuid"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ConfirmRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "description": "Confirmed; row moved to awaiting_remote_done",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/VerificationApprovalResponse"
-        }
-       }
-      }
-     },
-     "400": {
-      "description": "Request could not be read (`/errors/validation-failed`): the body is not valid JSON, or a path parameter does not parse",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Missing or invalid bearer token",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "Caller is not the agent's org owner",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Verification approval not found",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "409": {
-      "description": "Verification request no longer active on the machine side",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "415": {
-      "description": "Request body is not `Content-Type: application/json` (`/errors/unsupported-media-type`)",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Missing comparison_acknowledged, wrong state, or SAS not yet ready. `/errors/invalid-request-body`: the body is JSON but does not fit the schema; `detail` names the field and what was expected",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "500": {
-      "description": "Internal server error (`/errors/internal`): something the request depends on failed; the `detail` says no more",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer_auth": []
-     }
-    ]
-   }
-  },
-  "/api/v1/verifications/{id}/reject": {
-   "post": {
-    "tags": [
-     "verifications"
-    ],
-    "summary": "Reject a verification: owner explicitly declines (or compared\nemojis don't match). Calls `VerificationRequest::cancel()` on\nthe live machine, moves the row to `Cancelled{User}`.",
-    "operationId": "reject_handler",
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "description": "Verification approval id (UUIDv7)",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "format": "uuid"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Rejected; row moved to cancelled",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/VerificationApprovalResponse"
-        }
-       }
-      }
-     },
-     "400": {
-      "description": "Request could not be read (`/errors/validation-failed`): a path parameter does not parse",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Missing or invalid bearer token",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "Caller is not the agent's org owner",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Verification approval not found",
-      "content": {
-       "application/problem+json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProblemDetails"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Wrong state (not pending_owner)",
       "content": {
        "application/problem+json": {
         "schema": {
@@ -9287,7 +9454,7 @@
     "properties": {
      "version": {
       "type": "string",
-      "description": "The rules version the person read and accepted: the app's built-in\nversion, which must be the server's current one.",
+      "description": "The rules version the person read and accepted: the app's built-in\nversion. It must be one the server knows: the one it names in\n`rules_version`, or the newest.",
       "example": "2026-10-27"
      }
     }
@@ -9331,7 +9498,7 @@
      },
      "input_redacted": {
       "type": "object",
-      "description": "Redacted input bundle per the capability's `AuditRedaction`\nrule. Body / suggestion fields land here as\n`{\"sha256\":..., \"len\":...}`; IDs and structural fields are\nverbatim."
+      "description": "Redacted input bundle per the capability's `AuditRedaction`\nrule. A note's or a query's text lands here as\n`{\"sha256\":..., \"len\":...}`, a reply's not at all; IDs and\nstructural fields are verbatim."
      },
      "long_flow_id": {
       "type": "string",
@@ -9359,7 +9526,7 @@
      },
      "reasoning_summary": {
       "type": "string",
-      "description": "Free-text reasoning trace emitted by the strategy. Capped at\n512 chars by domain layer."
+      "description": "Where the proposal came from, for a person reading the log;\nnever what the model wrote beside a tool call. Capped at\n512 chars by domain layer."
      },
      "resolved_at": {
       "type": [
@@ -10001,7 +10168,7 @@
    },
    "ApprovalListResponse": {
     "type": "object",
-    "description": "Renamed S146 from `ListResponse` → `ApprovalListResponse` to\navoid an OpenAPI schema name collision with `verifications::\nListResponse`. swift-openapi-generator's idiomatic naming\nfolds both to `Components.Schemas.ListResponse` and picks one\narbitrarily, which breaks codegen consumers. Per-module\nprefixing is the boring fix and matches the rest of the\n`<Resource>Response` convention already used here.",
+    "description": "Prefixed with its resource, not a bare `ListResponse`: OpenAPI schema\nnames are global, and swift-openapi-generator folds two modules'\n`ListResponse` into one, picked arbitrarily.",
     "required": [
      "items"
     ],
@@ -10565,14 +10732,30 @@
      }
     }
    },
-   "ConfirmRequest": {
+   "CompletePhoneRequest": {
     "type": "object",
-    "description": "Confirm body. `comparison_acknowledged` **must** be `true` — this\nis the strict-SAS gate documented in the design doc.",
+    "description": "`POST /me/phone/complete`.",
+    "required": [
+     "code"
+    ],
     "properties": {
-     "comparison_acknowledged": {
-      "type": "boolean",
-      "description": "Must be `true`. Explicit owner consent — required gate\nbefore signing on behalf of the agent.",
-      "example": true
+     "code": {
+      "type": "string",
+      "description": "The `code` of the page's return link, as it came."
+     }
+    },
+    "additionalProperties": false
+   },
+   "CompletePhoneResponse": {
+    "type": "object",
+    "description": "`POST /me/phone/complete`'s answer.",
+    "required": [
+     "result"
+    ],
+    "properties": {
+     "result": {
+      "type": "string",
+      "description": "`linked`: the number is on the caller's account (added, replaced,\nconfirmed again, or moved here). `taken`: it came to another account\nless than 7 days ago and cannot move yet; nothing changed. Re-read\n`GET /me/phone` for any other value."
      }
     }
    },
@@ -10636,7 +10819,6 @@
      "action_log_entries_scrubbed",
      "session_controls_scrubbed",
      "invite_redemptions_scrubbed",
-     "verifications",
      "tool_scopes_rewritten",
      "tools_turned_off"
     ],
@@ -10705,12 +10887,6 @@
       "type": "integer",
       "format": "int32",
       "description": "Lines the contact spoke in the agents' calls.",
-      "minimum": 0
-     },
-     "verifications": {
-      "type": "integer",
-      "format": "int32",
-      "description": "Device verifications the contact requested of the agents, deleted.",
       "minimum": 0
      }
     }
@@ -11369,23 +11545,6 @@
      }
     }
    },
-   "EmojiResponse": {
-    "type": "object",
-    "required": [
-     "glyph",
-     "description"
-    ],
-    "properties": {
-     "description": {
-      "type": "string",
-      "description": "Human-readable label (e.g. `\"Dog\"`)."
-     },
-     "glyph": {
-      "type": "string",
-      "description": "Single emoji character (e.g. `🐶`)."
-     }
-    }
-   },
    "EnqueueItemOutcome": {
     "oneOf": [
      {
@@ -11614,7 +11773,7 @@
       "items": {
        "$ref": "#/components/schemas/FeedAuthor"
       },
-      "description": "Who did it, newest first: up to three people of a like group (\"Taras\nand 3 others\"), the comment's author. Never empty."
+      "description": "Who did it, newest first: up to three people of a like group (\"Victor\nand 3 others\"), the comment's author. Never empty."
      },
      "at": {
       "type": "string",
@@ -12273,7 +12432,7 @@
      },
      "pinned": {
       "$ref": "#/components/schemas/FeedPost",
-      "description": "The pinned rules post (D-P1): on the first page of Latest only,\nwhile one is pinned and the caller may see it. Show it on top, once:\nit may also be in `items` (dedupe by `id`)."
+      "description": "Spiral's pinned post (D-P1): on the first page of Latest only,\nwhile one is pinned and the caller may see it. Show it on top, once:\nit may also be in `items` (dedupe by `id`)."
      }
     }
    },
@@ -12476,11 +12635,11 @@
      },
      "rules_accepted": {
       "type": "boolean",
-      "description": "They accepted `rules_version`; posting answers `409\n/errors/feed-rules-not-accepted` otherwise."
+      "description": "They accepted `rules_version` or newer rules; posting answers `409\n/errors/feed-rules-not-accepted` otherwise."
      },
      "rules_version": {
       "type": "string",
-      "description": "The current feed rules version.",
+      "description": "The oldest feed rules version that is enough to post. Newer ones may\nbe accepted too.",
       "example": "2026-10-27"
      },
      "suspended_until": {
@@ -12510,38 +12669,6 @@
      },
      "liked": {
       "type": "boolean"
-     }
-    }
-   },
-   "FlowIdResponse": {
-    "type": "object",
-    "description": "Flattened flow id. `kind` is `in_room` or `to_device`;\neither `room_id` + `event_id` or `transaction_id` is populated.",
-    "required": [
-     "kind"
-    ],
-    "properties": {
-     "event_id": {
-      "type": [
-       "string",
-       "null"
-      ]
-     },
-     "kind": {
-      "type": "string",
-      "description": "`in_room` (Megolm room) or `to_device` (Olm to-device).",
-      "example": "in_room"
-     },
-     "room_id": {
-      "type": [
-       "string",
-       "null"
-      ]
-     },
-     "transaction_id": {
-      "type": [
-       "string",
-       "null"
-      ]
      }
     }
    },
@@ -12598,11 +12725,16 @@
      },
      "max_uses": {
       "type": "integer",
-      "format": "int32"
+      "format": "int32",
+      "description": "Seats in all, never below `used`: an app may draw `max_uses - used`\nfree ones. Ten, or `used` when the limit was put back after more\npeople came (the link is full); for an unlimited link `used` + 10.\nRead `unlimited` first."
      },
      "token": {
       "type": "string",
       "description": "Opaque token; the last path segment of `url`."
+     },
+     "unlimited": {
+      "type": "boolean",
+      "description": "The link takes any number of people: ignore `max_uses`."
      },
      "url": {
       "type": "string",
@@ -12706,7 +12838,20 @@
       "type": "array",
       "items": {
        "$ref": "#/components/schemas/JoinedEntry"
-      }
+      },
+      "description": "Newest first."
+     },
+     "next_cursor": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "Pass back as `cursor` for the next (older) page; null at the end."
+     },
+     "total": {
+      "type": "integer",
+      "format": "int64",
+      "description": "Everyone who joined and still has an account: the length of the\nwhole list, on every page."
      }
     }
    },
@@ -12853,24 +12998,107 @@
      }
     }
    },
+   "LookupMatch": {
+    "type": "object",
+    "description": "One match.",
+    "required": [
+     "hash",
+     "user_id"
+    ],
+    "properties": {
+     "hash": {
+      "type": "string",
+      "description": "The hash as sent."
+     },
+     "user_id": {
+      "type": "string",
+      "description": "Who has that number and allows being found."
+     }
+    }
+   },
+   "LookupRequest": {
+    "type": "object",
+    "description": "`POST /contacts/lookup`.",
+    "required": [
+     "hashes"
+    ],
+    "properties": {
+     "hashes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "1–1000 hashes: `base64url_nopad(SHA-256(\"spiral-phone-hash:v1:\" ‖\nE.164))`, 43 characters each. Duplicates count once."
+     }
+    },
+    "additionalProperties": false
+   },
+   "LookupResponse": {
+    "type": "object",
+    "description": "`POST /contacts/lookup`'s answer.",
+    "required": [
+     "matches",
+     "remaining_today",
+     "resets_at"
+    ],
+    "properties": {
+     "matches": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/LookupMatch"
+      },
+      "description": "Only people who have the number, allow being found, are not the\ncaller, and are not deactivated, a service account or an agent. A\nhash with no match is absent."
+     },
+     "remaining_today": {
+      "type": "integer",
+      "format": "int32",
+      "description": "Hashes left today.",
+      "minimum": 0
+     },
+     "resets_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The next UTC midnight."
+     }
+    }
+   },
+   "LookupStatus": {
+    "type": "object",
+    "description": "Whether the caller may look contacts up now, and how much is left.",
+    "required": [
+     "allowed",
+     "remaining_today",
+     "resets_at"
+    ],
+    "properties": {
+     "allowed": {
+      "type": "boolean",
+      "description": "The caller has a number of their own and is not deactivated."
+     },
+     "remaining_today": {
+      "type": "integer",
+      "format": "int32",
+      "description": "Hashes left today: the smaller of the account's and its number's.",
+      "minimum": 0
+     },
+     "resets_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The next UTC midnight."
+     }
+    }
+   },
    "NeedsActionSection": {
     "type": "object",
     "description": "Pinned \"Needs action\" section — every pending item the owner can\ncurrently decide on, one array per family. Newest first within\neach family.",
     "required": [
-     "approvals",
-     "verifications"
+     "approvals"
     ],
     "properties": {
      "approvals": {
       "type": "array",
       "items": {
        "$ref": "#/components/schemas/ApprovalResponse"
-      }
-     },
-     "verifications": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/VerificationApprovalResponse"
       }
      }
     }
@@ -13035,6 +13263,20 @@
      }
     }
    },
+   "PatchPhoneRequest": {
+    "type": "object",
+    "description": "`PATCH /me/phone`.",
+    "required": [
+     "discoverable"
+    ],
+    "properties": {
+     "discoverable": {
+      "type": "boolean",
+      "description": "Whether people who have the number find the caller."
+     }
+    },
+    "additionalProperties": false
+   },
    "PersonaPatchBody": {
     "type": "object",
     "description": "Partial persona patch — the wire mirror of `AgentPersonaEdit` with\nevery field optional. Present fields are validated against the exact\npublished bounds (`AgentPersonaEdit`'s schemars annotations).",
@@ -13070,6 +13312,102 @@
       ],
       "description": "Decision 194 — what the assistant does in a one-to-one chat with\nsomeone who is not its owner and whom the owner has not approved:\n`ask_first` (default: it drafts, the owner decides), `reply` (it\nanswers; moderation and the budget still apply), `off` (no model\ncall; the person is told once that the message went to the owner,\nwho finds it in `GET /me/notifications` `visitor_messages`).\nBlocked people are ignored and approved ones answered under every\npolicy; group rooms are not affected.",
       "example": "ask_first"
+     }
+    }
+   },
+   "PhoneLinkResponse": {
+    "type": "object",
+    "description": "Where the app sends the person to add a phone number.",
+    "required": [
+     "url",
+     "return_nonce"
+    ],
+    "properties": {
+     "return_nonce": {
+      "type": "string",
+      "description": "The `nonce` both returns carry: base64url without padding (43\ncharacters) of SHA-256 over `spiral-return-nonce:v1:` followed by\nthe `ticket` query value of `url`. It tells the app which flow, and\nso which account, a return is for; it proves nothing. A `code` with\nan unknown nonce is sent all the same, with the account on screen."
+     },
+     "url": {
+      "type": "string",
+      "description": "The identity page that verifies a number. Open it in\n`ASWebAuthenticationSession` or a Custom Tab, never a WebView. It\nends at `https://<public host>/phone/linked` with the answer in the\nfragment: `#code=…&nonce=…` to finish with\n(`POST /me/phone/complete`), or `#result=cancelled&nonce=…`. Single\nuse, 15 minutes."
+     }
+    }
+   },
+   "PhoneResponse": {
+    "type": "object",
+    "description": "`GET /me/phone`.",
+    "required": [
+     "available",
+     "reconfirm_needed",
+     "lookup"
+    ],
+    "properties": {
+     "available": {
+      "type": "boolean",
+      "description": "Phone numbers are configured on this server. `false`: hide «Phone\nnumber» and «Already on Spiral»."
+     },
+     "lookup": {
+      "$ref": "#/components/schemas/LookupStatus"
+     },
+     "phone": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "$ref": "#/components/schemas/PhoneView",
+        "description": "The caller's number, or `null`."
+       }
+      ]
+     },
+     "reconfirm_needed": {
+      "type": "boolean",
+      "description": "`true` when the server removed the caller's number in a pepper\nrotation (ADR-0100 § 2) and they have not added one since: the app\nmay ask them to confirm their number again. Always `false` while\n`phone` is set."
+     }
+    }
+   },
+   "PhoneView": {
+    "type": "object",
+    "description": "The caller's number as Settings shows it. The number itself is never\nreturned: it is not stored.",
+    "required": [
+     "display",
+     "calling_code",
+     "last_digits",
+     "discoverable",
+     "verified_at",
+     "verified_via"
+    ],
+    "properties": {
+     "calling_code": {
+      "type": "string",
+      "description": "The country calling code, digits only (`380`)."
+     },
+     "discoverable": {
+      "type": "boolean",
+      "description": "Whether people who have the number find the caller."
+     },
+     "display": {
+      "type": "string",
+      "description": "The mask to show as is: `+380 ••••••• 67`."
+     },
+     "last_digits": {
+      "type": "string",
+      "description": "The number's last two digits."
+     },
+     "region": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "ISO 3166 alpha-2 (`UA`), when known: the default region for\nnormalising contacts written without a country code."
+     },
+     "verified_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "verified_via": {
+      "type": "string",
+      "description": "`telegram` | `sms` | `stub` (dev and staging). Show the number\nwithout the channel for any other value."
      }
     }
    },
@@ -13133,6 +13471,16 @@
       ],
       "description": "RFC 7807 `instance`: a URI for this occurrence. Optional; this\nserver does not send it today."
      },
+     "max_batch": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int32",
+      "description": "Extension member, sent with `/errors/lookup-batch-too-large` only:\nthe most hashes one lookup takes.",
+      "example": 1000,
+      "minimum": 0
+     },
      "pause_until": {
       "type": [
        "string",
@@ -13155,7 +13503,7 @@
        "null"
       ],
       "description": "Extension member, sent with `/errors/recording-covered` only: the\nMXID of the assistant that records the call, or null.",
-      "example": "@assistant-olena:example.org"
+      "example": "@assistant-peggy:example.org"
      },
      "recording_owner": {
       "type": [
@@ -13163,7 +13511,25 @@
        "null"
       ],
       "description": "Extension member, sent with `/errors/recording-covered` only: the\nMXID of that assistant's owner, or null.",
-      "example": "@olena:example.org"
+      "example": "@peggy:example.org"
+     },
+     "remaining": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int32",
+      "description": "Extension member, sent with `/errors/lookup-quota-reached` only: how\nmany hashes may still be sent today.",
+      "example": 120,
+      "minimum": 0
+     },
+     "resets_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "Extension member, sent with `/errors/lookup-quota-reached` only:\nwhen the day's quota resets (the next UTC midnight, RFC 3339)."
      },
      "room_kind": {
       "type": [
@@ -13178,7 +13544,7 @@
        "string",
        "null"
       ],
-      "description": "Extension member, sent with `/errors/feed-rules-not-accepted` only:\nthe feed rules version to accept (`POST /api/v1/feed/rules/accept`).\nAn app whose built-in rules are older asks the person to update.",
+      "description": "Extension member, sent with `/errors/feed-rules-not-accepted` only:\nthe oldest feed rules version that is enough to post. An app whose\nbuilt-in rules are older asks the person to update; any other accepts\nits own version (`POST /api/v1/feed/rules/accept`).",
       "example": "2026-10-27"
      },
      "status": {
@@ -13407,6 +13773,12 @@
       "type": "integer",
       "format": "int32",
       "description": "The person's company-space memberships, in any space, deleted.",
+      "minimum": 0
+     },
+     "phone_numbers": {
+      "type": "integer",
+      "format": "int32",
+      "description": "The person's phone number (a keyed hash and a mask), deleted.\nAlways sent; a client must tolerate its absence from an older server\n(not required for the feed counters' reason, below).",
       "minimum": 0
      },
      "push_devices": {
@@ -14071,115 +14443,6 @@
      }
     }
    },
-   "VerificationApprovalResponse": {
-    "type": "object",
-    "description": "Client-facing shape. Mirrors [`VerificationApproval`] but flattens\n`FlowId` into wire-friendly scalars and renders state / cancel\ncode as strings (vs the domain enums). Stable on the wire — we\nversion this struct if we ever need to break it.",
-    "required": [
-     "id",
-     "agent_id",
-     "owner_user_id",
-     "requester_user_id",
-     "flow_id",
-     "state",
-     "created_at",
-     "deadline_at"
-    ],
-    "properties": {
-     "agent_id": {
-      "type": "string",
-      "format": "uuid"
-     },
-     "cancel_code": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "description": "Set when state is `cancelled`. RFC-spec cancel-code string."
-     },
-     "created_at": {
-      "type": "string",
-      "format": "date-time"
-     },
-     "deadline_at": {
-      "type": "string",
-      "format": "date-time"
-     },
-     "decided_at": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "format": "date-time"
-     },
-     "decided_by": {
-      "type": [
-       "string",
-       "null"
-      ]
-     },
-     "emojis": {
-      "type": [
-       "array",
-       "null"
-      ],
-      "items": {
-       "$ref": "#/components/schemas/EmojiResponse"
-      }
-     },
-     "emojis_ready_at": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "format": "date-time"
-     },
-     "flow_id": {
-      "$ref": "#/components/schemas/FlowIdResponse"
-     },
-     "id": {
-      "type": "string",
-      "format": "uuid"
-     },
-     "owner_user_id": {
-      "type": "string"
-     },
-     "requester_device_id": {
-      "type": [
-       "string",
-       "null"
-      ]
-     },
-     "requester_user_id": {
-      "type": "string"
-     },
-     "shown_to_owner_at": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "format": "date-time"
-     },
-     "state": {
-      "type": "string",
-      "description": "Domain state tag (`pending_dh_exchange` / `pending_owner` /\n`awaiting_remote_done` / `confirmed` / `cancelled`)."
-     }
-    }
-   },
-   "VerificationListResponse": {
-    "type": "object",
-    "description": "Renamed S146 alongside `approvals::ApprovalListResponse` to\navoid OpenAPI schema name collision (see that doc-comment).",
-    "required": [
-     "items"
-    ],
-    "properties": {
-     "items": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/VerificationApprovalResponse"
-      }
-     }
-    }
-   },
    "VisitorMessageResponse": {
     "type": "object",
     "description": "Decisions 194, 196 — an entry a personal assistant kept for its owner\nabout someone it does not answer: a message (under «Не отвечать»; no\nmodel read it, the person was told once that it went to the owner), or\na missed call (under «Спрашивать меня» or «Не отвечать», from a person\nthe owner has not approved).",
@@ -14655,10 +14918,6 @@
    "description": "Public profile lookup (marketplace seed)"
   },
   {
-   "name": "verifications",
-   "description": "Owner-proxied cross-signing verification"
-  },
-  {
    "name": "operator-voice-sessions",
    "description": "OPERATOR/INTERNAL — voice session lifecycle; not part of the iOS client contract (Brief 0038 decision 3)"
   },
@@ -14668,7 +14927,7 @@
   },
   {
    "name": "notifications",
-   "description": "Notifications hub (Brief 0041, ADR-0054) — needs-action union + activity feed + last-seen marker + unified SSE stream"
+   "description": "Notifications hub (Brief 0041, ADR-0054) — needs-action section + activity feed + last-seen marker"
   },
   {
    "name": "waitlist",
@@ -14688,8 +14947,9 @@
   }
  ],
  "x-spiral-source": {
-  "commit": "2581e0b2",
-  "operations": 131,
-  "admin_operations_left_out": 38
+  "commit": "ab07e069",
+  "operations": 136,
+  "admin_operations_left_out": 41,
+  "withdrawn_operations_left_out": 0
  }
 }

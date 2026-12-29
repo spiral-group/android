@@ -20,9 +20,7 @@ import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.AgentKind
 import io.element.android.libraries.agents.api.model.AgentLifecycle
 import io.element.android.libraries.agents.api.model.AgentRoomTool
-import io.element.android.libraries.agents.api.model.AgentVerificationState
 import io.element.android.libraries.agents.api.model.ApprovalState
-import io.element.android.libraries.agents.api.model.NeedsActionItem
 import io.element.android.libraries.agents.api.model.TextBounds
 import io.element.android.libraries.agents.api.model.UsageCategory
 import io.element.android.libraries.agents.api.model.UsagePause
@@ -41,7 +39,6 @@ import io.element.android.libraries.agents.impl.aBlockedContactResponse
 import io.element.android.libraries.agents.impl.aCardResponse
 import io.element.android.libraries.agents.impl.aDetailResponse
 import io.element.android.libraries.agents.impl.aTime
-import io.element.android.libraries.agents.impl.aVerificationResponse
 import io.element.android.libraries.agents.impl.aVisitorMessageResponse
 import io.element.android.libraries.agents.impl.anActivityEntry
 import io.element.android.libraries.agents.impl.anApprovalResponse
@@ -68,7 +65,6 @@ class AgentsMappingTest {
         assertThat(detail.persona?.tone).isEqualTo("Calm")
 
         assertThat(anApprovalResponse(state = ApprovalStateResponse.Unknown("snoozed")).toApproval().state).isEqualTo(ApprovalState.Unknown("snoozed"))
-        assertThat(aVerificationResponse(state = "made_up").toVerification().state).isEqualTo(AgentVerificationState.Unknown)
         assertThat(anActivityEntry("r", outcome = "made_up").toRow().outcome).isEqualTo(ActivityOutcome.Other)
         val visitors = someNotifications(visitors = listOf(aVisitorMessageResponse(kind = "made_up"))).toNeedsAction().visitors
         assertThat(visitors.single().kind).isEqualTo(VisitorMessageKind.Other)
@@ -149,34 +145,20 @@ class AgentsMappingTest {
     }
 
     @Test
-    fun `only seven emojis are compared`() {
-        assertThat(aVerificationResponse(emojiCount = 7).toVerification().state).isInstanceOf(AgentVerificationState.Review::class.java)
-        for (count in listOf(null, 0, 6, 8)) {
-            assertThat(aVerificationResponse(emojiCount = count).toVerification().state).isEqualTo(AgentVerificationState.Waiting)
-        }
-        assertThat(aVerificationResponse(state = "pending_dh_exchange").toVerification().state).isEqualTo(AgentVerificationState.Waiting)
-        assertThat(aVerificationResponse(state = "cancelled", cancelCode = "m.user").toVerification().state)
-            .isEqualTo(AgentVerificationState.Cancelled("m.user"))
-        assertThat(aVerificationResponse(state = "confirmed").toVerification().state.isTerminal).isTrue()
-        assertThat(aVerificationResponse(state = "awaiting_remote_done").toVerification().state.isTerminal).isFalse()
-    }
-
-    @Test
     fun `what waits is newest first, and a hub's page and a badge's read of one moment are one value`() {
-        val approval = anApprovalResponse(createdAt = aTime)
-        val verification = aVerificationResponse(createdAt = aTime + 1.hours)
+        val older = anApprovalResponse(id = "a1", createdAt = aTime)
+        val newer = anApprovalResponse(id = "a2", createdAt = aTime + 1.hours)
         val visitor = aVisitorMessageResponse()
         val hub = someNotifications(
-            approvals = listOf(approval),
-            verifications = listOf(verification),
+            approvals = listOf(older, newer),
             visitors = listOf(visitor),
             activity = listOf(anActivityEntry("row")),
             nextCursor = "next",
             unseenCount = 4,
         ).toNeedsAction()
-        val badge = someNotifications(listOf(approval), listOf(verification), listOf(visitor)).toNeedsAction()
+        val badge = someNotifications(listOf(older, newer), listOf(visitor)).toNeedsAction()
         assertThat(hub).isEqualTo(badge)
-        assertThat(hub.items.map { it is NeedsActionItem.VerificationRequest }).containsExactly(true, false).inOrder()
+        assertThat(hub.approvals.map { it.id.value }).containsExactly("a2", "a1").inOrder()
     }
 
     @Test

@@ -36,6 +36,7 @@ import io.element.android.features.roomtools.impl.kinds.ToolKindsNode
 import io.element.android.features.roomtools.impl.pickers.LanguagePickerNode
 import io.element.android.features.roomtools.impl.pickers.MemberPickerNode
 import io.element.android.features.roomtools.impl.sheet.ToolsSheetNode
+import io.element.android.features.spiralcall.api.CallTranslationToolEntryPoint
 import io.element.android.libraries.agents.api.AgentsStore
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.tools.RoomToolKind
@@ -60,6 +61,7 @@ class RoomToolsFlowNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val aiConsentEntryPoint: AiConsentEntryPoint,
+    private val callTranslationToolEntryPoint: CallTranslationToolEntryPoint,
     private val room: JoinedRoom,
     private val store: AgentsStore,
 ) : BaseFlowNode<RoomToolsFlowNode.NavTarget>(
@@ -86,6 +88,10 @@ class RoomToolsFlowNode(
         /** [toolId] for an edit. */
         @Parcelize
         data class Form(val agentId: AgentId, val kind: RoomToolKind, val toolId: String?) : NavTarget
+
+        /** The chat's call translation, a page of its own, for a new one and an edit alike: it reads which of the person's agents has it. */
+        @Parcelize
+        data class CallTranslation(val agentId: AgentId) : NavTarget
 
         @Parcelize
         data class Detail(val agentId: AgentId, val key: String) : NavTarget
@@ -117,6 +123,11 @@ class RoomToolsFlowNode(
             listOf(toolsRoom, ToolKindsNode.Inputs(navTarget.agentId), ToolKindsNode.Callback { kind -> openForm(navTarget.agentId, kind, toolId = null) }),
         )
         is NavTarget.Form -> formNode(navTarget, buildContext)
+        is NavTarget.CallTranslation -> callTranslationToolEntryPoint.createNode(
+            parentNode = this,
+            buildContext = buildContext,
+            params = CallTranslationToolEntryPoint.Params(navTarget.agentId, room.roomId),
+        )
         is NavTarget.Detail -> createNode<ToolDetailNode>(
             buildContext,
             listOf(ToolDetailNode.Inputs(navTarget.agentId, navTarget.key), ToolDetailNode.Callback(::openProfile)),
@@ -186,11 +197,7 @@ class RoomToolsFlowNode(
         override fun openProfile(userId: UserId) = this@RoomToolsFlowNode.openProfile(userId)
     }
 
-    private fun openForm(agentId: AgentId, kind: RoomToolKind, toolId: String?) {
-        // Call translation isn't in this version (AD38): no form opens for it
-        if (kind == RoomToolKind.LiveTranslate) return
-        backstack.push(NavTarget.Form(agentId, kind, toolId))
-    }
+    private fun openForm(agentId: AgentId, kind: RoomToolKind, toolId: String?) = backstack.push(formTarget(agentId, kind, toolId))
 
     private fun openProfile(userId: UserId) = callback.navigateToProfile(userId)
 
@@ -203,10 +210,11 @@ class RoomToolsFlowNode(
 internal fun RoomToolsTarget.toNavTarget(): RoomToolsFlowNode.NavTarget = when (this) {
     RoomToolsTarget.Sheet -> RoomToolsFlowNode.NavTarget.Sheet
     is RoomToolsTarget.Kinds -> RoomToolsFlowNode.NavTarget.Kinds(agentId)
-    // Call translation isn't in this version (AD38): its form never opens, whatever the way in
-    is RoomToolsTarget.NewTool -> if (kind == RoomToolKind.LiveTranslate) {
-        RoomToolsFlowNode.NavTarget.Kinds(agentId)
-    } else {
-        RoomToolsFlowNode.NavTarget.Form(agentId, kind, toolId = null)
-    }
+    is RoomToolsTarget.NewTool -> formTarget(agentId, kind, toolId = null)
+}
+
+/** What opens for a tool of [kind]: its form, or the call translation's own page. */
+private fun formTarget(agentId: AgentId, kind: RoomToolKind, toolId: String?): RoomToolsFlowNode.NavTarget = when (kind) {
+    RoomToolKind.LiveTranslate -> RoomToolsFlowNode.NavTarget.CallTranslation(agentId)
+    else -> RoomToolsFlowNode.NavTarget.Form(agentId, kind, toolId)
 }

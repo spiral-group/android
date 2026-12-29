@@ -8,6 +8,8 @@ package io.element.android.x.spiral
 
 import dev.zacsweers.metro.ContributesTo
 import io.element.android.features.ftue.api.FtueEntryPoint
+import io.element.android.features.logout.api.direct.DirectLogoutView
+import io.element.android.features.verifysession.api.OutgoingVerificationEntryPoint
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.eventformatter.api.RoomLatestEventFormatter
 import io.element.android.libraries.usersearch.api.UserRepository
@@ -24,4 +26,10 @@ interface SpiralSessionBindings {
      * encrypted store, which the JVM graph can't open; the walk's S04 shows it bound.
      */
     fun ftueEntryPoint(): FtueEntryPoint
+
+    /** Refuses an agent. */
+    fun outgoingVerificationEntryPoint(): OutgoingVerificationEntryPoint
+
+    /** Asks before a sign-out the server can't be told of. */
+    fun directLogoutView(): DirectLogoutView
 }

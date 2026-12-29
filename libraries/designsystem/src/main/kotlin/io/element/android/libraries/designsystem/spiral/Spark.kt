@@ -16,4 +16,7 @@ enum class Spark(@DrawableRes val drawable: Int) {
     Point(R.drawable.spiral_spark_point),
     Joy(R.drawable.spiral_spark_joy),
     Listen(R.drawable.spiral_spark_listen),
+    Phone(R.drawable.spiral_spark_phone),
+    Offline(R.drawable.spiral_spark_offline),
+    Invite(R.drawable.spiral_spark_invite),
 }

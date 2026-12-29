@@ -36,9 +36,5 @@
   "name": [
     ["@ann:spiral.md", "Ann", false, "Ann"], ["@ann:spiral.md", "", false, "ann"], ["@ann:spiral.md", null, false, "ann"],
     ["@ann:spiral.md", "Ann", true, "<screen_feed_author_withheld_name>"], ["ann", null, false, "ann"]
-  ],
-  "bridgeUsers": [
-    ["@telegram_12:spiral.md", true], ["@whatsapp_x:spiral.md", true], ["@instagram_x:spiral.md", true], ["@telegrambot:spiral.md", true],
-    ["@instagram-login-bot:spiral.md", true], ["@telegram:spiral.md", false], ["@ann:spiral.md", false], ["telegram_12:spiral.md", false]
   ]
 }

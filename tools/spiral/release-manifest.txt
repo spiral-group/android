@@ -30,6 +30,10 @@ permission android.permission.BLUETOOTH max-sdk 30  # LiveKit's audioswitch, max
 permission android.permission.FOREGROUND_SERVICE  # the call service and shortService push fetches
 permission android.permission.FOREGROUND_SERVICE_MICROPHONE  # the call service, declared in Play (play-package.md § 4.4)
 permission android.permission.FOREGROUND_SERVICE_CAMERA  # the call service while the camera is on, declared in Play (§ 4.4)
+permission android.permission.FOREGROUND_SERVICE_PHONE_CALL  # the call service while Telecom has the call (Android 1.0.1 T1), to be declared in Play (§ 4.4)
+permission android.permission.MANAGE_OWN_CALLS  # Core-Telecom: Spiral's calls as self-managed Telecom calls (T1), a normal permission
+permission android.permission.READ_CONTACTS  # phone lookup and the contact card's names (1.0.1), asked after Spiral's own explanation in Calls > Contacts, to be declared in Play
+permission android.permission.WRITE_CONTACTS  # Spiral's call, video and message rows on a found person's contact card (1.0.1), the same group and dialog
 permission android.permission.USE_FULL_SCREEN_INTENT  # the incoming call ring, declared in Play (§ 4.3)
 permission android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS  # push reliability (AD25)
 permission android.permission.USE_BIOMETRIC  # the app lock
@@ -48,6 +52,15 @@ exported receiver com.google.firebase.iid.FirebaseInstanceIdReceiver com.google.
 exported receiver io.element.android.libraries.pushproviders.unifiedpush.VectorUnifiedPushMessagingReceiver -  # upstream's UnifiedPush receiver: the distributor is another app (status 2026-12-07)
 exported receiver org.unifiedpush.android.connector.internal.MessagingReceiverImpl -  # the UnifiedPush connector's receiver, as upstream
 exported service org.unifiedpush.android.connector.internal.RaiseToForegroundService -  # the UnifiedPush connector's foreground raise, as upstream
+exported activity io.element.android.features.spiralcall.impl.telecom.CallBackActivity android.permission.BIND_INCALL_SERVICE  # a redial from the phone's call log (1.0.1 T3): only the system holds the permission
+exported receiver io.element.android.features.spiralcall.impl.telecom.CallLogPreferenceReceiver android.permission.BIND_INCALL_SERVICE  # the person turned Spiral's rows in the call log off (T3): only the system sends it
+exported activity io.element.android.features.spiralcontactcard.impl.ContactActionActivity android.permission.READ_CONTACTS  # the message row of a contact card (1.0.1 T4), from the contacts app; checked against the row in the provider
+exported activity-alias io.element.android.features.spiralcontactcard.impl.ContactCallAction android.permission.CALL_PHONE  # the card's call rows: only an app that may place calls starts one (T4)
+exported service io.element.android.features.spiralcontactcard.impl.ContactCardSyncService android.permission.ACCOUNT_MANAGER  # the card's structure for the contacts app, bound by the system's sync manager; it never fetches (T4)
+exported service io.element.android.features.spiralcontactcard.impl.SpiralAccountAuthenticatorService android.permission.ACCOUNT_MANAGER  # the account the card's rows belong to, bound by the system's account service (T4)
+exported provider io.element.android.features.spiralcontactcard.impl.PeopleDirectoryProvider android.permission.BIND_DIRECTORY_SEARCH  # the People Directory of Android 17 QPR2 (1.0.1 T5): only the system can hold the permission; disabled below 37.2
+exported activity io.element.android.features.spiralcontactcard.impl.PeopleInteractionActivity android.permission.BIND_DIRECTORY_SEARCH  # what the system starts from that directory (T5), the same permission; disabled below 37.2
+exported service androidx.core.telecom.internal.JetpackConnectionService android.permission.BIND_TELECOM_CONNECTION_SERVICE  # Core-Telecom's ConnectionService for Android 13 and older (T1), only Telecom binds it
 
 cleartext localhost  # upstream's network config, kept by AD41
 cleartext 127.0.0.1  # upstream's network config, kept by AD41
@@ -66,3 +79,5 @@ debug-cert b0b051dc565c812fe17f6f3e945b4d79047123ab0da61286769eb2949197130e  # a
 
 string Element_Classic *classes*.dex im.vector.app 1  # login's BuildConfig.elementClassicPackage: read only by Element Classic's import, which SpiralElementClassicConnection never finds (its <queries> entries are removed)
 string element.io *lib/*/libmatrix_sdk_ffi.so https://call.element.io 1  # the SDK's UniFFI doc text of element_call_url ("E.g. <…>"); the app builds no Element Call widget
+string element.io *classes*.dex me:element.io 1  # the text size page's sample messages (upstream's DefaultTimelineSampleRenderer): made-up people, nothing is asked of that server
+string element.io *classes*.dex sample:element.io 1  # the same sample's sender

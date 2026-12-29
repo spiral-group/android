@@ -41,13 +41,17 @@ import io.element.android.features.home.impl.roomlist.aRoomListState
 import io.element.android.features.home.impl.roomlist.aRoomsContentState
 import io.element.android.features.home.impl.roomlist.aSkeletonContentState
 import io.element.android.features.home.impl.roomlist.generateRoomListRoomSummaryList
+import io.element.android.features.home.impl.search.GlobalSearchEvent
 import io.element.android.features.home.impl.search.aGlobalSearchState
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleEvent
+import io.element.android.features.home.impl.spiral.people.ChatsPeopleState
 import io.element.android.features.hometabs.api.HomeRoute
 import io.element.android.features.hometabs.api.HomeTab
 import io.element.android.features.hometabs.api.HomeTabContribution
 import io.element.android.features.hometabs.api.HomeTabPage
 import io.element.android.features.hometabs.api.SettingsTarget
 import io.element.android.features.hometabs.test.FakeHomeTabContribution
+import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.theme.components.Button
@@ -234,6 +238,24 @@ class SpiralHomeViewTest : RobolectricTest() {
             aSpiralHomeState(roomListState = aRoomListState(globalSearchState = aGlobalSearchState(isSearchActive = true)))
         )
         onNodeWithTag(HomeTab.Chats.testTag).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a person's chat found in the search opens as a chat result does, once`() = runAndroidComposeUiTest<ComponentActivity> {
+        val peopleEvents = EventsRecorder<ChatsPeopleEvent>()
+        val searchEvents = EventsRecorder<GlobalSearchEvent>()
+        val opened = mutableListOf<Pair<RoomId, EventId?>>()
+        setHomeView(
+            aSpiralHomeState(
+                roomListState = aRoomListState(globalSearchState = aGlobalSearchState(isSearchActive = true, eventSink = searchEvents)),
+                people = ChatsPeopleState.None.copy(openChat = AsyncAction.Success(RoomId("!koval")), eventSink = peopleEvents),
+            ),
+            onRoomClick = { roomId, eventId -> opened += roomId to eventId },
+        )
+        waitForIdle()
+        assertThat(opened).containsExactly(RoomId("!koval") to null)
+        peopleEvents.assertSingle(ChatsPeopleEvent.ResetOpenChat)
+        searchEvents.assertTrue(0) { it == GlobalSearchEvent.SaveRoomToHistory(RoomId("!koval")) }
     }
 
     @Test

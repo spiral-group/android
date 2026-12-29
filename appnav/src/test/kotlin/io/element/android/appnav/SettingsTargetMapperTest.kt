@@ -21,6 +21,7 @@ class SettingsTargetMapperTest {
     fun `every page of the settings has its own place`() {
         val pages = mapOf(
             SettingsTarget.EditProfile to InitialTarget.EditProfile(user),
+            SettingsTarget.PhoneNumber to InitialTarget.PhoneNumber,
             SettingsTarget.ScreenLock to InitialTarget.ScreenLock,
             SettingsTarget.Security to InitialTarget.Security,
             SettingsTarget.YourData to InitialTarget.YourData,

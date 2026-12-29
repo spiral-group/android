@@ -54,6 +54,7 @@ dependencies {
     implementation(projects.libraries.spiralrules) // AGENT-PLATFORM
     implementation(projects.libraries.spiralconnection) // AGENT-PLATFORM: the chats' «Connecting…», one source with the room header
     implementation(projects.features.announcement.api)
+    implementation(projects.features.call.api) // AGENT-PLATFORM: whether this device is in a chat's call
     implementation(projects.features.hometabs.api) // AGENT-PLATFORM
     implementation(projects.features.invite.api)
     implementation(projects.features.leaveroom.api)
@@ -63,11 +64,14 @@ dependencies {
     implementation(projects.features.preferences.impl)
     implementation(projects.features.reportroom.api)
     implementation(projects.features.rolesandpermissions.api)
+    implementation(projects.features.startchat.api) // AGENT-PLATFORM (1.0.5): Chats' search starts a chat as Start chat does
+    implementation(projects.libraries.usersearch.api) // AGENT-PLATFORM (1.0.5): «People in Spiral» from the user directory
     implementation(projects.libraries.previewutils)
     api(projects.features.home.api)
 
     testCommonDependencies(libs, true)
     testImplementation(projects.features.announcement.test)
+    testImplementation(projects.features.call.test) // AGENT-PLATFORM
     testImplementation(projects.libraries.agents.test) // AGENT-PLATFORM
     testImplementation(projects.features.hometabs.test) // AGENT-PLATFORM
     testImplementation(projects.features.invite.test)
@@ -81,4 +85,6 @@ dependencies {
     testImplementation(projects.libraries.sessionStorage.test)
     testImplementation(projects.libraries.push.test)
     testImplementation(projects.services.analytics.test)
+    testImplementation(projects.features.startchat.test) // AGENT-PLATFORM
+    testImplementation(projects.libraries.usersearch.test) // AGENT-PLATFORM
 }

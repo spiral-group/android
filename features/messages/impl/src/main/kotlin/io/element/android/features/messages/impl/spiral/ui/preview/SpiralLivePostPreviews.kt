@@ -64,7 +64,14 @@ internal fun SpiralLiveRowWaitingPreview() = ElementPreview {
     }
 }
 
-/** The same states in a wide post (4:1), which lays its words out in a row, Retry at the end. */
+/** A published post whose file the server no longer has (D10): it says so, as a draft's gone file, and offers no Retry. */
+@PreviewsDayNight
+@Composable
+internal fun SpiralLiveRowFileGonePreview() = ElementPreview {
+    SpiralLivePost(SpiralPostCover(failure = SpiralPostFailure.FileGone))
+}
+
+/** The same states in a wide post (4:1), which lays its words out in a row, Retry at the end; a file gone has none (D10). */
 @PreviewsDayNight
 @Composable
 internal fun SpiralLiveRowWidePreview() = ElementPreview {
@@ -72,6 +79,7 @@ internal fun SpiralLiveRowWidePreview() = ElementPreview {
         listOf(
             SpiralPostCover(failure = SpiralPostFailure.FailedToStart),
             SpiralPostCover(failure = SpiralPostFailure.Temporary),
+            SpiralPostCover(failure = SpiralPostFailure.FileGone),
             SpiralPostCover(waitsForTap = true),
         ).forEach { SpiralLivePost(it, aspect = 4.0 / 1) }
     }
@@ -85,7 +93,8 @@ private fun SpiralLivePost(cover: SpiralPostCover, aspect: Double = 4.0 / 3) {
     }
 }
 
-private class PreviewTimeline(private val shown: SpiralPostCover) : SpiralPostTimeline {
+/** A timeline whose posts all show [shown]: the cover, or a stand-in drawing for a running app. */
+internal class PreviewTimeline(private val shown: SpiralPostCover) : SpiralPostTimeline {
     @Composable
     override fun Post(post: SpiralPostRef, modifier: Modifier, onLongClick: (() -> Unit)?, cover: @Composable (SpiralPostCover) -> Unit) {
         Box(modifier) {

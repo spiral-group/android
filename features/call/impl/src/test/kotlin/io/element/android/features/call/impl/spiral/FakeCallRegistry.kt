@@ -30,6 +30,13 @@ class FakeCallRegistry : CallRegistry {
     val dismissed = mutableListOf<Triple<String, IncomingRing?, Long>>()
     val hungUp = mutableListOf<String>()
 
+    /** The calls a start ends now, whatever its room. */
+    val endedByStart = MutableStateFlow<List<String>>(emptyList())
+
+    override fun endedByStart(sessionId: SessionId, roomId: RoomId) = endedByStart.value
+
+    override fun followEndedByStart(sessionId: SessionId, roomId: RoomId) = endedByStart
+
     override fun ring(ring: IncomingRing) {
         rung += ring
     }

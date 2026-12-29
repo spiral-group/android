@@ -107,7 +107,7 @@ class DefaultSpiralCatalogTemplateFilesTest {
     private companion object {
         const val BOUND = 1024L * 1024
         const val MODULE = "export default function App(){}"
-        const val MANIFEST = "{\"app_id\":\"tpl-dots\",\"entry\":\"app.js\"}"
+        const val MANIFEST = """{"app_id":"tpl-dots","entry":"app.js"}"""
         const val SOURCE = "export default function App() { return <div/> }"
     }
 }

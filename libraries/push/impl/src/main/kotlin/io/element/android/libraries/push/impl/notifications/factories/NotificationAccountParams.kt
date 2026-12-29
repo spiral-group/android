@@ -15,4 +15,6 @@ data class NotificationAccountParams(
     val user: MatrixUser,
     @ColorInt val color: Int,
     val showSessionId: Boolean,
+    // AGENT-PLATFORM: the account as the multi-account prefix shows it, its name or its ID (1.0.5, Q11; spiralNotificationAccountLabel)
+    val accountLabel: String,
 )

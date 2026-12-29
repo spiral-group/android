@@ -101,6 +101,36 @@ class ResetIdentityFlowManagerTest {
         }
     }
 
+    // AGENT-PLATFORM: a recovery may end minutes later, and the reset would then delete the backup of a person who had gone back
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `cancelWaiting - a reset that waits for a recovery is not run, and can be asked for again`() = runTest {
+        val startResetLambda = lambdaRecorder<Result<IdentityResetHandle?>> { Result.success(null) }
+        val encryptionService = FakeEncryptionService(startIdentityResetLambda = startResetLambda).apply { isRecovering.value = true }
+        val flowManager = createFlowManager(encryptionService = encryptionService)
+        val handle = flowManager.getResetHandle()
+        assertThat(handle.value.isLoading()).isTrue()
+        flowManager.cancelWaiting()
+        advanceUntilIdle()
+        startResetLambda.assertions().isNeverCalled()
+        assertThat(handle.value.isFailure()).isTrue()
+        flowManager.getResetHandle()
+        advanceUntilIdle()
+        startResetLambda.assertions().isCalledOnce()
+        assertThat(handle.value.isSuccess()).isTrue()
+    }
+
+    // AGENT-PLATFORM: with no recovery there is nothing to wait for: the reset is under way, and goes to its end as before
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `cancelWaiting - a reset that waits for nothing goes on`() = runTest {
+        val flowManager = createFlowManager(encryptionService = FakeEncryptionService(startIdentityResetLambda = { Result.success(null) }))
+        val handle = flowManager.getResetHandle()
+        flowManager.cancelWaiting()
+        advanceUntilIdle()
+        assertThat(handle.value.isSuccess()).isTrue()
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `whenResetIsDone - will trigger the lambda when key backup is enabled`() = runTest {

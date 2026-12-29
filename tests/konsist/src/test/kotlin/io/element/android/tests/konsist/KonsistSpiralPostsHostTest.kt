@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+// Kotlin source and TOML as the scanners' input: their quotes, dollars and line breaks are the point, and read best escaped
+@file:Suppress("StringShouldBeRawString")
+
 package io.element.android.tests.konsist
 
 import com.google.common.truth.Truth.assertThat

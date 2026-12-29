@@ -8,16 +8,27 @@ package io.element.android.libraries.spiralpush.impl.registration
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.enterprise.test.FakeEnterpriseService
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.pusher.SetHttpPusherData
 import io.element.android.libraries.matrix.api.pusher.UnsetHttpPusherData
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
+import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.test.pushers.FakePushersService
+import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecret
+import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecretFactory
+import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecretStore
+import io.element.android.libraries.pushstore.impl.clientsecret.DefaultPushClientSecret
 import io.element.android.libraries.pushstore.test.userpushstore.FakeUserPushStore
 import io.element.android.libraries.pushstore.test.userpushstore.FakeUserPushStoreFactory
 import io.element.android.libraries.pushstore.test.userpushstore.clientsecret.FakePushClientSecret
+import io.element.android.libraries.pushstore.test.userpushstore.clientsecret.InMemoryPushClientSecretStore
+import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.spiralpush.impl.FakeSpiralNotificationsAllowed
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -84,6 +95,29 @@ class SpiralPusherSubscriberTest {
         assertThat(set).isEmpty()
     }
 
+    @Test
+    fun `two registrations at once, a first sign-in's, send one client secret`() = runTest {
+        // The sign-in's own and the new Firebase id's. The secret is read, made and then stored: two that read at once make two, and the
+        // app forgets the first. This holds for one subscriber; that there is only one is KonsistSpiralReplacesTest's.
+        val slowStore = InMemoryPushClientSecretStore()
+        val secrets = DefaultPushClientSecret(
+            pushClientSecretFactory = object : PushClientSecretFactory {
+                private var made = 0
+                override fun create() = "secret-${++made}"
+            },
+            pushClientSecretStore = object : PushClientSecretStore by slowStore {
+                override suspend fun getSecret(userId: SessionId) = slowStore.getSecret(userId).also { delay(100) }
+            },
+        )
+        val sut = subscriber(pushClientSecret = secrets)
+        repeat(2) { launch { sut.registerPusher(client(), "K1", GATEWAY) } }
+        advanceUntilIdle()
+        assertThat(set).hasSize(2)
+        assertThat(set.map { it.defaultPayload }.distinct()).hasSize(1)
+        assertThat(set.first().defaultPayload).contains("secret-1")
+        assertThat(secrets.getUserIdFromSecret("secret-1")).isEqualTo(A_SESSION_ID)
+    }
+
     private fun client() = FakeMatrixClient(
         pushersService = FakePushersService(
             setHttpPusherResult = {
@@ -103,13 +137,15 @@ class SpiralPusherSubscriberTest {
     private fun subscriber(
         setResult: Result<Unit> = Result.success(Unit),
         unsetResult: Result<Unit> = Result.success(Unit),
+        pushClientSecret: PushClientSecret = FakePushClientSecret(getSecretForUserResult = { "S" }),
     ): SpiralPusherSubscriber {
         this.setResult = setResult
         this.unsetResult = unsetResult
         return SpiralPusherSubscriber(
             buildMeta = aBuildMeta(),
-            pushClientSecret = FakePushClientSecret(getSecretForUserResult = { "S" }),
+            pushClientSecret = pushClientSecret,
             userPushStoreFactory = FakeUserPushStoreFactory { userPushStore },
+            sessionStore = InMemorySessionStore(),
             enterpriseService = FakeEnterpriseService(firebasePushGatewayResult = { GATEWAY }),
             spiralPushDevices = FakeSpiralPushDevices(setPushKeyResult = { _, key -> pushKeys += key }, removePushKeyResult = { _, key -> removed += key }),
             notificationsAllowed = allowed,

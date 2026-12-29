@@ -24,6 +24,9 @@ data class ProblemDetails(
     val status: Int? = null,
     val detail: String? = null,
     val instance: String? = null,
+    /** With `/errors/lookup-batch-too-large`: the most hashes one lookup may carry. */
+    @SerialName("max_batch")
+    val maxBatch: Int? = null,
     /** With `/errors/voice-session-active`: the session to join. */
     @SerialName("existing_session_id")
     val existingSessionId: String? = null,
@@ -38,6 +41,11 @@ data class ProblemDetails(
     /** With `/errors/recording-covered`: that assistant's owner. */
     @SerialName("recording_owner")
     val recordingOwner: String? = null,
+    /** With `/errors/lookup-quota-reached`: how many hashes may still be sent today. */
+    val remaining: Int? = null,
+    /** With `/errors/lookup-quota-reached`: when the day's quota starts again (the next UTC midnight). */
+    @SerialName("resets_at")
+    val resetsAt: Instant? = null,
     /** With `/errors/translation-intent-unavailable`: `group`, `voice_room`, `owner_dm` or `visitor_dm`. */
     @SerialName("room_kind")
     val roomKind: String? = null,

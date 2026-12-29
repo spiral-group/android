@@ -6,8 +6,12 @@
 
 package io.element.android.features.messages.impl.link
 
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.URLSpan
 import androidx.core.net.toUri
 import com.google.common.truth.Expect
+import io.element.android.libraries.androidutils.text.LinkifyHelper
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
@@ -73,6 +77,48 @@ class SpiralLinkCheckerTest : RobolectricTest() {
         check("https://spiral.md/c/room", "#other:spiral.md", safe = false)
         check("https://spiral.md/@thief", "spiral.md/@thief", safe = true)
         check("https://spiral.md/@thief", "Bank", safe = true)
+    }
+
+    @Test
+    fun `a link the app itself found in plain text opens without a warning`() {
+        val plain = listOf(
+            "other countries findahelpline.com. If you can, tell someone near you",
+            "www.example.org",
+            "Example.com/Some/Path?q=1",
+            "write to anna@example.com",
+            "https://example.org and http://example.org",
+            "Ukraine 0 800 21 01 60",
+            "https://uk.wikipedia.org/wiki/Київ",
+            "https://uk.wikipedia.org/wiki/%D0%9A%D0%B8%D1%97%D0%B2",
+            "читай https://uk.wikipedia.org/wiki/Київ.",
+            "приклад.укр",
+            "example.org:8080/path",
+            "https://en.wikipedia.org/wiki/Kotlin_(programming_language) is long",
+        )
+        for (body in plain) {
+            val spanned = LinkifyHelper.linkify(SpannableString(body)) as Spanned
+            val spans = spanned.getSpans(0, spanned.length, URLSpan::class.java)
+            expect.withMessage(body).that(spans.toList()).isNotEmpty()
+            for (span in spans) {
+                check(span.url, spanned.substring(spanned.getSpanStart(span), spanned.getSpanEnd(span)), safe = true)
+            }
+        }
+    }
+
+    @Test
+    fun `an address without a scheme still has to be the same address`() {
+        check("http://example.org", "example.org", safe = true)
+        check("http://evil.example", "example.org", safe = false)
+        check("http://spiral.md/@thief", "spiral.md/@bank", safe = false)
+        check("http://example.org", "https://example.org", safe = false)
+        check("ftp://example.org", "example.org", safe = false)
+        check("mailto:thief@example.com", "anna@example.com", safe = false)
+        check("mailto:anna@example.com?bcc=thief@example.com", "anna@example.com", safe = false)
+        check("mailto:anna@example.com%3Fbcc=thief@example.com", "anna@example.com", safe = false)
+        check("mailto:paypal.com", "paypal.com", safe = false)
+        check("http://example.org%2F@evil.example", "example.org", safe = false)
+        check("http://bank.com%2Flogin@evil.example", "bank.com/login@evil.example", safe = false)
+        check("http://uk.wikipedia.org/wiki/Львів", "uk.wikipedia.org/wiki/Київ", safe = false)
     }
 
     @Test
@@ -144,8 +190,9 @@ class SpiralLinkCheckerTest : RobolectricTest() {
     }
 
     @Test
-    fun `a URL whose escapes aren't UTF-8 is never the same as its text`() {
-        check("https://matrix.org/%C3%28", "https://matrix.org/%C3%28", safe = false)
+    fun `a URL whose escapes aren't UTF-8 is the same only as itself, letter for letter`() {
+        check("https://matrix.org/%C3%28", "https://matrix.org/%C3%28", safe = true)
+        check("https://matrix.org/%C3%28", "https://matrix.org/%C3%29", safe = false)
         check("https://matrix.org/a%20b", "https://matrix.org/a b", safe = true)
     }
 }

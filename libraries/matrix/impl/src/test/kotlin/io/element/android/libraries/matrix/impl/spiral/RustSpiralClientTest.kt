@@ -11,11 +11,13 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
 import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
 import io.element.android.libraries.matrix.api.spiral.media.SpiralArtifactFetchException
 import io.element.android.libraries.matrix.api.spiral.media.SpiralEncryptedUpload
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralLastSeen
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralPresenceState
 import io.element.android.libraries.matrix.api.spiral.presence.SpiralUserPresence
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRustUserProfile
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClient
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.A_USER_ID_2
@@ -29,10 +31,13 @@ import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.EncryptedUpload
 import org.matrix.rustcomponents.sdk.PresenceLastSeen
 import org.matrix.rustcomponents.sdk.PresenceState
+import org.matrix.rustcomponents.sdk.SpiralContactProfileAnswer
 import org.matrix.rustcomponents.sdk.UserPresence
+import org.matrix.rustcomponents.sdk.UserProfile
 import kotlin.time.Duration.Companion.milliseconds
 import org.matrix.rustcomponents.sdk.ClientException as RustClientException
 import org.matrix.rustcomponents.sdk.ErrorKind as RustErrorKind
+import org.matrix.rustcomponents.sdk.SpiralAccountKind as RustSpiralAccountKind
 import org.matrix.rustcomponents.sdk.SpiralArtifactFetchException as RustSpiralArtifactFetchException
 
 class RustSpiralClientTest {
@@ -180,6 +185,71 @@ class RustSpiralClientTest {
         assertThat(failure(IllegalStateException("destroyed"))).isInstanceOf(ClientException::class.java)
     }
 
-    private fun TestScope.createRustSpiralClient(client: Client = FakeFfiClient(userId = A_USER_ID.value)) =
-        RustSpiralClient(client, testCoroutineDispatchers().io)
+    @Test
+    fun `who an account is is Rust's answer for the session's own server, kind for kind`() = runTest {
+        val asked = mutableListOf<Pair<String, String>>()
+        val answers = RustSpiralAccountKind.entries.associateBy { "@${it.name.lowercase()}:spiral.md" }
+        val sut = RustSpiralClient(
+            client = FakeFfiClient(),
+            dispatcher = testCoroutineDispatchers().io,
+            ownServerName = "spiral.md",
+            accountKindOf = { userId, server ->
+                asked += userId to server
+                answers.getValue(userId)
+            },
+        )
+        assertThat(answers.keys.map(sut::accountKind)).containsExactly(
+            SpiralAccountKind.PERSON,
+            SpiralAccountKind.ASSISTANT,
+            SpiralAccountKind.AGENT,
+            SpiralAccountKind.BRIDGE,
+            SpiralAccountKind.SERVICE,
+        ).inOrder()
+        assertThat(asked.map { it.second }.distinct()).containsExactly("spiral.md")
+    }
+
+    @Test
+    fun `the session's own server is the SDK's answer, and its failure is ours`() = runTest {
+        // What the SDK says now, not the server the client was built with
+        val sut = createRustSpiralClient(FakeFfiClient(userIdServerNameResult = { "spiral.md" }))
+        assertThat(sut.ownServerName().getOrNull()).isEqualTo("spiral.md")
+
+        val failing = createRustSpiralClient(FakeFfiClient(userIdServerNameResult = { throw RustClientException.Generic("no session", null) }))
+        assertThat(failing.ownServerName().exceptionOrNull()).isInstanceOf(ClientException.Generic::class.java)
+    }
+
+    // The operator, 2026-12-21: only the homeserver's «not found» takes a match away
+    @Test
+    fun `whether a contact's match stays is Rust's answer to how their profile's read ended`() = runTest {
+        val asked = mutableListOf<SpiralContactProfileAnswer>()
+        val read = mutableListOf<String>()
+        listOf<() -> UserProfile>(
+            { aRustUserProfile() },
+            { throw RustClientException.MatrixApi(RustErrorKind.NotFound, "M_NOT_FOUND", "no", null) },
+            { throw RustClientException.MatrixApi(RustErrorKind.Forbidden, "M_FORBIDDEN", "no", null) },
+            { throw RustClientException.Generic("offline", null) },
+        ).forEachIndexed { index, profile ->
+            val client = FakeFfiClient(getProfileResult = {
+                read += it
+                profile()
+            })
+            val sut = createRustSpiralClient(client, matchStays = {
+                asked += it
+                index != 1
+            })
+            assertThat(sut.contactMatchStays(A_USER_ID_2)).isEqualTo(index != 1)
+        }
+        assertThat(asked).containsExactly(
+            SpiralContactProfileAnswer.Found,
+            SpiralContactProfileAnswer.Refused("M_NOT_FOUND"),
+            SpiralContactProfileAnswer.Refused("M_FORBIDDEN"),
+            SpiralContactProfileAnswer.NoAnswer,
+        ).inOrder()
+        assertThat(read.toSet()).containsExactly(A_USER_ID_2.value)
+    }
+
+    private fun TestScope.createRustSpiralClient(
+        client: Client = FakeFfiClient(userId = A_USER_ID.value),
+        matchStays: (SpiralContactProfileAnswer) -> Boolean = { error("not asked") },
+    ) = RustSpiralClient(client, testCoroutineDispatchers().io, ownServerName = "server.org", matchStays = matchStays) { _, _ -> error("not asked") }
 }

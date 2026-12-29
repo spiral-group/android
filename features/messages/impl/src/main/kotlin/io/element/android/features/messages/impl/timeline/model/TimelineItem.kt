@@ -10,13 +10,25 @@ package io.element.android.features.messages.impl.timeline.model
 
 import androidx.compose.runtime.Immutable
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
+import io.element.android.features.messages.impl.timeline.model.event.SpiralContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEncryptedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemFileContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemGalleryContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemImageContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStateContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStickerContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemUnknownContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemDaySeparatorModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemVirtualModel
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
@@ -52,7 +64,8 @@ sealed interface TimelineItem {
         if (eventId == null) return false
         return when (this) {
             is Event -> this.eventId == eventId
-            else -> false
+            is Virtual,
+            is GroupedEvents -> false
         }
     }
 
@@ -136,7 +149,19 @@ sealed interface TimelineItem {
             is TimelineItemVideoContent -> content.formattedCaption == null && content.caption == null
             is TimelineItemGalleryContent -> false
             is TimelineItemAttachmentsContent -> false
-            else -> true
+            is TimelineItemTextBasedContent,
+            is TimelineItemAudioContent,
+            is TimelineItemFileContent,
+            is TimelineItemVoiceContent,
+            is TimelineItemEncryptedContent,
+            is TimelineItemLocationContent,
+            is TimelineItemPollContent,
+            is TimelineItemRtcNotificationContent,
+            is TimelineItemStateContent,
+            TimelineItemLegacyCallInviteContent,
+            TimelineItemRedactedContent,
+            is SpiralContent, // AGENT-PLATFORM: as before: Spiral's rows are clickable whole
+            TimelineItemUnknownContent -> true
         }
 
         val eventOrTransactionId: EventOrTransactionId
@@ -151,13 +176,15 @@ sealed interface TimelineItem {
          * Returns the first pending send state, if any, along with the corresponding [SendTarget].
          */
         fun pendingSend(): Pair<SendTarget, LocalEventSendState>? {
-            return when {
-                localSendState != null -> SendTarget.Event to localSendState
-                editSendState != null -> SendTarget.Edit to editSendState
-                redactionSendState != null -> SendTarget.Redaction to redactionSendState
-                failedReaction != null -> SendTarget.Reaction(failedReaction.key) to failedReaction.state // AGENT-PLATFORM: the last case
-                else -> null
-            }
+            val pending = listOfNotNull(
+                localSendState?.let { SendTarget.Event to it },
+                editSendState?.let { SendTarget.Edit to it },
+                redactionSendState?.let { SendTarget.Redaction to it },
+                failedReaction?.let { SendTarget.Reaction(it.key) to it.state }, // AGENT-PLATFORM: the last case
+            )
+            // AGENT-PLATFORM (1.0.5): a failed one blocks the room's queue until it's dealt with, so it comes before one still on its
+            // way, which waits behind it (was the first in this order)
+            return pending.firstOrNull { it.second is LocalEventSendState.Failed } ?: pending.firstOrNull()
         }
     }
 

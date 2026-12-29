@@ -289,7 +289,7 @@ object SpiralSources {
      * Element's tag this tree is on. The tree check, `check_tree.py`, refuses a tree where its own UPSTREAM differs, so an upstream sync
      * moves both; the published tree has this file and not that one.
      */
-    const val UPSTREAM = "v26.11.1"
+    const val UPSTREAM = "v26.12.3"
 
     /**
      * The files under `features/` and `libraries/` that differ from [UPSTREAM], as paths from the checkout's root. A git that fails

@@ -55,6 +55,49 @@ class KonsistSpiralMirroringTest {
         assertWithMessage("rotationY").that(flippedIcons("Icon(CompoundIcons.ChevronRight(), null, Modifier.graphicsLayer { rotationY = 180f })", mirrored))
             .isNotEmpty()
 
+        assertWithMessage("scale(if (isRtl) -1f else 1f, 1f)")
+            .that(flippedIcons("Icon(CompoundIcons.ChevronRight(), null, Modifier.scale(if (isRtl) -1f else 1f, 1f))", mirrored))
+            .isNotEmpty()
+        // The flip made once, in a modifier of its own, then given to the icon
+        val flipInVariable = """
+            val flip = Modifier.scale(scaleX = if (isRtl) -1f else 1f, scaleY = 1f)
+            Icon(CompoundIcons.ChevronRight(), null, modifier = flip.size(16.dp))
+        """.trimIndent()
+        assertWithMessage("a flip in a modifier variable").that(flippedIcons(flipInVariable, mirrored)).isNotEmpty()
+        val flipInBlock = """
+            val mirror = Modifier.graphicsLayer {
+                scaleX = if (isRtl) -1f else 1f
+            }
+            Image(CompoundIcons.ChevronRight(), null, mirror)
+        """.trimIndent()
+        assertWithMessage("a flip in a modifier variable over lines").that(flippedIcons(flipInBlock, mirrored)).isNotEmpty()
+
+        val chained = """
+            val flip = Modifier
+                .size(16.dp)
+                .scale(-1f, 1f)
+            Icon(CompoundIcons.ChevronRight(), null, modifier = flip)
+        """.trimIndent()
+        assertWithMessage("a flip at the end of a chained modifier variable").that(flippedIcons(chained, mirrored)).isNotEmpty()
+        val breakAfterEquals = """
+            val flip =
+                Modifier.scale(scaleX = if (isRtl) -1f else 1f, scaleY = 1f)
+            Icon(CompoundIcons.ChevronRight(), null, modifier = flip)
+        """.trimIndent()
+        assertWithMessage("a modifier variable whose value starts on the next line").that(flippedIcons(breakAfterEquals, mirrored)).isNotEmpty()
+        assertWithMessage("scale(-1.0f, 1f)").that(flippedIcons("Icon(CompoundIcons.ChevronRight(), null, Modifier.scale(-1.0f, 1f))", mirrored))
+            .isNotEmpty()
+        // The flip kept as a number, given to the icon's scale
+        val signVariable = """
+            val sx = if (isRtl) -1f else 1f
+            Icon(CompoundIcons.ChevronRight(), null, Modifier.scale(sx, 1f))
+        """.trimIndent()
+        assertWithMessage("a flip kept as a number").that(flippedIcons(signVariable, mirrored)).isNotEmpty()
+        val signInLayer = """
+            val sx: Float = if (isRtl) -1.0f else 1.0f
+            Icon(CompoundIcons.ChevronRight(), null, Modifier.graphicsLayer { scaleX = sx })
+        """.trimIndent()
+        assertWithMessage("a flip kept as a number, in a graphics layer").that(flippedIcons(signInLayer, mirrored)).isNotEmpty()
         // A swipe's direction in the same function as the plain chevron
         val swipe = """
             val dx = delta * if (isRtl) -1f else 1f
@@ -71,23 +114,89 @@ class KonsistSpiralMirroringTest {
         assertWithMessage("an icon that doesn't mirror itself").that(flippedIcons("Icon(CompoundIcons.Admin(), null, Modifier.scale(-1f, 1f))", mirrored))
             .isEmpty()
         assertWithMessage("a size").that(flippedIcons("Icon(CompoundIcons.ChevronRight(), null, Modifier.scale(1.2f))", mirrored)).isEmpty()
+        // A chained modifier that doesn't flip, before a statement of its own that does something else
+        val chainedPlain = """
+            val size = Modifier
+                .size(16.dp)
+            val sx = if (isRtl) -1f else 1f
+            Icon(CompoundIcons.ChevronRight(), null, modifier = size)
+            Box(Modifier.scale(sx, 1f))
+        """.trimIndent()
+        assertWithMessage("a plain chained modifier, and a number flip given to another view").that(flippedIcons(chainedPlain, mirrored)).isEmpty()
+        assertWithMessage("a vertical flip").that(flippedIcons("Icon(CompoundIcons.ChevronRight(), null, Modifier.scale(1f, -1f))", mirrored))
+            .isEmpty()
+        // A modifier variable that flips, given to something else than the icon
+        val flipElsewhere = """
+            val flip = Modifier.scale(scaleX = -1f, scaleY = 1f)
+            Image(bitmap = frame, contentDescription = null, modifier = flip)
+            Icon(CompoundIcons.ChevronRight(), null, modifier = flipped)
+        """.trimIndent()
+        assertWithMessage("a flip given to another view, and a name that only starts the same").that(flippedIcons(flipElsewhere, mirrored)).isEmpty()
     }
 
     private companion object {
         val ICON_CALL = Regex("""(?<![\w.])(Icon|Image)\s*\(""")
         val COMPOUND_ICON = Regex("""CompoundIcons\.(\w+)\s*\(""")
+
+        // A sign that turns: `-1f`, `-1.0f`
+        const val SIGN = """-\s*1(?:\.0+)?f"""
+
+        // scale's first argument, scaleX, by position (named too), up to [value]: `-1f`, or a choice that may be it (`if (isRtl) -1f else 1f`)
+        fun scaleXOf(value: String) = Regex("""\.scale\(\s*(?!scaleY\b)(?:[^,()]|\([^()]*\))*?$value""")
+
         val FLIPS = listOf(
-            Regex("""scaleX\s*=\s*[^,\n}]*-\s*1f"""),
-            Regex("""\.scale\(\s*-\s*1f"""),
+            Regex("""scaleX\s*=\s*[^,\n}]*$SIGN"""),
+            scaleXOf(SIGN),
             Regex("""rotationY\s*=\s*[^,\n}]*180f"""),
         )
+        val VARIABLE = Regex("""\bva[lr]\s+(\w+)\s*(?::\s*[\w.<>?]+\s*)?=""")
 
-        /** The calls of [text] to `Icon` or `Image` that show one of [mirrored] (Compound's autoMirrored icons) and flip it. */
-        fun flippedIcons(text: String, mirrored: Set<String>): List<String> = ICON_CALL.findAll(text)
-            .mapNotNull { call -> arguments(text, call.range.last) }
-            .filter { arguments -> COMPOUND_ICON.findAll(arguments).any { it.groupValues[1] in mirrored } }
-            .filter { arguments -> FLIPS.any { it.containsMatchIn(arguments) } }
+        /**
+         * The calls of [text] to `Icon` or `Image` that show one of [mirrored] (Compound's autoMirrored icons) and flip it, in their own
+         * arguments, through a variable of [text] that holds a flip (`val flip = Modifier.scale(…)`), or through one that holds a sign
+         * given to their scale (`val sx = if (isRtl) -1f else 1f` … `.scale(sx, 1f)`).
+         */
+        fun flippedIcons(text: String, mirrored: Set<String>): List<String> {
+            val flips = variables(text) { FLIPS.any { flip -> flip.containsMatchIn(it) } }.map { Regex("""(?<![\w.])${Regex.escape(it)}(?!\w)""") } +
+                variables(text) { Regex(SIGN).containsMatchIn(it) }.flatMap { name ->
+                    val word = """(?<![\w.])${Regex.escape(name)}(?!\w)"""
+                    listOf(Regex("""scaleX\s*=\s*[^,\n}]*$word"""), scaleXOf(word))
+                } +
+                FLIPS
+            return ICON_CALL.findAll(text)
+                .mapNotNull { call -> arguments(text, call.range.last) }
+                .filter { arguments -> COMPOUND_ICON.findAll(arguments).any { it.groupValues[1] in mirrored } }
+                .filter { arguments -> flips.any { it.containsMatchIn(arguments) } }
+                .toList()
+        }
+
+        /** The names of [text]'s variables whose value, what follows their `=` to the end of its statement, is [what]. */
+        fun variables(text: String, what: (String) -> Boolean): List<String> = VARIABLE.findAll(text)
+            .filter { declaration -> what(statement(text, declaration.range.last + 1)) }
+            .map { it.groupValues[1] }
             .toList()
+
+        /**
+         * From [start] to the end of its statement: a line's end outside any bracket, unless the statement goes on (nothing yet, or the
+         * line ends with `=`), or the next line with something on it carries a call chain on (starts with `.`).
+         */
+        fun statement(text: String, start: Int): String {
+            var depth = 0
+            for (i in start until text.length) {
+                when (text[i]) {
+                    '(', '{', '[' -> depth++
+                    ')', '}', ']' -> if (--depth < 0) return text.substring(start, i)
+                    '\n' -> if (depth == 0 && !goesOn(text, start, i)) return text.substring(start, i)
+                }
+            }
+            return text.substring(start)
+        }
+
+        private fun goesOn(text: String, start: Int, lineEnd: Int): Boolean {
+            val sofar = text.substring(start, lineEnd).trimEnd()
+            if (sofar.isBlank() || sofar.endsWith('=')) return true
+            return text.substring(lineEnd + 1).trimStart().startsWith('.')
+        }
 
         /** What stands between the parenthesis at [open] and the one that closes it. */
         fun arguments(text: String, open: Int): String? {

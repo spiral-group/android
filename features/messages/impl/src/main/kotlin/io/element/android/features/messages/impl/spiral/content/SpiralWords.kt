@@ -39,7 +39,7 @@ class SpiralWords(private val resources: Resources) {
         is SpiralPostContent -> content.title
         is SpiralDraftContent -> content.title
         is SpiralGeneratingContent -> content.body
-        is SpiralCallTileContent -> string(if (content.facts.declinedBy.isEmpty()) CommonStrings.common_call_started else CommonStrings.common_call_declined)
+        is SpiralCallTileContent -> string(if (content.notify.declinedBy.isEmpty()) CommonStrings.common_call_started else CommonStrings.common_call_declined)
         is SpiralToolRowContent -> content.change.lines.joinToString(separator = "\n") { toolLine(it, content.agentName) }
     }
 

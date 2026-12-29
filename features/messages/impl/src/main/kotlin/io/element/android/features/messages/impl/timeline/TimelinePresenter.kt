@@ -27,11 +27,13 @@ import dev.zacsweers.metro.AssistedInject
 import io.element.android.features.location.api.live.ActiveLiveLocationShareManager
 import io.element.android.features.messages.impl.MessagesNavigator
 import io.element.android.features.messages.impl.R
-import io.element.android.features.messages.impl.UserEventPermissions
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureEvent
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
+import io.element.android.features.messages.impl.spiral.polls.shownIn
 import io.element.android.features.messages.impl.spiral.rows.throttleLatest
 import io.element.android.features.messages.impl.spiral.seen.TimelineSeenController
+import io.element.android.features.messages.impl.spiral.sendfailure.namesNoOne
+import io.element.android.features.messages.impl.spiral.sendfailure.spiralPendingSend
 import io.element.android.features.messages.impl.spiral.ui.SpiralReadProgress
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactory
@@ -44,10 +46,9 @@ import io.element.android.features.messages.impl.timeline.protection.TimelinePro
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
 import io.element.android.features.messages.impl.timeline.sendfailure.SendFailureDialogState
 import io.element.android.features.messages.impl.typing.TypingNotificationState
-import io.element.android.features.messages.impl.userEventPermissions
+import io.element.android.features.messages.impl.userEventPermissionsAsState
 import io.element.android.features.messages.impl.voicemessages.timeline.RedactedVoiceMessageManager
-import io.element.android.features.poll.api.actions.EndPollAction
-import io.element.android.features.poll.api.actions.SendPollResponseAction
+import io.element.android.features.poll.api.spiral.SpiralPollSends
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
 import io.element.android.libraries.androidutils.toast.ToastHelper
@@ -65,12 +66,13 @@ import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomLeaveWork
 import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
-import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
 import io.element.android.libraries.matrix.api.room.roomMembers
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemEventOrigin
+import io.element.android.libraries.preferences.api.store.AppPreferencesStore
+import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
 import io.element.android.libraries.spiralrules.people.SpiralAgentId
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -85,7 +87,6 @@ import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
-import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -115,8 +116,7 @@ class TimelinePresenter(
     private val sessionCoroutineScope: CoroutineScope,
     @Assisted private val navigator: MessagesNavigator,
     private val redactedVoiceMessageManager: RedactedVoiceMessageManager,
-    private val sendPollResponseAction: SendPollResponseAction,
-    private val endPollAction: EndPollAction,
+    private val spiralPollSends: SpiralPollSends, // AGENT-PLATFORM (1.0.5): a vote and an end, sent directly
     private val sessionPreferencesStore: SessionPreferencesStore,
     @Assisted private val timelineController: TimelineController,
     private val timelineItemIndexer: TimelineItemIndexer = TimelineItemIndexer(),
@@ -134,6 +134,7 @@ class TimelinePresenter(
     appForegroundStateService: AppForegroundStateService,
     roomLeaveWork: RoomLeaveWork,
     systemClock: SystemClock,
+    private val appPreferencesStore: AppPreferencesStore,
 ) : Presenter<TimelineState> {
     private val tag = "TimelinePresenter"
 
@@ -167,6 +168,9 @@ class TimelinePresenter(
 
     private var timelineItemsStructureVersion by mutableIntStateOf(0)
 
+    // AGENT-PLATFORM: whether [timelineItems] are a detached timeline's, set together with them
+    private var areItemsDetached by mutableStateOf(false)
+
     private val focusRequestState: MutableState<FocusRequestState> = mutableStateOf(FocusRequestState.None)
 
     /**
@@ -197,6 +201,8 @@ class TimelinePresenter(
         val lastReadReceiptId = rememberSaveable { mutableStateOf<EventId?>(null) }
 
         val roomInfo by room.roomInfoFlow.collectAsState()
+        // The fully-read marker is room-wide, so read it from the live timeline whatever the main timeline mode is.
+        val roomFullyReadEventId by remember { room.liveTimeline.fullyReadEventIdFlow }.collectAsState(initial = null)
 
         val prevMostRecentItemId = rememberSaveable { mutableStateOf<UniqueId?>(null) }
 
@@ -218,6 +224,11 @@ class TimelinePresenter(
         val useNewTimelineEventRenderer by produceState(false) {
             value = featureFlagService.isFeatureEnabled(FeatureFlags.NewTimelineEventRenderer)
         }
+        val timelineFontScale by remember {
+            appPreferencesStore.getMessageTextSizeFlow().map { MessageTextSize.scaleOf(it) }
+        }.collectAsState(initial = 1f)
+
+        val areTimelineAnimationsEnabled by remember { featureFlagService.isFeatureEnabledFlow(FeatureFlags.TimelineAnimations) }.collectAsState(false)
 
         val timelineProtectionState = timelineProtectionPresenter.present()
         val seenState by seen.state.collectAsState() // AGENT-PLATFORM
@@ -261,24 +272,13 @@ class TimelinePresenter(
                         newEventState.value = NewEventState.None
                     }
                 }
+                // AGENT-PLATFORM (1.0.5): shown at once, one at a time per poll; a failure takes the choice back and says so
                 is TimelineEvent.SendPollResponse -> sessionCoroutineScope.launch {
-                    timelineController.invokeOnCurrentTimeline {
-                        sendPollResponseAction.execute(
-                            timeline = this,
-                            pollStartId = event.pollStartId,
-                            answerIds = event.answerIds,
-                        ).onFailure { error ->
-                            Timber.tag(tag).e(error, "Failed to send poll response")
-                        }
-                    }
+                    spiralPollSends.vote(pollStartId = event.pollStartId, answerIds = event.answerIds)
                 }
+                // AGENT-PLATFORM (1.0.5): the button's and the menu's, one at a time
                 is TimelineEvent.EndPoll -> sessionCoroutineScope.launch {
-                    timelineController.invokeOnCurrentTimeline {
-                        endPollAction.execute(
-                            timeline = this,
-                            pollStartId = event.pollStartId,
-                        )
-                    }
+                    spiralPollSends.end(pollStartId = event.pollStartId)
                 }
                 is TimelineEvent.EditPoll -> {
                     navigator.navigateToEditPoll(event.pollStartId)
@@ -339,10 +339,21 @@ class TimelinePresenter(
                     if (sendStateFailure !is LocalEventSendState.Failed) return
 
                     when (sendStateFailure) {
+                        // AGENT-PLATFORM (1.0.5): Element's sheet can't be put up for a refusal that names no one: the plain dialog, with
+                        // its Retry and Remove
+                        is LocalEventSendState.Failed.VerifiedUser if sendStateFailure.namesNoOne() -> {
+                            sendFailureDialogState = SendFailureDialogState.Show(
+                                event = event.event,
+                                sendFailureType = SendFailureDialogState.SendFailureType.Unknown,
+                            )
+                        }
                         is LocalEventSendState.Failed.VerifiedUser -> {
                             // defer to the resolveVerifiedUserSendFailureState to handle this case,
                             // as it will show a dialog with the right information
-                            resolveVerifiedUserSendFailureState.eventSink(ResolveVerifiedUserSendFailureEvent.ComputeForMessage(event.event))
+                            // AGENT-PLATFORM (1.0.5): with what this timeline sends again or drops, for an edit, removal or reaction
+                            resolveVerifiedUserSendFailureState.eventSink(
+                                ResolveVerifiedUserSendFailureEvent.ComputeForMessage(event.event, event.event.pendingSendOnThisTimeline())
+                            )
                         }
                         is LocalEventSendState.Failed.InvalidMimeType -> {
                             sendFailureDialogState = SendFailureDialogState.Show(
@@ -350,13 +361,13 @@ class TimelinePresenter(
                                 sendFailureType = SendFailureDialogState.SendFailureType.InvalidMimeType(sendStateFailure.mimeType),
                             )
                         }
-                        LocalEventSendState.Failed.MissingMediaContent -> {
+                        is LocalEventSendState.Failed.MissingMediaContent -> {
                             sendFailureDialogState = SendFailureDialogState.Show(
                                 event = event.event,
                                 sendFailureType = SendFailureDialogState.SendFailureType.MissingMediaContent,
                             )
                         }
-                        LocalEventSendState.Failed.SendingFromUnverifiedDevice -> {
+                        is LocalEventSendState.Failed.SendingFromUnverifiedDevice -> {
                             sendFailureDialogState = SendFailureDialogState.Show(
                                 event = event.event,
                                 sendFailureType = SendFailureDialogState.SendFailureType.SendingFromUnverifiedDevice,
@@ -378,7 +389,10 @@ class TimelinePresenter(
                     sendFailureDialogState = SendFailureDialogState.Hidden
                 }
                 is TimelineEvent.ComputeVerifiedUserSendFailure -> {
-                    resolveVerifiedUserSendFailureState.eventSink(ResolveVerifiedUserSendFailureEvent.ComputeForMessage(event.event))
+                    resolveVerifiedUserSendFailureState.eventSink(
+                        // AGENT-PLATFORM (1.0.5): as the mark's
+                        ResolveVerifiedUserSendFailureEvent.ComputeForMessage(event.event, event.event.pendingSendOnThisTimeline())
+                    )
                 }
                 is TimelineEvent.NavigateToPredecessorOrSuccessorRoom -> {
                     // Navigate to the predecessor or successor room
@@ -403,13 +417,13 @@ class TimelinePresenter(
         }
 
         LaunchedEffect(Unit) {
-            timelineItemsFactory.timelineItems
-                .map { newTimelineItems ->
-                    newTimelineItems.toImmutableList() to timelineItemIndexer.process(newTimelineItems)
-                }
+            timelineItemsFactory.rows // AGENT-PLATFORM: with whose they are
+                .map { rows -> rows to timelineItemIndexer.process(rows.items) }
                 .flowOn(dispatchers.computation)
-                .onEach { (newTimelineItems, newStructureVersion) ->
-                    timelineItems = newTimelineItems
+                // AGENT-PLATFORM: the rows with whose they are
+                .onEach { (rows, newStructureVersion) ->
+                    timelineItems = rows.items // AGENT-PLATFORM
+                    areItemsDetached = !rows.isLive && timelineMode == Timeline.Mode.Live // AGENT-PLATFORM: a thread's own aren't live either
                     timelineItemsStructureVersion = newStructureVersion
                     analyticsService.run {
                         finishLongRunningTransaction(DisplayFirstTimelineItems)
@@ -485,7 +499,7 @@ class TimelinePresenter(
         //  - InWindow: the SDK has materialised a virtual ReadMarker item in the loaded window;
         //    tapping the FAB smoothly scrolls to its index.
         //  - OutOfWindow: the marker event is older than the loaded window, so the SDK gives us
-        //    only the event id via RoomInfo.fullyReadEventId; tapping triggers a focused-event
+        //    only the event id via Timeline.fullyReadEventIdFlow; tapping triggers a focused-event
         //    load via the existing TimelineEvent.FocusOnEvent path.
         //  - Hidden: feature flag off, no marker, caught-up (marker loaded but no virtual item),
         //    or initial load (no items yet).
@@ -493,7 +507,7 @@ class TimelinePresenter(
         LaunchedEffect(
             timelineItemsStructureVersion,
             displayJumpToUnread,
-            roomInfo.fullyReadEventId,
+            roomFullyReadEventId,
             roomInfo.numUnreadMessages,
         ) {
             // AGENT-PLATFORM: no Mark all as read, so nothing suppresses it (W3 § 3.6)
@@ -502,7 +516,7 @@ class TimelinePresenter(
                 return@LaunchedEffect
             }
             val items = timelineItems
-            val fullyReadEventId = roomInfo.fullyReadEventId
+            val fullyReadEventId = roomFullyReadEventId
             val hasUnreadMessages = roomInfo.numUnreadMessages > 0
             val markerIndex = withContext(dispatchers.computation) {
                 items.indexOfFirst {
@@ -533,7 +547,10 @@ class TimelinePresenter(
         // unresolved, and the scroll would never fire until a second tap.
         LaunchedEffect(timelineItemsStructureVersion, focusRequestState.value) {
             val currentFocusRequestState = focusRequestState.value
-            if (currentFocusRequestState is FocusRequestState.Success && !currentFocusRequestState.rendered) {
+            // AGENT-PLATFORM: the focused timeline takes over with rows of its own, a moment after it was made. The live one may have loaded the
+            // event meanwhile, at a place that is another row's there, or past its end: the chat then opened at its very top
+            val areFocusedItemsHere = areItemsDetached == (timelineController.detachedTimelineMode() != null)
+            if (areFocusedItemsHere && currentFocusRequestState is FocusRequestState.Success && !currentFocusRequestState.rendered) {
                 val eventId = currentFocusRequestState.eventId
                 if (timelineItemIndexer.isKnown(eventId)) {
                     val index = timelineItemIndexer.indexOf(eventId)
@@ -546,9 +563,7 @@ class TimelinePresenter(
 
         val typingNotificationState = typingNotificationPresenter.present()
         val roomCallState = roomCallStatePresenter.present()
-        val userEventPermissions by room.permissionsAsState(UserEventPermissions.DEFAULT) { perms ->
-            perms.userEventPermissions()
-        }
+        val userEventPermissions by room.userEventPermissionsAsState()
         val renderReadReceipts by sessionPreferencesStore.isRenderReadReceiptsEnabled().collectAsState(initial = true)
         // AGENT-PLATFORM: the room's live timeline draws its ticks and Seen by from the read progress (W3 § 4)
         val readProgressState by timelineItemsFactory.readProgress.collectAsState()
@@ -576,8 +591,9 @@ class TimelinePresenter(
             Timber.tag(tag).d("Timeline: $timelineMode | focus state: ${focusRequestState.value}")
         }
 
+        val shownTimelineItems = spiralPollSends.shownIn(timelineItems) // AGENT-PLATFORM (1.0.5): votes not counted yet
         return TimelineState(
-            timelineItems = timelineItems,
+            timelineItems = shownTimelineItems,
             timelineMode = timelineMode,
             timelineRoomInfo = timelineRoomInfo,
             newEventState = newEventState.value,
@@ -594,6 +610,8 @@ class TimelinePresenter(
             seen = seenState, // AGENT-PLATFORM
             readProgress = readProgress, // AGENT-PLATFORM
             typingNotificationState = typingNotificationState, // AGENT-PLATFORM
+            timelineFontScale = timelineFontScale,
+            areTimelineAnimationsEnabled = areTimelineAnimationsEnabled,
             eventSink = ::handleEvent,
         )
     }
@@ -687,6 +705,9 @@ class TimelinePresenter(
         prevMostRecentItemId.value = newMostRecentItemId
     }
 
+    // AGENT-PLATFORM (1.0.5): an edit, removal or reaction pending on the item, sent again or dropped through the timeline that shows it
+    private fun TimelineItem.Event.pendingSendOnThisTimeline() = spiralPendingSend(timelineController::retrySend, timelineController::abortSend)
+
     private fun CoroutineScope.sendReadReceiptIfNeeded(
         firstVisibleIndex: Int,
         timelineItems: ImmutableList<TimelineItem>,
@@ -724,7 +745,10 @@ class TimelinePresenter(
 private fun FocusRequestState.onFocusEventRender(): FocusRequestState {
     return when (this) {
         is FocusRequestState.Success -> copy(rendered = true)
-        else -> this
+        FocusRequestState.None,
+        is FocusRequestState.Requested,
+        is FocusRequestState.Loading,
+        is FocusRequestState.Failure -> this
     }
 }
 

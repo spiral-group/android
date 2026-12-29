@@ -82,17 +82,20 @@ import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * The root of the settings (W10 § 8.1), with the rows that have a page today; the theme and the media stand where Appearance & media
- * will. Your data and Delete account need the account's platform ([hasPlatform]).
+ * will. Your data and Delete account need the account's platform ([hasPlatform]), Phone number a number, or a way to add one
+ * ([showsPhoneNumber]).
  */
 @Composable
 fun SpiralSettingsRootView(
     state: PreferencesRootState,
     scope: HomeTabScope,
     onOpen: (SettingsTarget) -> Unit,
+    onReportProblem: () -> Unit,
     modifier: Modifier = Modifier,
     deviceId: String? = null,
     onShareProfile: (() -> Unit)? = null,
     hasPlatform: Boolean = true,
+    showsPhoneNumber: Boolean = false,
     emojiPickerRenderer: EmojiPickerRenderer = NoOpEmojiPickerRenderer,
 ) {
     val scrollState = rememberScrollState()
@@ -131,9 +134,9 @@ fun SpiralSettingsRootView(
                     onClick = { onOpen(SettingsTarget.InviteToSpiral) },
                 )
                 SectionDivider()
-                SecurityAndPrivacyRows(state, hasPlatform, onOpen)
+                SecurityAndPrivacyRows(state, hasPlatform, showsPhoneNumber, onOpen)
                 SectionDivider()
-                AppRows(state, onOpen)
+                AppRows(state, onOpen, onReportProblem)
                 SectionDivider()
                 SettingsRow(
                     text = stringResource(SpiralStrings.screen_signout_preference_item_spiral),
@@ -213,6 +216,7 @@ private fun BoxScope.UserStatusUpdateIndicator(updateStatusAction: AsyncAction<U
 private fun ColumnScope.SecurityAndPrivacyRows(
     state: PreferencesRootState,
     hasPlatform: Boolean,
+    showsPhoneNumber: Boolean,
     onOpen: (SettingsTarget) -> Unit,
 ) {
     SettingsRow(
@@ -223,6 +227,14 @@ private fun ColumnScope.SecurityAndPrivacyRows(
         modifier = Modifier.testTag(TestTags.spiralSettingsSecurity),
         onClick = { onOpen(SettingsTarget.Security) },
     )
+    if (showsPhoneNumber) {
+        SettingsRow(
+            text = stringResource(SpiralStrings.screen_phone_number_title),
+            icon = CompoundIcons.Mobile(),
+            modifier = Modifier.testTag(TestTags.spiralSettingsPhoneNumber),
+            onClick = { onOpen(SettingsTarget.PhoneNumber) },
+        )
+    }
     SettingsRow(
         text = stringResource(SpiralStrings.screen_settings_privacy_title),
         icon = CompoundIcons.Admin(),
@@ -247,6 +259,7 @@ private fun ColumnScope.SecurityAndPrivacyRows(
 private fun ColumnScope.AppRows(
     state: PreferencesRootState,
     onOpen: (SettingsTarget) -> Unit,
+    onReportProblem: () -> Unit,
 ) {
     // One page for the theme and the media (W10 § 8.6); the row says the theme
     ListItem(
@@ -260,6 +273,13 @@ private fun ColumnScope.AppRows(
         text = stringResource(CommonStrings.common_about),
         icon = CompoundIcons.Info(),
         onClick = { onOpen(SettingsTarget.About) },
+    )
+    // The app's logs to support by email (1.0.5, operator 2026-12-18), after About as on iOS
+    SettingsRow(
+        text = stringResource(CommonStrings.common_report_a_problem),
+        icon = CompoundIcons.ChatProblem(),
+        modifier = Modifier.testTag(TestTags.spiralSettingsReportProblem),
+        onClick = onReportProblem,
     )
     if (state.showDeveloperSettings) {
         SettingsRow(
@@ -390,8 +410,15 @@ internal fun SpiralSettingsRootViewWidePreview() = ElementPreview {
     ContentToPreview(aPreferencesRootState())
 }
 
+/** An account with a phone number: the one row more. */
+@PreviewsDayNight
 @Composable
-private fun ContentToPreview(state: PreferencesRootState) {
+internal fun SettingsWithPhoneNumberPreview() = ElementPreview {
+    ContentToPreview(aPreferencesRootState(), showsPhoneNumber = true)
+}
+
+@Composable
+private fun ContentToPreview(state: PreferencesRootState, showsPhoneNumber: Boolean = false) {
     SpiralSettingsRootView(
         state = state,
         scope = object : HomeTabScope {
@@ -400,6 +427,8 @@ private fun ContentToPreview(state: PreferencesRootState) {
             override fun open(route: HomeRoute) = Unit
         },
         onOpen = {},
+        onReportProblem = {},
+        showsPhoneNumber = showsPhoneNumber,
         deviceId = "ABCDEFGHIJ",
     )
 }

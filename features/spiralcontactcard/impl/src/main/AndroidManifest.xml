@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- One contacts group, one dialog: asked together, on the person's action, when phone lookup asks for the book
+         (core-telecom-and-contacts.md § 5; T0 record point 8). Refused, the card is simply not written. The account needs no
+         permission of its own from API 23. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+
+    <application>
+        <!-- Spiral's account, so the provider keeps its raw contacts. Bound by the system's account service only. -->
+        <service
+            android:name=".SpiralAccountAuthenticatorService"
+            android:exported="true"
+            android:permission="android.permission.ACCOUNT_MANAGER">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accounts.AccountAuthenticator"
+                android:resource="@xml/spiral_contact_card_authenticator" />
+        </service>
+
+        <!-- The contacts app reads the rows' structure through it; it never fetches. Bound by the system's sync manager only. -->
+        <service
+            android:name=".ContactCardSyncService"
+            android:exported="true"
+            android:permission="android.permission.ACCOUNT_MANAGER">
+            <intent-filter>
+                <action android:name="android.content.SyncAdapter" />
+            </intent-filter>
+            <meta-data
+                android:name="android.content.SyncAdapter"
+                android:resource="@xml/spiral_contact_card_sync_adapter" />
+            <meta-data
+                android:name="android.provider.CONTACTS_STRUCTURE"
+                android:resource="@xml/spiral_contact_card_structure" />
+        </service>
+
+        <!-- A tap on one of Spiral's rows in the contacts app: exported for it, opened over the contacts app's own task and gone once it
+             has acted. Everything it does is checked against the row in the provider. The activity itself takes the message row, from
+             a holder of READ_CONTACTS; the call rows start a call without a confirmation, so they come through the alias below, which
+             only a holder of CALL_PHONE may start, as the platform asks of a call placed at once (the contacts app holds both). -->
+        <activity
+            android:name=".ContactActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:permission="android.permission.READ_CONTACTS"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="vnd.android.cursor.item/vnd.md.spiral.message" />
+            </intent-filter>
+        </activity>
+
+        <!-- ContactActionIntent.CALL_ALIAS: the call and video rows. A call row sent to the activity's own name is refused. -->
+        <activity-alias
+            android:name=".ContactCallAction"
+            android:exported="true"
+            android:permission="android.permission.CALL_PHONE"
+            android:targetActivity=".ContactActionActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="vnd.android.cursor.item/vnd.md.spiral.call" />
+                <data android:mimeType="vnd.android.cursor.item/vnd.md.spiral.video" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- The People Directory (T5): the card's people, for the system's People Provider on Android 17 QPR2+, which alone reads it.
+             BIND_DIRECTORY_SEARCH is signature|privileged: no app can hold it, so no app can query it or write to it. Disabled here;
+             PeopleDirectoryStartupHook enables it on 37.2+. -->
+        <provider
+            android:name=".PeopleDirectoryProvider"
+            android:authorities="${applicationId}.peopledirectory"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BIND_DIRECTORY_SEARCH">
+            <property
+                android:name="android.content.PeopleDirectory"
+                android:value="true" />
+        </provider>
+
+        <!-- The interaction the system starts from a person of the directory, through a PendingIntent it mints itself. -->
+        <activity
+            android:name=".PeopleInteractionActivity"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:permission="android.permission.BIND_DIRECTORY_SEARCH"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.provider.action.START_PEOPLE_INTERACTION" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

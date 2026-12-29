@@ -14,12 +14,17 @@ import io.element.android.features.messages.impl.aCustomReactionState
 import io.element.android.features.messages.impl.aReactionSummaryState
 import io.element.android.features.messages.impl.actionlist.anActionListState
 import io.element.android.features.messages.impl.actionlist.model.TimelineItemAction
+import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureEvent
+import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
+import io.element.android.features.messages.impl.crypto.sendfailure.resolve.aResolveVerifiedUserSendFailureState
 import io.element.android.features.messages.impl.fixtures.aTimelineItemsFactoryCreator
 import io.element.android.features.messages.impl.link.aLinkState
 import io.element.android.features.messages.impl.pinned.DefaultPinnedEventsTimelineProvider
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralSendFailuresEvent
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.protection.aTimelineProtectionState
 import io.element.android.features.messages.test.timeline.FakeHtmlConverterProvider
+import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.core.EventId
@@ -27,8 +32,11 @@ import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
+import io.element.android.libraries.matrix.api.timeline.item.SendTarget
 import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugInfo
+import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
 import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseMessageLikeContent
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import io.element.android.libraries.matrix.api.timeline.item.virtual.VirtualTimelineItem
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
@@ -36,6 +44,7 @@ import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
 import io.element.android.libraries.matrix.test.A_UNIQUE_ID
 import io.element.android.libraries.matrix.test.A_UNIQUE_ID_2
+import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
@@ -44,6 +53,7 @@ import io.element.android.libraries.matrix.test.sync.FakeSyncService
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
 import io.element.android.libraries.matrix.test.timeline.aMessageContent
 import io.element.android.libraries.matrix.test.timeline.anEventTimelineItem
+import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
@@ -103,7 +113,7 @@ class PinnedMessagesListPresenterTest {
             baseRoom = FakeBaseRoom(
                 roomPermissions = roomPermissions(),
             ).apply {
-                givenRoomInfo(aRoomInfo(pinnedEventIds = listOf()))
+                givenRoomInfo(aRoomInfo(pinnedEventIds = emptyList()))
             },
             createTimelineResult = { Result.success(FakeTimeline()) },
         )
@@ -356,6 +366,54 @@ class PinnedMessagesListPresenterTest {
         }
     }
 
+    // AGENT-PLATFORM (1.0.5): a refused edit's mark opens the sheet, which sends it again or drops it through the pinned timeline
+    @Test
+    fun `present - a refused edit's mark goes to the sheet with the pinned timeline's retry and discard`() = runTest {
+        val retried = lambdaRecorder { _: EventOrTransactionId -> Result.success(true) }
+        val aborted = lambdaRecorder { _: EventOrTransactionId -> Result.success(true) }
+        val pinnedEventsTimeline = FakeTimeline(
+            timelineItems = flowOf(
+                listOf(
+                    MatrixTimelineItem.Event(
+                        uniqueId = A_UNIQUE_ID,
+                        event = anEventTimelineItem(
+                            eventId = AN_EVENT_ID,
+                            content = aMessageContent("A message"),
+                            editSendState = LocalEventSendState.Failed.VerifiedUserChangedIdentity(users = listOf(A_USER_ID), isRecoverable = false),
+                        ),
+                    )
+                )
+            ),
+            retrySendResult = retried,
+            abortSendResult = aborted,
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = FakeBaseRoom(roomPermissions = roomPermissions()).apply {
+                givenRoomInfo(aRoomInfo(pinnedEventIds = listOf(AN_EVENT_ID)))
+            },
+            createTimelineResult = { Result.success(pinnedEventsTimeline) },
+        )
+        val sentToSheet = mutableListOf<ResolveVerifiedUserSendFailureEvent>()
+        val presenter = createPinnedMessagesListPresenter(
+            room = room,
+            resolveVerifiedUserSendFailurePresenter = { aResolveVerifiedUserSendFailureState(eventSink = { sentToSheet += it }) },
+        )
+        presenter.test {
+            val filledState = consumeItemsUntilPredicate { it is PinnedMessagesListState.Filled }.last() as PinnedMessagesListState.Filled
+            val event = filledState.timelineItems.filterIsInstance<TimelineItem.Event>().single()
+            filledState.spiralSendFailures.eventSink(SpiralSendFailuresEvent.ShowSendFailure(event))
+            val compute = sentToSheet.single() as ResolveVerifiedUserSendFailureEvent.ComputeForMessage
+            assertThat(compute.pendingSend?.target).isEqualTo(SendTarget.Edit)
+            compute.pendingSend!!.retry()
+            retried.assertions().isCalledOnce().with(value(event.eventOrTransactionId))
+            aborted.assertions().isNeverCalled()
+            compute.pendingSend!!.abort()
+            aborted.assertions().isCalledOnce().with(value(event.eventOrTransactionId))
+            retried.assertions().isCalledOnce()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun createPinnedMessagesTimeline(
         items: List<MatrixTimelineItem> = listOf(
             MatrixTimelineItem.Event(
@@ -386,6 +444,8 @@ class PinnedMessagesListPresenterTest {
         syncService: SyncService = FakeSyncService(),
         analyticsService: AnalyticsService = FakeAnalyticsService(),
         featureFlagService: FakeFeatureFlagService = FakeFeatureFlagService(),
+        // AGENT-PLATFORM (1.0.5)
+        resolveVerifiedUserSendFailurePresenter: Presenter<ResolveVerifiedUserSendFailureState> = { aResolveVerifiedUserSendFailureState() },
     ): PinnedMessagesListPresenter {
         val timelineProvider = DefaultPinnedEventsTimelineProvider(
             room = room,
@@ -394,6 +454,7 @@ class PinnedMessagesListPresenterTest {
         )
         timelineProvider.launchIn(backgroundScope)
         return PinnedMessagesListPresenter(
+            appPreferencesStore = InMemoryAppPreferencesStore(),
             navigator = navigator,
             room = room,
             timelineItemsFactoryCreator = aTimelineItemsFactoryCreator(),
@@ -408,6 +469,7 @@ class PinnedMessagesListPresenterTest {
             featureFlagService = featureFlagService,
             sessionCoroutineScope = this,
             htmlConverterProvider = FakeHtmlConverterProvider(),
+            resolveVerifiedUserSendFailurePresenter = resolveVerifiedUserSendFailurePresenter, // AGENT-PLATFORM (1.0.5)
         )
     }
 }

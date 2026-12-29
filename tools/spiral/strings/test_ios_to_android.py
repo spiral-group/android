@@ -462,6 +462,26 @@ class Copies(unittest.TestCase):
         out = convert({"en": locale(), "uk": locale()}, current, {"$copies": ["new"]})
         self.assertEqual(strings_of(out), {"spiral_new": {"one": '"%d new"', "other": '"%d news"'}})
 
+    def test_a_translation_upstream_dropped_comes_back_until_upstream_has_it_again(self):
+        old = {"chats": ("string", '"Chats"'), "moved": ("string", '"Old"'), "gone": ("string", '"Gone"'), "kept": ("string", '"Kept"')}
+        now = {"chats": ("string", '"Chats"'), "moved": ("string", '"New"'), "kept": ("string", '"Kept"')}
+        words = {"chats": ("string", '"Бесіди"'), "moved": ("string", '"Старе"'), "gone": ("string", '"Нема"'), "kept": ("string", '"Було"')}
+        current = upstream(values=now, **{"values-uk": {"kept": ("string", '"Є"')}})
+        current.before = upstream(values=old, **{"values-uk": words})
+        ios = {"en": locale({"k": "x"}), "uk": locale({"k": "y"})}
+        self.assertEqual(overrides_of(convert(ios, current, {}), "values-uk"), {"chats": '"Бесіди"'})
+        current.resources["values-uk"]["chats"] = ("string", '"Чати"')
+        self.assertNotIn(converter.OVERRIDES_RES / "values-uk" / "spiral_overrides.xml", convert(ios, current, {}).files)
+
+    def test_a_lost_translation_with_a_rule_of_ours_stays_away(self):
+        current = upstream(values={"open": ("string", '"Open Element"')})
+        current.before = upstream(values={"open": ("string", '"Open Element"')}, **{"values-uk": {"open": ("string", '"Відкрити Element"')}})
+        ios = {"en": locale({"k": "x"}), "uk": locale({"k": "y"})}
+        for rule in ({"replace": {"Element": "Spiral"}}, {"text": "Open Spiral"}):
+            out = convert(ios, current, {"open": rule})
+            self.assertEqual(overrides_of(out, "values"), {"open": '"Open Spiral"'})
+            self.assertNotIn(converter.OVERRIDES_RES / "values-uk" / "spiral_overrides.xml", out.files)
+
     def test_a_release_is_read_from_git(self):
         own = Upstream.read_revision(pathlib.Path(converter.ROOT), "v26.10.1")
         self.assertEqual(own.tag("notification_new_messages_for_room"), "plurals")
@@ -491,6 +511,16 @@ class Committed(unittest.TestCase):
         for name in json.loads((converter.HERE / "overrides.json").read_text()):
             if not name.startswith("$"):
                 self.assertEqual(own.tag(name), "string", name)
+
+    def test_a_call_is_dzvinok_in_every_ukrainian_text(self):
+        """«дзвінок», never «виклик» (operator, 2026-12-22), Element's texts as the overrides leave them included."""
+        files = {}
+        for resources, name in ((converter.STRINGS_RES, converter.STRINGS_FILE), (converter.OVERRIDES_RES, converter.OVERRIDES_FILE)):
+            Upstream.add(files, "values-uk", ET.parse(converter.ROOT / resources / "values-uk" / name).getroot())
+        shown = {**Upstream.read(pathlib.Path(converter.ROOT)).resources["values-uk"], **files["values-uk"]}
+        found = {name for name, (_, text) in shown.items() if "виклик" in str(text).lower()}
+        # «Вас викликали»: a challenge in a game
+        self.assertEqual(found, {"notification_interactive_post_challenge"})
 
 
 def json_string_bytes(text):

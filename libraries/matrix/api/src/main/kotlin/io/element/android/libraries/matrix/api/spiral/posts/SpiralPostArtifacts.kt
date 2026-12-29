@@ -31,6 +31,12 @@ interface SpiralPostArtifacts {
     fun displayAspect(aspect: String): Double
 
     /**
+     * Whether a post or a draft runs here: [cameInClear] is the event's own fact (`EventTimelineItem.cameInClear`), [isEncrypted] the
+     * room's encryption as its room info has it now, null while it isn't known. Asked again whenever either changes.
+     */
+    fun opening(cameInClear: Boolean, isEncrypted: Boolean?): SpiralPostOpening
+
+    /**
      * A catalogue template's [manifestJson] (as given, never re-serialised) and [module], packed, with the post that publishes them as
      * [title]. Fails with a [SpiralPackRefusedException], before anything is uploaded.
      */
@@ -100,17 +106,50 @@ interface SpiralPostArtifacts {
     ): String?
 
     /**
-     * A seed in the thread whose root is [threadRoot], as `m.room.message` content in JSON text: [body] after [seedBodyPrefix], with
-     * `com.spiral.seed`. None when the source or a root is blank, or past the SDK's `spiralPostContentMaxBytes()`: the post part wasn't
-     * sent. [seedCheck] says both before the thread's root goes; a seed it passed is not refused here.
+     * A seed's [source] packed into the container the backend opens (`spiral_post_seed_pack`), the first step of a seed: then [seedCheck]
+     * for its words, the upload of [SpiralPackedSeed.packed], [seedFileCheck] of the upload's file, the thread's root, and [seedContent].
+     * Fails with a [SpiralSeedRefusedException] ([SpiralSeedRefusal.NoCode], [SpiralSeedRefusal.SourceTooLarge]) before anything leaves
+     * the phone; any other failure is the SDK's own.
      */
-    fun seedContent(threadRoot: String, inReplyTo: String, body: String, title: String, aspect: String, source: String, asks: String?): String?
+    fun seedPack(source: String): Result<SpiralPackedSeed>
 
     /**
-     * Whether [seedContent] will write this seed on any root (`spiral_post_seed_check`, spiral.29), asked before the generation thread's
-     * root is sent, so a seed that can't go leaves no root behind in the DM. The arguments are exactly the seed's.
+     * Whether [seedContent] will write a seed of these words on any root and with any file it takes (`spiral_post_seed_check`), asked
+     * before the code is uploaded and the thread's root is sent: none when it will, else [SpiralSeedRefusal.TooLarge]. The code isn't
+     * counted: it isn't in the event.
      */
-    fun seedCheck(body: String, title: String, aspect: String, source: String, asks: String?): SpiralSeedCheck
+    fun seedCheck(body: String, title: String, aspect: String, asks: String?): SpiralSeedRefusal?
+
+    /**
+     * Whether [seedContent] takes [fileJson], the upload's `EncryptedFile`, on [ownServer] (the server name of the session's user ID):
+     * asked after the upload and before the thread's root, so a file the seed can't name leaves no root behind. None when it does, else
+     * [SpiralSeedRefusal.BadFile].
+     */
+    fun seedFileCheck(fileJson: String, ownServer: String): SpiralSeedRefusal?
+
+    /**
+     * A seed in the thread whose root is [threadRoot], as `m.room.message` content in JSON text: [body] after [seedBodyPrefix], with
+     * `com.spiral.seed` naming the code's file: [sha256] from [seedPack], [fileJson] from the upload, on [ownServer]. None when a root is
+     * blank, the file isn't one Rust takes, or the text is past the SDK's bound; [seedCheck] and [seedFileCheck] say both before the
+     * root goes, so a seed they passed is not refused here.
+     */
+    fun seedContent(
+        threadRoot: String,
+        inReplyTo: String,
+        body: String,
+        title: String,
+        aspect: String,
+        sha256: String,
+        fileJson: String,
+        ownServer: String,
+        asks: String?,
+    ): String?
+
+    /**
+     * The post that publishes a draft whose code is a file, from the very bytes its file was read as (`spiral_post_from_draft`): [packed]
+     * opened under [claimedSha256] again, nothing packed anew, so what goes out is what was checked. [title] and [aspect] are the draft's.
+     */
+    fun postFromDraft(packed: ByteArray, claimedSha256: String, title: String, aspect: String): SpiralDraftPost
 
     /** What a seed's body starts with. */
     fun seedBodyPrefix(): String
@@ -192,16 +231,37 @@ data class SpiralAppOrigin(val roomId: String, val threadRootEventId: String)
 /** One of the person's own agents and the DM they have with it, as the backend's agent read model names it (the SDK's `SpiralPostAgentDm`). */
 data class SpiralPostAgentDm(val agentUserId: String, val ownerDmRoomId: String)
 
-/** [SpiralPostArtifacts.seedCheck]'s answer, the SDK's `Ok` and `SpiralSeedRefusal` one for one. */
-enum class SpiralSeedCheck {
-    /** The seed is written on any root. */
-    Ok,
+/** A seed's code packed (`spiral_post_seed_pack`): the container to upload encrypted, and its digest, which the seed names. */
+class SpiralPackedSeed(val packed: ByteArray, val sha256: String) {
+    override fun toString(): String = "SpiralPackedSeed(${packed.size} bytes)"
+}
 
-    /** The source is blank: the backend reads no seed without code. */
-    NoCode,
+/** Why a seed doesn't go, before the thread's root is sent: the SDK's `SpiralSeedRefusal`, one for one. */
+sealed interface SpiralSeedRefusal {
+    /** The code is blank: the backend reads no seed without code. */
+    data object NoCode : SpiralSeedRefusal
 
-    /** The seed would not fit a homeserver's event once encrypted: nothing may be sent, the root neither. */
-    TooLarge,
+    /** The code is past what a seed carries ([byteCount] bytes of UTF-8). */
+    data class SourceTooLarge(val byteCount: Long) : SpiralSeedRefusal
+
+    /** The seed's words would not fit a homeserver's event once encrypted. */
+    data object TooLarge : SpiralSeedRefusal
+
+    /** The upload's file isn't one a seed can name. */
+    data object BadFile : SpiralSeedRefusal
+}
+
+class SpiralSeedRefusedException(val refusal: SpiralSeedRefusal) : Exception("The SDK refused a seed: $refusal")
+
+/** [SpiralPostArtifacts.postFromDraft]'s answer: the post, or why the bytes don't make one (as [SpiralArtifactOpening] refuses). */
+sealed interface SpiralDraftPost {
+    class Post(val post: SpiralPostContent) : SpiralDraftPost
+
+    /** Past what any reader opens. */
+    data class TooLarge(val byteCount: Long) : SpiralDraftPost
+
+    /** Not the agent's digest, not a container, or a manifest no post is published from; [reason] is the SDK's case, for the log. */
+    data class Refused(val reason: String) : SpiralDraftPost
 }
 
 /** [SpiralPostArtifacts.originCheck]'s answer, the SDK's `SpiralPostOriginCheck` one for one. */

@@ -44,6 +44,9 @@ open class PerClientObject<T : Any> {
     private val clients = WeakHashMap<MatrixClient, T>()
     private val ended = WeakHashMap<MatrixClient, WeakReference<T>>()
 
+    /** The [client]'s object while one is held, made by nobody here: for work outside a session graph. */
+    fun held(client: MatrixClient): T? = synchronized(this) { clients[client] }
+
     fun of(client: MatrixClient, create: () -> T): T {
         val job = client.sessionCoroutineScope.coroutineContext.job
         val made = synchronized(this) {

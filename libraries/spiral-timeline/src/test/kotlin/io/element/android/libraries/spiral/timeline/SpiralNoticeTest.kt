@@ -63,7 +63,7 @@ class SpiralNoticeTest {
                     .isEqualTo(variable.isOptional && !variable.isDate || variable.mayBeEmpty || variable.mayBeBlank)
             }
         }
-        assertThat(VARIABLES).hasSize(15)
+        assertThat(VARIABLES).hasSize(17)
     }
 
     @Test
@@ -75,6 +75,15 @@ class SpiralNoticeTest {
     }
 
     @Test
+    fun `a relayed note's name is one line, and anything else is no name`() {
+        val names = mapOf(""""Olena\n K"""" to "Olena K", "null" to null, "5" to null, "{}" to null, "\" \"" to null, """"\u200B"""" to null)
+        for ((name, expected) in names) {
+            val data = """{"com.spiral.notice":{"kind":"relayed_to_owner","note":"N","from_user_id":"@a:x","room_id":"!r:x","from_display_name":$name}}"""
+            expect.withMessage(name).that(SpiralNotice.parse(data)).isEqualTo(SpiralNotice.RelayedToOwner("N", "@a:x", "!r:x", expected))
+        }
+    }
+
+    @Test
     fun `a linked Apple account names no device`() {
         assertThat(SpiralNotice.parse(data(facts("apple_linked", mapOf("device_name" to "iPhone"))))).isEqualTo(SpiralNotice.AppleLinked)
     }
@@ -83,6 +92,12 @@ class SpiralNoticeTest {
     fun `a linked Google account names no device`() {
         assertThat(SpiralNotice.parse(data(facts("google_linked", mapOf("device_name" to "Pixel 9"))))).isEqualTo(SpiralNotice.GoogleLinked)
         assertThat(SpiralNotice.parse(data(facts("google_linked", emptyMap())))).isEqualTo(SpiralNotice.GoogleLinked)
+    }
+
+    @Test
+    fun `a number that moved to another account names no number and nobody`() {
+        assertThat(SpiralNotice.parse(data(facts("phone_number_moved", emptyMap())))).isEqualTo(SpiralNotice.PhoneNumberMoved)
+        assertThat(SpiralNotice.parse(data(facts("phone_number_moved", mapOf("user_id" to "@a:x"))))).isEqualTo(SpiralNotice.PhoneNumberMoved)
     }
 
     @Test
@@ -132,7 +147,9 @@ class SpiralNoticeTest {
             "phrase_changed" to listOf(Variable("device_name", "D", isOptional = true)),
             "apple_linked" to emptyList(),
             "google_linked" to emptyList(),
+            "phone_number_moved" to emptyList(),
             "reply_failed" to emptyList(),
+            "action_done_reply_failed" to emptyList(),
             "reply_withheld" to emptyList(),
             "ai_budget_reached" to listOf(Variable("resets_at", "2026-10-11T00:00:00Z", isDate = true)),
             "ai_category_paused" to listOf(
@@ -143,7 +160,12 @@ class SpiralNoticeTest {
             "intro_suggestion" to listOf(Variable("candidate_agent_mxid", "@a:x"), Variable("summary", "S"), Variable("suggested_opener", "O")),
             "summary_moved_to_dm" to listOf(Variable("room_id", "!r:x")),
             "recording_moved_to_dm" to listOf(Variable("room_id", "!r:x")),
-            "relayed_to_owner" to listOf(Variable("note", "N"), Variable("from_user_id", "@a:x"), Variable("room_id", "!r:x")),
+            "relayed_to_owner" to listOf(
+                Variable("note", "N"),
+                Variable("from_user_id", "@a:x"),
+                Variable("room_id", "!r:x"),
+                Variable("from_display_name", "A", isOptional = true),
+            ),
             "ai_consent_needed" to listOf(Variable("agent_display_name", "A")),
         )
     }
@@ -162,7 +184,9 @@ private fun SpiralNotice.wireName(): String = when (this) {
     is SpiralNotice.PhraseChanged -> "phrase_changed"
     SpiralNotice.AppleLinked -> "apple_linked"
     SpiralNotice.GoogleLinked -> "google_linked"
+    SpiralNotice.PhoneNumberMoved -> "phone_number_moved"
     SpiralNotice.ReplyFailed -> "reply_failed"
+    SpiralNotice.ActionDoneReplyFailed -> "action_done_reply_failed"
     SpiralNotice.ReplyWithheld -> "reply_withheld"
     is SpiralNotice.AiBudgetReached -> "ai_budget_reached"
     is SpiralNotice.AiCategoryPaused -> "ai_category_paused"

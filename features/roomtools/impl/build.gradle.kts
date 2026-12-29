@@ -26,6 +26,7 @@ setupDependencyInjection()
 dependencies {
     api(projects.features.roomtools.api)
     implementation(projects.features.aiconsent.api)
+    implementation(projects.features.spiralcall.api)
     implementation(projects.libraries.agentplatform.api)
     implementation(projects.libraries.agents.api)
     implementation(projects.libraries.androidutils)

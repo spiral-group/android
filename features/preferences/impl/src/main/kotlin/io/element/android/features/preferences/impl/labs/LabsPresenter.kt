@@ -87,6 +87,7 @@ class LabsPresenter(
     ): ImmutableList<FeatureUiModel> {
         return enabledFeatures.map { enabledFeature ->
             key(enabledFeature.feature.key) {
+                // AGENT-PLATFORM: no NativeCall row in these three whens: Spiral removed the flag, its calls are always its own (FeatureFlags)
                 val title = when (enabledFeature.feature) {
                     FeatureFlags.Threads -> stringProvider.getString(R.string.screen_labs_enable_threads)
                     FeatureFlags.SendGalleryMessages -> stringProvider.getString(R.string.screen_labs_enable_gallery)

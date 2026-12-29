@@ -33,13 +33,11 @@ import io.element.android.features.agents.impl.hub.NotificationsHubNode
 import io.element.android.features.agents.impl.inroom.AgentInRoomNode
 import io.element.android.features.agents.impl.settings.AgentSettingsNode
 import io.element.android.features.agents.impl.usage.AgentUsageNode
-import io.element.android.features.agents.impl.verification.VerificationNode
 import io.element.android.features.roomtools.api.AgentToolsTarget
 import io.element.android.features.roomtools.api.RoomToolsEntryPoint
 import io.element.android.libraries.agents.api.model.ActivityFilter
 import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.ApprovalId
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.callback
@@ -113,9 +111,6 @@ class AgentsFlowNode(
         data class Chats(val agentId: AgentId) : NavTarget
 
         @Parcelize
-        data class Verification(val id: VerificationId) : NavTarget
-
-        @Parcelize
         data class InRoom(val agentId: AgentId, val roomId: RoomId) : NavTarget
 
         /** The agent's tools in one chat (G3): the kinds, or a tool's form. */
@@ -160,7 +155,6 @@ class AgentsFlowNode(
                 },
             ),
         )
-        is NavTarget.Verification -> createNode<VerificationNode>(buildContext, listOf(VerificationNode.Inputs(navTarget.id)))
         is NavTarget.InRoom -> createNode<AgentInRoomNode>(
             buildContext,
             listOf(
@@ -207,10 +201,6 @@ class AgentsFlowNode(
     private fun hubCallback() = object : NotificationsHubNode.Callback {
         override fun openApproval(id: ApprovalId) = backstack.openApproval(id)
 
-        override fun openVerification(id: VerificationId) {
-            backstack.push(NavTarget.Verification(id))
-        }
-
         override fun openRoom(roomId: RoomId) = callback.openRoom(roomId)
 
         override fun openPeopleSettings(agentId: AgentId) {
@@ -242,7 +232,6 @@ internal fun AgentPageTarget.toNavTarget(agentId: AgentId): AgentsFlowNode.NavTa
     is AgentPageTarget.Activity -> AgentsFlowNode.NavTarget.Activity(agentId, filter)
     AgentPageTarget.Usage -> AgentsFlowNode.NavTarget.Usage(agentId)
     AgentPageTarget.Blocked -> AgentsFlowNode.NavTarget.Blocked(agentId)
-    is AgentPageTarget.Verification -> AgentsFlowNode.NavTarget.Verification(id)
     is AgentPageTarget.InRoom -> AgentsFlowNode.NavTarget.InRoom(agentId, roomId)
 }
 
@@ -254,8 +243,6 @@ internal fun AgentsInitialTarget.toBackStack(): List<AgentsFlowNode.NavTarget> =
     is AgentsInitialTarget.Usage -> listOf(AgentsFlowNode.NavTarget.Usage(agentId))
     is AgentsInitialTarget.Approval -> listOfNotNull(AgentsFlowNode.NavTarget.Hub.takeIf { viaHub }, AgentsFlowNode.NavTarget.Approval(id))
     is AgentsInitialTarget.Activity -> listOf(AgentsFlowNode.NavTarget.Activity(agentId, ActivityFilter.All))
-    // Straight to it, with nothing under it (W5 § 7)
-    is AgentsInitialTarget.Verification -> listOf(AgentsFlowNode.NavTarget.Verification(id))
 }
 
 /** One card in the stack: the same one opened again is the one there, with what is above it gone; another takes its place. */

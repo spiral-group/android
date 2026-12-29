@@ -26,6 +26,7 @@ class FakePollContentStateFactory : PollContentStateFactory {
             isPollEditable = isEditable,
             isPollEnded = content.endTime != null,
             isMine = isOwn,
+            isEnding = false, // AGENT-PLATFORM (1.0.5)
         )
     }
 }

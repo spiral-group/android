@@ -55,6 +55,7 @@ class DefaultServiceUnregisteredHandlerTest {
                     ),
                     color = NotificationConfig.NOTIFICATION_ACCENT_COLOR,
                     showSessionId = false,
+                    accountLabel = "\u2068alice\u2069", // AGENT-PLATFORM (1.0.5, Q11): no saved name, the localpart
                 )
             )
         )
@@ -80,7 +81,7 @@ class DefaultServiceUnregisteredHandlerTest {
             ),
             sessionStore = InMemorySessionStore(
                 initialList = listOf(
-                    aSessionData(sessionId = A_SESSION_ID.value),
+                    aSessionData(sessionId = A_SESSION_ID.value, userDisplayName = "Olena"), // AGENT-PLATFORM (1.0.5, Q11)
                     aSessionData(sessionId = A_SESSION_ID_2.value),
                 )
             )
@@ -96,6 +97,7 @@ class DefaultServiceUnregisteredHandlerTest {
                     ),
                     color = Color.Red.toArgb(),
                     showSessionId = true,
+                    accountLabel = "\u2068Olena\u2069", // AGENT-PLATFORM (1.0.5, Q11): the account's saved name
                 )
             )
         )

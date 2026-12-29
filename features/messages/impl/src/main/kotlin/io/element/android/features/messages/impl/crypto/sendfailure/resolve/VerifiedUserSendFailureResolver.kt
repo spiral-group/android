@@ -9,6 +9,7 @@
 package io.element.android.features.messages.impl.crypto.sendfailure.resolve
 
 import androidx.compose.runtime.mutableStateOf
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralSendFailureResolver
 import io.element.android.libraries.matrix.api.core.SendHandle
 import io.element.android.libraries.matrix.api.core.TransactionId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
@@ -26,8 +27,8 @@ class VerifiedUserSendFailureResolver(
     private val transactionId: TransactionId,
     private val sendHandle: SendHandle,
     private val iterator: VerifiedUserSendFailureIterator,
-) {
-    val currentSendFailure = mutableStateOf<LocalEventSendState.Failed.VerifiedUser?>(null)
+) : SpiralSendFailureResolver { // AGENT-PLATFORM (1.0.5): the sheet also answers through Spiral's resolver of a pending target
+    override val currentSendFailure = mutableStateOf<LocalEventSendState.Failed.VerifiedUser?>(null) // AGENT-PLATFORM: override
 
     init {
         if (iterator.hasNext()) {
@@ -35,7 +36,7 @@ class VerifiedUserSendFailureResolver(
         }
     }
 
-    suspend fun resend(): Result<Unit> {
+    override suspend fun resend(): Result<Unit> { // AGENT-PLATFORM: override
         return sendHandle.retry()
             .onSuccess {
                 Timber.d("Succeed to resend message with transactionId: $transactionId")
@@ -46,7 +47,7 @@ class VerifiedUserSendFailureResolver(
             }
     }
 
-    suspend fun resolveAndResend(): Result<Unit> {
+    override suspend fun resolveAndResend(): Result<Unit> { // AGENT-PLATFORM: override
         return when (val failure = currentSendFailure.value) {
             is LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice -> {
                 room.ignoreDeviceTrustAndResend(failure.devices, sendHandle)
@@ -54,7 +55,7 @@ class VerifiedUserSendFailureResolver(
             is LocalEventSendState.Failed.VerifiedUserChangedIdentity -> {
                 room.withdrawVerificationAndResend(failure.users, sendHandle)
             }
-            else -> {
+            null -> {
                 Result.failure(IllegalStateException("Unknown send failure type"))
             }
         }.onSuccess {

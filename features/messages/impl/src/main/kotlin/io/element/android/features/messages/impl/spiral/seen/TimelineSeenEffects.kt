@@ -117,7 +117,7 @@ internal fun LazyListLayoutInfo.visibleRows(items: List<TimelineItem>): VisibleR
             when (val item = items.getOrNull(info.index)) {
                 is TimelineItem.Event -> item.id
                 is TimelineItem.GroupedEvents -> item.events.lastOrNull()?.id
-                else -> null
+                is TimelineItem.Virtual, null -> null
             }
         }
         .firstOrNull()

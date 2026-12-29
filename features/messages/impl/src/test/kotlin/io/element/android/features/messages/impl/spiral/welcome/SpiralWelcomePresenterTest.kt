@@ -6,6 +6,10 @@
 
 package io.element.android.features.messages.impl.spiral.welcome
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import app.cash.turbine.Event
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.aiconsent.api.AiConsent
@@ -21,6 +25,7 @@ import io.element.android.libraries.agents.api.model.AgentKind
 import io.element.android.libraries.agents.api.model.AgentOwnership
 import io.element.android.libraries.agents.test.FakeAgentsStore
 import io.element.android.libraries.agents.test.anAgentCard
+import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
@@ -173,16 +178,56 @@ class SpiralWelcomePresenterTest {
     }
 
     @Test
-    fun `a welcome the person has answered reads nothing`() = runTest {
-        var reads = 0
+    fun `a welcome the person has answered offers nothing once AI is allowed, and doesn't ask whose the agent is`() = runTest {
         val store = store()
-        val consent = consent { AiConsentRead.Known(granted).also { reads++ } }
-        presenter(content = awaiting.copy(awaitsOwner = false), store = store, reads = SpiralNoticeReads(consent, FakeMatrixClient())).test {
+        presenter(content = awaiting.copy(awaitsOwner = false), store = store).test {
             assertThat(awaitItem().extras).isEqualTo(SpiralWelcomeExtras.None)
-            expectNoEvents()
+            advanceUntilIdle()
+            val later = cancelAndConsumeRemainingEvents().filterIsInstance<Event.Item<SpiralWelcomeState>>().map { it.value.extras }
+            assertThat(later.toSet() - SpiralWelcomeExtras.None).isEmpty()
         }
         assertThat(store.shown).isEmpty()
-        assertThat(reads).isEqualTo(0)
+    }
+
+    @Test
+    fun `without a grant the way to allow AI stays after the person has written, and goes when they allow it`() = runTest {
+        val consent = consent { AiConsentRead.Known(refused) }
+        presenter(content = awaiting.copy(awaitsOwner = false), reads = SpiralNoticeReads(consent, FakeMatrixClient())).test {
+            var state = awaitItem()
+            while (state.extras != SpiralWelcomeExtras.AllowAi) state = awaitItem()
+            consent.value.value = granted
+            assertThat(awaitItem().extras).isEqualTo(SpiralWelcomeExtras.None)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `«Allow AI» doesn't leave for a moment as the first message is written`() = runTest {
+        val store = store()
+        val reads = SpiralNoticeReads(consent { AiConsentRead.Known(refused) }, FakeMatrixClient())
+        val starts = starts()
+        var content by mutableStateOf(awaiting)
+        // As the row: the rows pass stamps new content, and with it comes a new presenter in the same place
+        val row = Presenter { remember(content) { presenter(content = content, store = store, reads = reads, starts = starts) }.present() }
+        row.test {
+            while (awaitItem().extras != SpiralWelcomeExtras.AllowAi) Unit
+            content = awaiting.copy(awaitsOwner = false)
+            advanceUntilIdle()
+            val later = cancelAndConsumeRemainingEvents().filterIsInstance<Event.Item<SpiralWelcomeState>>().map { it.value.extras }
+            assertThat(later).isNotEmpty()
+            assertThat(later.toSet()).containsExactly(SpiralWelcomeExtras.AllowAi)
+        }
+    }
+
+    @Test
+    fun `an answered welcome of somebody else's assistant offers nothing, whatever the reader's consent`() = runTest {
+        val reads = SpiralNoticeReads(consent { AiConsentRead.Known(refused) }, FakeMatrixClient())
+        presenter(content = awaiting.copy(awaitsOwner = false), store = store(AgentOwnership.SomeoneElses), reads = reads).test {
+            assertThat(awaitItem().extras).isEqualTo(SpiralWelcomeExtras.None)
+            advanceUntilIdle()
+            val later = cancelAndConsumeRemainingEvents().filterIsInstance<Event.Item<SpiralWelcomeState>>().map { it.value.extras }
+            assertThat(later.toSet() - SpiralWelcomeExtras.None).isEmpty()
+        }
     }
 
     @Test
@@ -207,7 +252,9 @@ class SpiralWelcomePresenterTest {
             val state = awaitItem()
             assertThat(state.extras).isEqualTo(SpiralWelcomeExtras.None)
             state.eventSink(SpiralWelcomeEvent.SendStarter(SpiralWelcomeStarter.Summary))
-            expectNoEvents()
+            advanceUntilIdle()
+            val later = cancelAndConsumeRemainingEvents().filterIsInstance<Event.Item<SpiralWelcomeState>>().map { it.value.extras }
+            assertThat(later.toSet() - SpiralWelcomeExtras.None).isEmpty()
         }
         assertThat(sent).hasSize(1)
         assertThat(store.shown).isEmpty()

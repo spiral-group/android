@@ -47,4 +47,10 @@ class SpiralPostLiveRefTest {
         assertThat(post.copy(artifactSource = null).liveRef()).isNull()
         assertThat(post.copy(artifactSha256 = "").liveRef()).isNull()
     }
+
+    @Test
+    fun `a post that came in the clear hands its fact to the timeline, which asks Rust whether it still opens`() {
+        assertThat(post.copy(cameInClear = true).liveRef()?.cameInClear).isTrue()
+        assertThat(post.liveRef()?.cameInClear).isFalse()
+    }
 }

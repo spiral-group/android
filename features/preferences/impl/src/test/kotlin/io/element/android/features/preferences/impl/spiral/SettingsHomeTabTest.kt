@@ -45,8 +45,10 @@ import io.element.android.features.preferences.impl.account.aPreferencesAccountS
 import io.element.android.features.preferences.impl.root.FakeVersionFormatter
 import io.element.android.features.preferences.impl.root.PreferencesRootPresenter
 import io.element.android.features.preferences.impl.root.VersionFormatter
+import io.element.android.features.preferences.impl.spiral.report.SpiralLogReportState
 import io.element.android.features.preferences.impl.userstatus.aUserStatusState
 import io.element.android.features.preferences.impl.utils.ShowDeveloperSettingsProvider
+import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.core.meta.BuildType
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
@@ -61,6 +63,10 @@ import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.spiral.strings.SpiralStrings
+import io.element.android.libraries.spiralcontacts.api.OwnPhoneNumberState
+import io.element.android.libraries.spiralcontacts.test.FakeOwnPhoneNumber
+import io.element.android.libraries.spiralcontacts.test.aKnownNumber
+import io.element.android.libraries.spiralcontacts.test.noNumber
 import io.element.android.libraries.spirallinks.SpiralLinks
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -291,6 +297,8 @@ class SettingsHomeTabTest : RobolectricTest() {
         onNode(hasTestTag(TestTags.settingsUserProfile.value).and(hasText("💡"))).assertIsDisplayed()
     }
 
+    private val ownNumber = FakeOwnPhoneNumber()
+
     private fun androidx.compose.ui.test.AndroidComposeUiTest<*>.settleStatus() {
         repeat(4) {
             Snapshot.sendApplyNotifications()
@@ -299,6 +307,38 @@ class SettingsHomeTabTest : RobolectricTest() {
             waitForIdle()
         }
     }
+
+    @Test
+    fun `the number's row is there on a server with phone numbers, with a number or without, and read at each visit`() =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val opened = mutableListOf<HomeRoute>()
+            val tab = createTab()
+            tab.onHomeBuilt(testScope.backgroundScope)
+            var isShown by mutableStateOf(true)
+            setSafeContent { if (isShown) tab.Render(FakeHomeTabScope { opened += it }, Modifier) }
+            waitForIdle()
+            val row = hasTestTag(TestTags.spiralSettingsPhoneNumber.value)
+            onNode(row).assertDoesNotExist()
+            assertThat(ownNumber.refreshes).isEqualTo(1)
+            ownNumber.state.value = aKnownNumber()
+            waitForIdle()
+            onNode(row).performScrollTo().performClick()
+            assertThat(opened).containsExactly(HomeRoute.Settings(SettingsTarget.PhoneNumber))
+            isShown = false
+            waitForIdle()
+            // Another account took it meanwhile: it can be added again
+            ownNumber.refreshResult = {
+                state.value = noNumber()
+                true
+            }
+            isShown = true
+            waitForIdle()
+            onNode(row).performScrollTo().assertIsDisplayed()
+            assertThat(ownNumber.refreshes).isEqualTo(2)
+            ownNumber.state.value = OwnPhoneNumberState.Unavailable
+            waitForIdle()
+            onNode(row).assertDoesNotExist()
+        }
 
     /** The presenter recomposes on the test's dispatcher, which the tests drive. */
     private fun createTab(
@@ -336,6 +376,8 @@ class SettingsHomeTabTest : RobolectricTest() {
         spiralLinks = links,
         platformAvailability = { hasPlatform },
         emojiPickerRenderer = NoOpEmojiPickerRenderer,
+        logReportPresenter = { SpiralLogReportState(archive = AsyncAction.Uninitialized, appLine = "Spiral 1.0.5 (105)", eventSink = {}) },
+        ownPhoneNumber = ownNumber,
     )
 }
 

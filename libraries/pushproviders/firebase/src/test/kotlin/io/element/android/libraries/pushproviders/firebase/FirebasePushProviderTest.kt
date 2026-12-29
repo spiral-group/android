@@ -16,6 +16,7 @@ import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.push.test.FakePusherSubscriber
 import io.element.android.libraries.pushproviders.api.Config
 import io.element.android.libraries.pushproviders.api.Distributor
+import io.element.android.libraries.pushproviders.api.PushTokenNotKnownException // AGENT-PLATFORM
 import io.element.android.libraries.pushproviders.api.PusherSubscriber
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
@@ -77,7 +78,7 @@ class FirebasePushProviderTest {
     }
 
     @Test
-    fun `register ko no token`() = runTest {
+    fun `register ko no token, Firebase registration fails`() = runTest {
         val firebasePushProvider = createFirebasePushProvider(
             // AGENT-PLATFORM: a stored id doesn't help when the registration gives none
             firebaseStore = InMemoryFirebaseStore(
@@ -89,9 +90,11 @@ class FirebasePushProviderTest {
             )
         )
         val result = firebasePushProvider.registerWith(FakeMatrixClient(), Distributor("value", "Name"))
-        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(PushTokenNotKnownException::class.java) // AGENT-PLATFORM
     }
 
+    // AGENT-PLATFORM: upstream's tests of requestInstallationId() are left out: SpiralFirebaseRegistration asks Firebase instead
+    // (A13 § 5.2), tested in SpiralFirebaseRegistrationTest
     @Test
     fun `register ko error`() = runTest {
         val firebasePushProvider = createFirebasePushProvider(

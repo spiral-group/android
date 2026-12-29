@@ -16,9 +16,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 
 class FakeLockScreenService : LockScreenService {
-    private var isPinSetup = MutableStateFlow(false)
+    private val isPinSetup = MutableStateFlow(false)
     private val _lockState: MutableStateFlow<LockScreenLockState> = MutableStateFlow(LockScreenLockState.Locked)
     override val lockState: StateFlow<LockScreenLockState> = _lockState
+    override val isLockStateKnown = MutableStateFlow(true) // AGENT-PLATFORM
 
     override fun isSetupRequired(): Flow<Boolean> {
         return isPinSetup.map { !it }

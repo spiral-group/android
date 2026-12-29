@@ -8,11 +8,13 @@
 // the device, against rooms seeded on the local dev stack (BASELINE.md says how). Results: BASELINE.md.
 plugins {
     id("com.android.test")
+    id("io.element.android-common") // detekt and ktlint: the root build no longer applies them to every project
 }
 
 android {
     namespace = "md.spiral.benchmark.timeline"
     compileSdk = Versions.COMPILE_SDK
+    compileSdkMinor = Versions.COMPILE_SDK_MINOR
     defaultConfig {
         minSdk = 28
         targetSdk = Versions.TARGET_SDK

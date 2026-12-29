@@ -20,6 +20,7 @@ class DefaultDateFormatter(
     private val dateFormatterDay: DateFormatterDay,
     private val dateFormatterTime: DateFormatterTime,
     private val dateFormatterTimeOnly: DateFormatterTimeOnly,
+    private val dateFormatterShortDay: DateFormatterShortDay, // AGENT-PLATFORM: the Calls tab's days
 ) : DateFormatter {
     override fun format(
         timestamp: Long?,
@@ -43,6 +44,8 @@ class DefaultDateFormatter(
             DateFormatterMode.TimeOnly -> {
                 dateFormatterTimeOnly.format(timestamp)
             }
+            // AGENT-PLATFORM: the Calls tab's days
+            DateFormatterMode.TimeOrShortDay -> dateFormatterShortDay.format(timestamp)
         }
     }
 }

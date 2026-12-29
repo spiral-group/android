@@ -11,8 +11,19 @@ package io.element.android.features.spiralcall.core
  * `couldNotConnectToCall` (1.0.4, the ring bound): the join didn't reach the room in time, its members unread, its ring not started, or
  * the SDK silent past the ceiling; not the media server's [COULD_NOT_CONNECT]. It is the words of the person starting the call;
  * [COULD_NOT_CONNECT_TO_JOIN] (iOS's `couldNotConnectToJoin`) the same for one answering a ring or joining a call already running.
+ * [RING_REFUSED]: a verified person's identity or device is in question, so nobody was rung; the person calling decides.
+ * [RING_KEYS_NOT_SHARED]: the ring's keys didn't go out, so nobody was rung.
  */
-enum class CallFailure { COULD_NOT_JOIN, COULD_NOT_CONNECT_TO_CALL, COULD_NOT_CONNECT_TO_JOIN, SERVER_UNREACHABLE, COULD_NOT_CONNECT, DISCONNECTED }
+enum class CallFailure {
+    COULD_NOT_JOIN,
+    COULD_NOT_CONNECT_TO_CALL,
+    COULD_NOT_CONNECT_TO_JOIN,
+    RING_REFUSED,
+    RING_KEYS_NOT_SHARED,
+    SERVER_UNREACHABLE,
+    COULD_NOT_CONNECT,
+    DISCONNECTED,
+}
 
 /** Why a call ended (W7 § 2): the text, the tone and how long the screen stays come from it. */
 sealed interface CallEnd {
@@ -36,13 +47,14 @@ enum class HoldCause { PHONE_CALL, OTHER_CALL }
 
 enum class CallTimer { RING, RECONNECT, PEER_WAIT }
 
-/** Who is there, from `derive`. `sfuHuman`: somebody on the SFU who need not have a membership. */
-data class Presence(
-    val human: Boolean = false,
-    val authorizedHuman: Boolean = false,
-    val agent: Boolean = false,
-    val authorizedAgent: Boolean = false,
-    val sfuHuman: Boolean = false,
+/** What the state machine reads of whom the call is with; who they are and what counts is Rust's (`spiral_call_party`). */
+data class CallParty(
+    /** Somebody it is with is here, or may still be arriving. */
+    val mayBeHere: Boolean = false,
+    /** Somebody it is with answered it, once and for good. */
+    val isAnswered: Boolean = false,
+    /** It was answered, and nobody it is with is here any more. Never while it rings. */
+    val isOver: Boolean = false,
 )
 
 data class Lifecycle(
@@ -59,7 +71,7 @@ data class Lifecycle(
     /** Microphone published, and the camera of a video call tried. */
     val isMediaReady: Boolean = false,
     val didRejoin: Boolean = false,
-    val hadPeer: Boolean = false,
+    /** The last [CallParty.mayBeHere]: the wait for a peer stands still meanwhile. */
     val isAnyoneInCall: Boolean = false,
     val waitsForPeer: Boolean = false,
     val timers: Set<CallTimer> = emptySet(),
@@ -77,7 +89,7 @@ sealed interface CallEvent {
     data object TransportUp : CallEvent
     data object MediaReady : CallEvent
     data class StartFailed(val failure: CallFailure) : CallEvent
-    data class PresenceChanged(val presence: Presence) : CallEvent
+    data class PartyChanged(val party: CallParty) : CallEvent
     data object PeerDeclined : CallEvent
     data class TimerFired(val timer: CallTimer) : CallEvent
 
@@ -143,17 +155,17 @@ fun Lifecycle.reduce(event: CallEvent): Pair<Lifecycle, List<CallEffect>> {
                 .before(if (isHeld) listOf(CallEffect.TellHold(true)) else emptyList())
         }
         is CallEvent.StartFailed -> stop(CallEnd.Failed(event.failure), quiet = true)
-        is CallEvent.PresenceChanged -> onPresence(event.presence)
+        is CallEvent.PartyChanged -> onParty(event.party)
         CallEvent.PeerDeclined ->
             if (scope == CallScope.DIRECT && phase == CallPhase.RINGING) stop(CallEnd.Declined) else this to emptyList()
         is CallEvent.TimerFired -> copy(timers = timers - event.timer).onTimer(event.timer)
         CallEvent.Reconnecting -> when (phase) {
             CallPhase.CONNECTED -> copy(phase = CallPhase.RECONNECTING).start(CallTimer.RECONNECT).then { updatePeerWait() }
-            else -> this to emptyList()
+            CallPhase.CONNECTING, CallPhase.RINGING, CallPhase.RECONNECTING -> this to emptyList()
         }
         CallEvent.Reconnected, CallEvent.RejoinConnected -> when (phase) {
             CallPhase.RECONNECTING -> copy(phase = CallPhase.CONNECTED).cancel(CallTimer.RECONNECT).then { updatePeerWait() }
-            else -> this to emptyList()
+            CallPhase.CONNECTING, CallPhase.RINGING, CallPhase.CONNECTED -> this to emptyList()
         }
         CallEvent.TransportLost -> {
             val mayRejoin = !didRejoin && isTransportUp && (isHeld || phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING)
@@ -180,22 +192,11 @@ fun Lifecycle.reduce(event: CallEvent): Pair<Lifecycle, List<CallEffect>> {
     }
 }
 
-private fun Lifecycle.onPresence(p: Presence): Pair<Lifecycle, List<CallEffect>> {
-    val peer = when (scope) {
-        CallScope.ASSISTANT -> p.agent
-        CallScope.DIRECT, CallScope.GROUP -> p.human
-    }
-    val answered = when (scope) {
-        CallScope.ASSISTANT -> p.authorizedAgent
-        CallScope.DIRECT -> p.authorizedHuman
-        CallScope.GROUP -> false
-    }
-    val anyone = peer || scope != CallScope.ASSISTANT && p.sfuHuman
-    val next = copy(isAnyoneInCall = anyone, hadPeer = hadPeer || peer)
+private fun Lifecycle.onParty(party: CallParty): Pair<Lifecycle, List<CallEffect>> {
+    val next = copy(isAnyoneInCall = party.mayBeHere)
     return when {
-        answered && phase == CallPhase.RINGING -> next.copy(phase = CallPhase.CONNECTED).cancel(CallTimer.RING).then { updatePeerWait() }
-        next.hadPeer && !peer && (isHeld || phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING) ->
-            next.stop(if (scope == CallScope.GROUP) CallEnd.EveryoneLeft else CallEnd.RemoteEnded)
+        party.isOver -> next.stop(if (scope == CallScope.GROUP) CallEnd.EveryoneLeft else CallEnd.RemoteEnded)
+        party.isAnswered && phase == CallPhase.RINGING -> next.copy(phase = CallPhase.CONNECTED).cancel(CallTimer.RING).then { updatePeerWait() }
         else -> next.updatePeerWait()
     }
 }

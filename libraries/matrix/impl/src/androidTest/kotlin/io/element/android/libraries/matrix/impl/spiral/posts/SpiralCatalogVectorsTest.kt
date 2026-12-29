@@ -217,6 +217,6 @@ class SpiralCatalogVectorsTest {
         const val VECTORS = "W9-post-artifact-vectors.json"
 
         // crates/spiral-app-artifact/tests/data/SHA256 of the SDK at spiral/main c5a8bf86b, which Kotlin SDK spiral.30 was built from
-        const val VECTORS_SHA256 = "d081818e0de9e12f7a7ca90e6f887e9dfcb7e62c71b813a9dfdf2676ecca9618"
+        const val VECTORS_SHA256 = "e67f80b4d1ccf4938e9cbbd048cbcbe551901a7ab8082806e04db1b865ab12a0"
     }
 }

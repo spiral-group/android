@@ -68,8 +68,8 @@ import io.element.android.libraries.spiral.strings.SpiralStrings
 import io.element.android.libraries.ui.strings.CommonStrings
 
 /**
- * Element's profile page (`UserProfileView`) with Spiral's part (A16-3 § 5.1, W10 § 7.3): an agent's role line, Verify and Block as
- * W10 § 7.4 says, erasing what the person's assistants know of someone, the blocks the agents asked for, and placeholders of the final
+ * Element's profile page (`UserProfileView`) with Spiral's part (A16-3 § 5.1, W10 § 7.3): an agent's role line, Verify for a
+ * person, Block as W10 § 7.4 says, erasing what the person's assistants know of someone, the blocks the agents asked for, and placeholders of the final
  * size while the profile is read. Used by the session's profile and by a room member's.
  */
 @Composable
@@ -116,7 +116,7 @@ fun SpiralUserProfileView(
                 roleLine = state.agent?.let { agent ->
                     stringResource(if (agent.isAssistant) SpiralStrings.screen_profile_agent_kind_assistant else SpiralStrings.screen_profile_agent_kind_agent)
                 },
-                presenceLine = presenceLine(profile.userId.takeUnless { profile.isCurrentUser }, state.presence),
+                presenceLine = presenceLine(state.hasPresenceLine, state.presence),
                 isOnline = state.presence?.isOnline == true,
             )
             SpiralProfileActions(
@@ -253,7 +253,7 @@ private fun EraseMemoryDialogs(state: SpiralProfileState) {
             onDismiss = { state.eventSink(SpiralProfileEvent.DismissEraseMemory) },
         )
         EraseMemoryState.Running -> ProgressDialog()
-        else -> Unit
+        EraseMemoryState.Hidden, EraseMemoryState.Offered -> Unit
     }
 }
 

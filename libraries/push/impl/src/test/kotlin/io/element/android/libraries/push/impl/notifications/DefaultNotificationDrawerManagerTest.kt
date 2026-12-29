@@ -69,6 +69,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy // AGENT-PLATFORM
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -137,6 +138,28 @@ class DefaultNotificationDrawerManagerTest {
         runCurrent()
     }
 
+    // AGENT-PLATFORM: a chat leaves the screen before the app is told to have left, and the notice of a locked app waits in the shade
+    @Test
+    fun `the notice that hides its content goes when the list is looked at, not when the app leaves`() = runTest {
+        val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
+        val service = FakeAppNavigationStateService()
+        createDefaultNotificationDrawerManager(
+            notificationDisplayer = FakeNotificationDisplayer(cancelNotificationResult = cancelNotificationResult),
+            appNavigationStateService = service,
+        )
+        service.emitNavigationState(AppNavigationState(aNavigationState(A_SESSION_ID), isInForeground = true))
+        advanceTimeBy(700)
+        service.emitNavigationState(AppNavigationState(aNavigationState(A_SESSION_ID), isInForeground = false))
+        advanceTimeBy(5_000)
+        cancelNotificationResult.assertions().isNeverCalled()
+        service.emitNavigationState(AppNavigationState(aNavigationState(A_SESSION_ID), isInForeground = true))
+        advanceTimeBy(1_100)
+        cancelNotificationResult.assertions().isCalledOnce().with(
+            value(DefaultNotificationDataFactory.FALLBACK_NOTIFICATION_TAG),
+            value(NotificationIdProvider.getFallbackNotificationId(A_SESSION_ID)),
+        )
+    }
+
     @Test
     fun `when MatrixClient has no cached user name and avatar, the profile is loaded to render the notification`() = runTest {
         val matrixClient = FakeMatrixClient(
@@ -168,7 +191,12 @@ class DefaultNotificationDrawerManagerTest {
             .isCalledExactly(3)
             .withSequence(
                 listOf(
-                    value(aNotificationAccountParams(user = aMatrixUser(id = A_SESSION_ID.value, displayName = "alice"))),
+                    value(
+                        aNotificationAccountParams(
+                            user = aMatrixUser(id = A_SESSION_ID.value, displayName = "alice"),
+                            accountLabel = NO_SAVED_NAME_LABEL, // AGENT-PLATFORM (1.0.5, Q11): no saved name, the localpart
+                        )
+                    ),
                     any(),
                     any(),
                     any(),
@@ -176,7 +204,12 @@ class DefaultNotificationDrawerManagerTest {
                     any(),
                 ),
                 listOf(
-                    value(aNotificationAccountParams(user = aMatrixUser(id = A_SESSION_ID.value, displayName = ""))),
+                    value(
+                        aNotificationAccountParams(
+                            user = aMatrixUser(id = A_SESSION_ID.value, displayName = ""),
+                            accountLabel = NO_SAVED_NAME_LABEL, // AGENT-PLATFORM (1.0.5, Q11): no saved name, the localpart
+                        )
+                    ),
                     any(),
                     any(),
                     any(),
@@ -184,7 +217,12 @@ class DefaultNotificationDrawerManagerTest {
                     any(),
                 ),
                 listOf(
-                    value(aNotificationAccountParams(user = aMatrixUser(id = A_SESSION_ID.value, displayName = null, avatarUrl = null))),
+                    value(
+                        aNotificationAccountParams(
+                            user = aMatrixUser(id = A_SESSION_ID.value, displayName = null, avatarUrl = null),
+                            accountLabel = NO_SAVED_NAME_LABEL, // AGENT-PLATFORM (1.0.5, Q11): no saved name, the localpart
+                        )
+                    ),
                     any(),
                     any(),
                     any(),
@@ -924,3 +962,6 @@ fun TestScope.createDefaultNotificationDrawerManager(
         spiralMatrixPushGate = spiralMatrixPushGate, // AGENT-PLATFORM
     )
 }
+
+// AGENT-PLATFORM (1.0.5, Q11): the account's localpart, as the prefix shows an account the session store has no name for
+private const val NO_SAVED_NAME_LABEL = "\u2068alice\u2069"

@@ -47,6 +47,7 @@ import io.element.android.libraries.designsystem.utils.snackbar.collectSnackbarM
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.spiral.SpiralAccountKind
 import io.element.android.libraries.matrix.ui.spiral.PeoplePresence
 import io.element.android.libraries.matrix.ui.spiral.collectPerson
 import io.element.android.libraries.spiral.strings.SpiralStrings
@@ -195,6 +196,7 @@ class SpiralProfilePresenter(
             areRowsLoading = !isOwnProfile && (!blocksAnswered || profileState.offersBlock == null || agent?.isReadingOwnership == true),
             unblockAsked = unblockAsked,
             presence = presence,
+            hasPresenceLine = !isOwnProfile && client.spiral.accountKind(userId.value) != SpiralAccountKind.BRIDGE,
             eventSink = ::handleEvent,
         )
     }
@@ -203,7 +205,6 @@ class SpiralProfilePresenter(
         isAssistant = AgentProfileRules.roleLine(kind) == AgentRoleLine.Assistant,
         isReadingOwnership = ownership == AgentOwnershipState.Reading,
         isOwn = ownership == AgentOwnershipState.OwnAssistant || ownership == AgentOwnershipState.OwnOther,
-        offersVerify = AgentProfileRules.offersVerify(ownership),
     )
 }
 

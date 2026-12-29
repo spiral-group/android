@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Under the browser's page that confirms a phone number, in a task of its own: the launcher's icon clears what stands over
+             MainActivity. No app can name that task, so none can put a window under the page. It is in the recent apps while the page is open, as a way back to it,
+             unless the app has a PIN (DefaultPhonePages). -->
+        <activity
+            android:name=".phone.PhonePageActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="@string/screen_phone_number_title"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

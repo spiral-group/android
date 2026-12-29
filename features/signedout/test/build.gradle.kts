@@ -15,5 +15,6 @@ android {
 dependencies {
     implementation(projects.libraries.architecture)
     implementation(projects.features.signedout.api)
+    implementation(projects.libraries.matrix.api) // AGENT-PLATFORM: createSessionNode takes a SessionId
     implementation(projects.tests.testutils)
 }

@@ -341,7 +341,10 @@ enum class SpiralWriteRefusal {
     ActionTooLarge,
 }
 
-class SpiralWriteRefusedException(val refusal: SpiralWriteRefusal) : Exception("The fold refused a write: $refusal")
+class SpiralWriteRefusedException(
+    val refusal: SpiralWriteRefusal,
+    cause: Throwable? = null,
+) : Exception("The fold refused a write: $refusal", cause)
 
 /**
  * @property stateJson the folded state, compact JSON.

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<!-- Spiral's three rows on a contact's card. Google Contacts shows the detail column (T0 record, point 7). The MIME types are CardKind's. -->
+<ContactsAccountType xmlns:android="http://schemas.android.com/apk/res/android">
+    <ContactsDataKind
+        android:detailColumn="data3"
+        android:icon="@drawable/spiral_logo"
+        android:mimeType="vnd.android.cursor.item/vnd.md.spiral.call"
+        android:summaryColumn="data2" />
+    <ContactsDataKind
+        android:detailColumn="data3"
+        android:icon="@drawable/spiral_logo"
+        android:mimeType="vnd.android.cursor.item/vnd.md.spiral.video"
+        android:summaryColumn="data2" />
+    <ContactsDataKind
+        android:detailColumn="data3"
+        android:icon="@drawable/spiral_logo"
+        android:mimeType="vnd.android.cursor.item/vnd.md.spiral.message"
+        android:summaryColumn="data2" />
+</ContactsAccountType>

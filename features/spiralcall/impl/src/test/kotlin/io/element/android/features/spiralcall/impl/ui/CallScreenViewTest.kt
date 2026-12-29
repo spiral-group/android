@@ -31,11 +31,14 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.spiralcall.core.CallEnd
 import io.element.android.features.spiralcall.core.CallFailure
+import io.element.android.features.spiralcall.core.SeatNote
 import io.element.android.features.spiralcall.core.VideoSource
 import io.element.android.features.spiralcall.impl.audio.AudioRoute
 import io.element.android.features.spiralcall.impl.audio.AudioRoutes
+import io.element.android.libraries.spiral.strings.SpiralPlurals
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The call screen drawn: what it says and what its buttons do (W7 § 2, § 9). */
@@ -53,6 +56,89 @@ class CallScreenViewTest : RobolectricTest() {
             )
         }
         onNodeWithText("Microphone access is off").assertExists()
+    }
+
+    // A refused ring names the person, says what the button does for good, and waits for a tap (call-ring-refused-copy-1.0.5.md)
+    @Test
+    fun `a refused ring names the person, its button calls again, Close only dismisses, and one's own device leads to the devices`() {
+        for ((reason, words, button) in listOf(
+            Triple(
+                CallAlert.RingRefused.Reason.IDENTITY_RESET,
+                "Mira Testova's verified identity was reset, so the call wasn't placed. If you call, their verification will be withdrawn in all chats.",
+                "Withdraw verification and call",
+            ),
+            Triple(
+                CallAlert.RingRefused.Reason.THEIR_DEVICE,
+                "Mira Testova has a device that isn't verified, so the call wasn't placed. If you call, you'll keep accepting that device, in all chats.",
+                "Call anyway",
+            ),
+            Triple(
+                CallAlert.RingRefused.Reason.OWN_DEVICE,
+                "One of your devices isn't verified, so the call wasn't placed. If it's yours, open Spiral on it and verify it there. " +
+                    "If it isn't, remove it in Settings → Security → Devices & sessions.",
+                "Devices & sessions",
+            ),
+        )) {
+            for (tapsButton in listOf(true, false)) {
+                val events = mutableListOf<CallScreenEvent>()
+                var devices = 0
+                runAndroidComposeUiTest<ComponentActivity> {
+                    setContent {
+                        CallScreenView(
+                            state = aCallScreenState(
+                                status = CallStatus.Ended(CallEnd.Failed(CallFailure.RING_REFUSED), durationMs = null),
+                                connectedAtMs = null,
+                                signalBars = null,
+                                alert = CallAlert.RingRefused(reason, name = "Mira Testova"),
+                            ).copy(eventSink = { events += it }),
+                            onMinimise = {},
+                            onOpenSettings = {},
+                            onOpenDevices = { devices++ },
+                            video = { _, _, _ -> },
+                        )
+                    }
+                    onNodeWithText(words).assertExists()
+                    onAllNodesWithText("Call anyway").assertCountEquals(if (button == "Call anyway") 1 else 0)
+                    onAllNodesWithText("Withdraw verification and call").assertCountEquals(if (button == "Withdraw verification and call") 1 else 0)
+                    onNodeWithText(if (tapsButton) button else "Close").performClick()
+                }
+                val isOwn = reason == CallAlert.RingRefused.Reason.OWN_DEVICE
+                assertThat(devices).isEqualTo(if (tapsButton && isOwn) 1 else 0)
+                // The alert waits under the page with the devices
+                assertThat(events).isEqualTo(
+                    when {
+                        !tapsButton -> listOf(CallScreenEvent.DismissAlert)
+                        isOwn -> emptyList()
+                        else -> listOf(CallScreenEvent.CallAnyway)
+                    }
+                )
+            }
+        }
+    }
+
+    // Keys that couldn't be shared, and a refusal that names nobody, say so in the shared words
+    @Test
+    fun `keys that couldn't be shared and a refusal naming nobody say the call couldn't be secured`() {
+        for (failure in listOf(CallFailure.RING_KEYS_NOT_SHARED, CallFailure.RING_REFUSED)) {
+            runAndroidComposeUiTest<ComponentActivity> {
+                setContent {
+                    CallScreenView(
+                        state = aCallScreenState(
+                            status = CallStatus.Ended(CallEnd.Failed(failure), durationMs = null),
+                            connectedAtMs = null,
+                            signalBars = null,
+                            alert = CallAlert.Failed(failure),
+                        ),
+                        onMinimise = {},
+                        onOpenSettings = {},
+                        video = { _, _, _ -> },
+                    )
+                }
+                onAllNodesWithText("Couldn't secure the call. Try again, and check that this device is verified.")
+                    .fetchSemanticsNodes()
+                    .let { assertThat(it).isNotEmpty() }
+            }
+        }
     }
 
     // The person who starts a call and one who answers or joins it are told different words when the join can't reach the room
@@ -174,11 +260,17 @@ class CallScreenViewTest : RobolectricTest() {
             aCallScreenState(status = CallStatus.Ended(CallEnd.ConnectionLost, 60_000)) to listOf("Connection lost · 1:00"),
             aCallScreenState(status = CallStatus.Ended(CallEnd.EveryoneLeft, 60_000)) to listOf("Everyone left · 1:00"),
             // A peer whose media can't be decrypted is said, not left as silence, and beside the camera's line
-            aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), isPeerWaitingForKeys = true) to listOf("Waiting for encryption…"),
-            aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), isPeerWaitingForKeys = true, didStopCameraInBackground = true) to listOf(
+            aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), peerNote = SeatNote.WAITING_FOR_KEYS) to listOf("Waiting for encryption…"),
+            aCallScreenState(
+                status = CallStatus.Present(people = 2, agents = 0),
+                peerNote = SeatNote.WAITING_FOR_KEYS,
+                didStopCameraInBackground = true,
+            ) to listOf(
                 "Waiting for encryption…\n" +
                     "Your camera turned off while Spiral was in the background. Turn it on again to share your video."
             ),
+            aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), peerNote = SeatNote.ON_HOLD) to listOf("On hold"),
+            aCallScreenState(status = CallStatus.Present(people = 2, agents = 0), peerNote = SeatNote.RECONNECTING) to listOf("Reconnecting…"),
             // The camera stopped in the background is said beside a hold, not instead of it
             aCallScreenState(status = CallStatus.OnHold, didStopCameraInBackground = true) to listOf(
                 "A phone call interrupted this one. It resumes when you hang up.\n" +
@@ -194,6 +286,16 @@ class CallScreenViewTest : RobolectricTest() {
             waitForIdle()
             texts.forEach { onNodeWithText(it, useUnmergedTree = true).assertExists() }
         }
+    }
+
+    // RELEASE-1.0.5: Persian counts and timer are in Persian digits, and a «·» beside «۱» reads as one; the language's separator (iOS's string)
+    @Test
+    @Config(qualifiers = "fa")
+    fun `the counts and the timer are joined by the language's separator`() = runAndroidComposeUiTest<ComponentActivity> {
+        show(aCallScreenState(status = CallStatus.Present(people = 3, agents = 1)))
+        val people = activity!!.resources.getQuantityString(SpiralPlurals.screen_native_call_status_people_count, 3, 3)
+        val agents = activity!!.resources.getQuantityString(SpiralPlurals.screen_native_call_status_agent_count, 1, 1)
+        onNodeWithText("$people\u060C $agents\u060C ${formatCallDuration(252_000)}", useUnmergedTree = true).assertExists()
     }
 
     @Test

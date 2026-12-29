@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 the Spiral authors.
+  ~
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+  -->
+<!-- Spiral's account, for its raw contacts on the contact card (T4). -->
+<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="@string/spiral_contact_card_account_type"
+    android:icon="@drawable/spiral_logo"
+    android:label="@string/spiral_contact_card_account_name"
+    android:smallIcon="@drawable/spiral_logo" />

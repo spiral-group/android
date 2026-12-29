@@ -33,7 +33,10 @@ interface InviteWelcomeOffers {
 
 /** The person who invited, as their profile was read before the welcome is offered: the page has its words from the first frame. */
 @Parcelize
-data class Inviter(val userId: UserId, val displayName: String?, val avatarUrl: String?) : Parcelable
+data class Inviter(val userId: UserId, val displayName: String?, val avatarUrl: String?) : Parcelable {
+    /** The navigation prints its targets in the log: nobody's name goes there. */
+    override fun toString(): String = "Inviter"
+}
 
 /** The welcome's cover. Back does nothing: the person answers with Message or Later. */
 interface InviteWelcomeEntryPoint : FeatureEntryPoint {

@@ -66,6 +66,8 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withStarted
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureView
@@ -218,14 +220,20 @@ fun TimelineView(
 
     // Animate alpha when timeline is first displayed, to avoid flashes or glitching when viewing rooms
     AnimatedVisibility(visible = true, enter = fadeIn()) {
-        val composeLocalTimelineEventRendererConfig = remember(state.useNewTimelineEventRenderer, state.timelineRoomInfo.currentUserId) {
+        val composeLocalTimelineEventRendererConfig = remember(
+            state.useNewTimelineEventRenderer,
+            state.timelineRoomInfo.currentUserId,
+            state.timelineFontScale,
+        ) {
             ComposeLocalTimelineEventRendererConfig(
                 isComposeRendererEnabled = state.useNewTimelineEventRenderer,
                 currentUserId = state.timelineRoomInfo.currentUserId,
+                fontScale = state.timelineFontScale,
             )
         }
+        // AGENT-PLATFORM: Spiral's timeline keeps its own scrolling and draws no item animations (areTimelineAnimationsEnabled is not read)
+        ProvideTimelineEventRendererConfig(composeLocalTimelineEventRendererConfig) {
         CompositionLocalProvider(
-            LocalTimelineEventRendererConfig provides composeLocalTimelineEventRendererConfig,
             LocalSpiralReadProgress provides readProgress, // AGENT-PLATFORM
         ) {
             SpiralChatBackground(modifier) {
@@ -297,9 +305,15 @@ fun TimelineView(
                     )
                 }
 
-                TimelinePrefetchingHelper(
+                TimelinePrefetchingHelper( // AGENT-PLATFORM: inside Spiral's timeline box
                     lazyListState = lazyListState,
                     prefetch = ::prefetchMoreItems
+                )
+
+                PaginateNearLoadingIndicators( // AGENT-PLATFORM: inside Spiral's timeline box
+                    lazyListState = lazyListState,
+                    timelineItems = state.timelineItems,
+                    onPaginate = { direction -> state.eventSink(TimelineEvent.LoadMore(direction)) },
                 )
 
                 TimelineScrollHelper(
@@ -329,6 +343,7 @@ fun TimelineView(
                     ownScrolls = ownScrolls, // AGENT-PLATFORM
                 )
             }
+        }
         }
     }
 
@@ -518,11 +533,16 @@ private fun BoxScope.TimelineScrollHelper(
         }
     }
 
-    val latestOnScrollFinishAt by rememberUpdatedState(onScrollFinishAt)
+    val latestOnScrollFinishAt by rememberUpdatedState(onScrollFinishAt) // AGENT-PLATFORM: the report waits for a started screen
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(isScrollFinished, hasAnyEvent) {
         if (isScrollFinished && hasAnyEvent) {
-            // Notify the parent composable about the first visible item index when scrolling finishes
-            latestOnScrollFinishAt(lazyListState.firstVisibleItemIndex)
+            // Notify the parent composable about the first visible item index when scrolling finishes. // AGENT-PLATFORM
+            // The report waits until the screen is at least started, so that events received while the app is not visible (for instance
+            // after a sync triggered by a push while the phone is locked) are not marked as read.
+            lifecycle.withStarted {
+                latestOnScrollFinishAt(lazyListState.firstVisibleItemIndex)
+            }
         }
     }
 
@@ -654,7 +674,7 @@ internal fun TimelineViewPreview(
 @Composable
 internal fun TimelineViewSelectionModePreview() = ElementPreview {
     val timelineItems = aTimelineItemList(aTimelineItemTextContent())
-    val selectedEventId = timelineItems.filterIsInstance<TimelineItem.Event>().first { SelectionAction.Forward.canApplyTo(it) }.eventId!!
+    val selectedEventId = checkNotNull(timelineItems.filterIsInstance<TimelineItem.Event>().first { SelectionAction.Forward.canApplyTo(it) }.eventId)
     CompositionLocalProvider(
         LocalTimelineItemPresenterFactories provides aFakeTimelineItemPresenterFactories(),
     ) {

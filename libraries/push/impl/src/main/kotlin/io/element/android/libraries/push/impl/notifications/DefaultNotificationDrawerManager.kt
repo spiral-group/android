@@ -38,8 +38,11 @@ import io.element.android.services.appnavstate.api.currentRoomId
 import io.element.android.services.appnavstate.api.currentSessionId
 import io.element.android.services.appnavstate.api.currentThreadId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay // AGENT-PLATFORM
+import kotlinx.coroutines.flow.collectLatest // AGENT-PLATFORM
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds // AGENT-PLATFORM
 
 /**
  * This class receives notification events as they arrive from the PushHandler calling [onNotifiableEventReceived] and
@@ -62,7 +65,7 @@ class DefaultNotificationDrawerManager(
     private val spiralMatrixPushGate: SpiralMatrixPushGate, // AGENT-PLATFORM: what was posted across a sign-out is taken back
 ) : NotificationCleaner {
     // TODO EAx add a setting per user for this
-    private var useCompleteNotificationFormat = true
+    private val useCompleteNotificationFormat = true
 
     private val sessionListener = object : SessionListener {
         override suspend fun onSessionDeleted(userId: String, wasLastSession: Boolean) {
@@ -75,7 +78,13 @@ class DefaultNotificationDrawerManager(
         // Observe application state
         coroutineScope.launch {
             appNavigationStateService.appNavigationState
-                .collect { onAppNavigationStateChange(it.navigationState) }
+                // AGENT-PLATFORM: collectLatest, was collect
+                .collectLatest {
+                    // AGENT-PLATFORM: a chat is no more on screen as the app leaves, which is no look at the list: its notice waits in the shade
+                    if (it.navigationState is NavigationState.Session) delay(LIST_IS_SHOWN)
+                    if (it.navigationState is NavigationState.Session && !it.isInForeground) return@collectLatest
+                    onAppNavigationStateChange(it.navigationState)
+                }
         }
         sessionObserver.addListener(sessionListener)
     }
@@ -269,6 +278,9 @@ class DefaultNotificationDrawerManager(
         }
     }
 }
+
+/** AGENT-PLATFORM: longer than Android takes to tell that the whole app has left (0.7 s after its last screen, `ProcessLifecycleOwner`). */
+private val LIST_IS_SHOWN = 1.seconds
 
 /**
  * Used to check if a notifiableEvent should be ignored based on the current application navigation state.

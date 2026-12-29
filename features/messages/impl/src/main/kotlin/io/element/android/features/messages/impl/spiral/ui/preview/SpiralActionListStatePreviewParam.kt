@@ -61,7 +61,7 @@ internal class SpiralActionListStatePreviewParam : PreviewParameterProvider<Acti
             aTimelineItemEvent(
                 isMine = true,
                 isEditable = true,
-                sendState = LocalEventSendState.Failed.Unknown(""),
+                sendState = LocalEventSendState.Failed.Unknown("", isRecoverable = false),
                 content = aTimelineItemTextContent("Packing list")
             )
         ),
@@ -86,6 +86,7 @@ internal class SpiralActionListStatePreviewParam : PreviewParameterProvider<Acti
             isThreadsEnabled = true,
             isDeveloperModeEnabled = false,
             isEventPinned = isPinned,
+            postOpens = true,
         )
         return ActionListState(
             target = ActionListState.Target.Success(

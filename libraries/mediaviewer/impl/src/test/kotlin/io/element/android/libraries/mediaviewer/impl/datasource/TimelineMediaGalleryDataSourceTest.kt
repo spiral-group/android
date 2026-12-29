@@ -20,6 +20,7 @@ import io.element.android.libraries.matrix.api.media.ThumbnailInfo
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.matrix.api.timeline.TimelineException
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
 import io.element.android.libraries.matrix.api.timeline.item.event.FormattedBody
 import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageType
@@ -46,8 +47,13 @@ import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy // AGENT-PLATFORM
 import kotlinx.coroutines.test.runCurrent // AGENT-PLATFORM
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -127,6 +133,21 @@ class TimelineMediaGalleryDataSourceTest {
             sut.loadMore(Timeline.PaginationDirection.BACKWARDS)
             paginateLambdaRecorder.assertions().isCalledOnce().with(value(Timeline.PaginationDirection.BACKWARDS))
         }
+    }
+
+    // AGENT-PLATFORM: the page being loaded already asks for the next one itself; only a page that failed offers Retry (the staging walk, 2026-12-24)
+    @Test
+    fun `test - more asked for while a page is loading is no failure, a page that failed is`() = runTest {
+        var answer: Result<Boolean> = Result.failure(TimelineException.CannotPaginate)
+        val fakeTimeline = FakeTimeline().apply { paginateLambda = { answer } }
+        val sut = createTimelineMediaGalleryDataSource(
+            room = FakeJoinedRoom(createTimelineResult = { Result.success(fakeTimeline) }, roomCoroutineScope = backgroundScope)
+        )
+        sut.start(backgroundScope)
+        sut.groupedMediaItemsFlow().first { it.isSuccess() }
+        assertThat(sut.loadMore(Timeline.PaginationDirection.BACKWARDS).isSuccess).isTrue()
+        answer = Result.failure(AN_EXCEPTION)
+        assertThat(sut.loadMore(Timeline.PaginationDirection.BACKWARDS).exceptionOrNull()).isEqualTo(AN_EXCEPTION)
     }
 
     @Test
@@ -222,6 +243,76 @@ class TimelineMediaGalleryDataSourceTest {
             expectNoEvents()
         }
         assertThat(attempts).isEqualTo(1)
+    }
+
+    // AGENT-PLATFORM: Media and files opened again in the same visit of the chat (the staging walk, 2026-12-24)
+    @Test
+    fun `test - the shared timeline outlives the screen that opened it, and ends with the room`() = runTest {
+        val paginate = lambdaRecorder<Timeline.PaginationDirection, Result<Boolean>> { Result.success(true) }
+        val timeline = FakeTimeline().apply { paginateLambda = paginate }
+        var attempts = 0
+        val roomScope = CoroutineScope(coroutineContext + Job())
+        val sut = createTimelineMediaGalleryDataSource(
+            room = FakeJoinedRoom(
+                createTimelineResult = {
+                    attempts++
+                    Result.success(timeline)
+                },
+                roomCoroutineScope = roomScope,
+            )
+        )
+        val firstVisit = Job()
+        sut.start(CoroutineScope(coroutineContext + firstVisit))
+        sut.groupedMediaItemsFlow().first { it.isSuccess() }
+        firstVisit.cancel()
+        advanceTimeBy(100)
+        assertThat(timeline.closeCounter).isEqualTo(0)
+
+        // Opened again: the known items at once, no loading, and older ones still come
+        sut.start(backgroundScope)
+        sut.groupedMediaItemsFlow().test {
+            assertThat(awaitItem().isSuccess()).isTrue()
+            this@runTest.advanceTimeBy(100)
+            expectNoEvents()
+        }
+        assertThat(sut.isReady).isTrue()
+        assertThat(sut.loadMore(Timeline.PaginationDirection.BACKWARDS).isSuccess).isTrue()
+        paginate.assertions().isCalledOnce()
+        assertThat(attempts).isEqualTo(1)
+
+        roomScope.cancel()
+        advanceTimeBy(100)
+        assertThat(timeline.closeCounter).isEqualTo(1)
+    }
+
+    // AGENT-PLATFORM: left before its first page came, it isn't loading for ever at the next opening
+    @Test
+    fun `test - the shared timeline comes though the screen that asked for it left before`() = runTest {
+        val sut = createTimelineMediaGalleryDataSource(
+            room = FakeJoinedRoom(createTimelineResult = { Result.success(FakeTimeline()) }, roomCoroutineScope = backgroundScope)
+        )
+        val firstVisit = Job()
+        sut.start(CoroutineScope(coroutineContext + firstVisit))
+        firstVisit.cancel()
+        assertThat(sut.groupedMediaItemsFlow().first { it.isSuccess() }.isSuccess()).isTrue()
+    }
+
+    // AGENT-PLATFORM: a viewer's own timeline is nobody else's
+    @Test
+    fun `test - a focused timeline is closed with its screen`() = runTest {
+        val timeline = FakeTimeline()
+        val room = FakeJoinedRoom(createTimelineResult = { Result.success(timeline) }, roomCoroutineScope = backgroundScope)
+        val sut = createTimelineMediaGalleryDataSource(
+            room = room,
+            mediaTimeline = FocusedMediaTimeline(room = room, eventId = AN_EVENT_ID, onlyPinnedEvents = false, initialMediaItem = aMediaItemImage()),
+        )
+        val screen = Job()
+        sut.start(CoroutineScope(coroutineContext + screen))
+        advanceTimeBy(100)
+        assertThat(timeline.closeCounter).isEqualTo(0)
+        screen.cancel()
+        advanceTimeBy(100)
+        assertThat(timeline.closeCounter).isEqualTo(1)
     }
 
     @Test

@@ -134,7 +134,6 @@ class SpiralSettingsRootViewTest : RobolectricTest() {
         )
         listOf(
             CommonStrings.action_manage_account_and_devices,
-            CommonStrings.common_report_a_problem,
             CommonStrings.common_link_new_device,
             CommonStrings.common_add_another_account,
             CommonStrings.common_analytics,
@@ -147,6 +146,19 @@ class SpiralSettingsRootViewTest : RobolectricTest() {
             CommonStrings.common_screen_lock,
             R.string.screen_labs_title,
         ).forEach { onNodeWithText(string(it)).assertDoesNotExist() }
+    }
+
+    // 1.0.5, operator 2026-12-18 («Лист із файлом»): always there, as on iOS; the logs go by email, Element's rageshake server is never asked
+    @Test
+    fun `Report a problem is there without a rageshake server, and a tap asks for the report`() = runAndroidComposeUiTest<ComponentActivity> {
+        var asked = 0
+        setView(
+            state = aPreferencesRootState(preferencesAccountState = aPreferencesAccountState(canReportBug = false)),
+            onReportProblem = { asked++ },
+        )
+        onNodeWithTag(TestTags.spiralSettingsReportProblem.value).performScrollTo().assertIsDisplayed()
+        onNodeWithText(string(CommonStrings.common_report_a_problem)).performClick()
+        assertThat(asked).isEqualTo(1)
     }
 
     @Test
@@ -187,6 +199,7 @@ class SpiralSettingsRootViewTest : RobolectricTest() {
                     override fun open(route: HomeRoute) = lambdaError()
                 },
                 onOpen = { lambdaError() },
+                onReportProblem = { lambdaError() },
                 deviceId = null,
             )
         }
@@ -198,6 +211,7 @@ class SpiralSettingsRootViewTest : RobolectricTest() {
         onOpen: (SettingsTarget) -> Unit = { lambdaError() },
         deviceId: String? = null,
         hasPlatform: Boolean = true,
+        onReportProblem: () -> Unit = { lambdaError() },
     ) {
         setSafeContent {
             SpiralSettingsRootView(
@@ -210,6 +224,7 @@ class SpiralSettingsRootViewTest : RobolectricTest() {
                 onOpen = onOpen,
                 deviceId = deviceId,
                 hasPlatform = hasPlatform,
+                onReportProblem = onReportProblem,
             )
         }
     }

@@ -166,9 +166,14 @@ internal class SpiralPostFocusReturn(private val isReaderExploring: () -> Boolea
         }
     }
 
-    /** The stop of [root] that holds a reader's focus, if one does. */
-    private fun focusedStop(root: SemanticsNode, provider: AccessibilityNodeProvider): Int? =
-        stops(root).firstOrNull { (node, _) -> provider.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == true }?.first?.id
+    /**
+     * The stop of [root] that holds a reader's focus, if one does. Most frames of the wait nothing does: the screen's provider says so
+     * itself, with no node made for each stop; only a focus somewhere is looked for among the stops.
+     */
+    private fun focusedStop(root: SemanticsNode, provider: AccessibilityNodeProvider): Int? {
+        if (provider.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)?.isAccessibilityFocused != true) return null
+        return stops(root).firstOrNull { (node, _) -> provider.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == true }?.first?.id
+    }
 
     private class PlaceElement(private val owner: SpiralPostFocusReturn, private val eventId: EventId) : ModifierNodeElement<PlaceNode>() {
         override fun create() = PlaceNode(owner, eventId)

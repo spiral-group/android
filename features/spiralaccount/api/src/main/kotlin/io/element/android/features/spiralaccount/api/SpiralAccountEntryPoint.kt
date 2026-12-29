@@ -11,12 +11,14 @@ import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
 import io.element.android.libraries.architecture.FeatureEntryPoint
 
-/** Spiral's own account pages (W10 §§ 8.2, 8.5, 8.9): Security with the two identity flows, Your data, Delete account. */
+/** Spiral's own account pages (W10 §§ 8.2, 8.5, 8.9): Security with the two identity flows, Your data, Delete account;
+ * and the account's phone number (Brief 0088). */
 interface SpiralAccountEntryPoint : FeatureEntryPoint {
     enum class Page {
         Security,
         YourData,
         DeleteAccount,
+        PhoneNumber,
     }
 
     fun createNode(

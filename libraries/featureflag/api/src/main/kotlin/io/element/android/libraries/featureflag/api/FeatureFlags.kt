@@ -63,6 +63,8 @@ enum class FeatureFlags(
         // False so it's displayed in the developer options screen
         isFinished = false,
     ),
+
+    // AGENT-PLATFORM: no NativeCall: Spiral's calls are always its own, features/spiralcall (K1-K3 § 6.2)
     Threads(
         key = "feature.thread_timeline",
         title = "Threads",
@@ -158,20 +160,26 @@ enum class FeatureFlags(
         key = "feature.new_timeline_event_renderer",
         title = "New timeline event renderer",
         description = "Render formatted message bodies natively with Jetpack Compose instead of the rich text editor view.",
-        defaultValue = { false },
+        defaultValue = { true },
         isFinished = false,
         isInLabs = false,
     ),
-
-    // AGENT-PLATFORM: no NativeCall: Spiral's calls are always its own, features/spiralcall (K1-K3 § 6.2)
-    ReceiveNotificationsFromOtherSignedInAccounts(
-        key = "feature.receive_notifications_from_other_signed_in_accounts",
-        title = "Receive notifications from other signed-in accounts",
-        description = "Receive push notifications for events sent from other signed-in accounts on this device. " +
-            "Note this may result in duplicate notifications if you have multiple accounts signed in on the same device, it should only be used for testing.",
-        defaultValue = { false },
+    TimelineAnimations(
+        key = "feature.timeline_animations",
+        title = "Timeline animations",
+        description = "Enable animations in the timeline for a smoother user experience.",
+        defaultValue = { true },
         isFinished = false,
-    )
+    ),
+    MatrixSchemeLinks(
+        key = "feature.matrix_scheme_links",
+        title = "Share links using the matrix: scheme",
+        description = "Links to users, rooms and messages shared from the app, and mentions in sent messages, " +
+            "use the matrix: scheme instead of https://matrix.to links.",
+        // Configured at build time, see BuildTimeConfig.MATRIX_SCHEME_LINKS_ENABLED.
+        defaultValue = { BuildConfig.MATRIX_SCHEME_LINKS_ENABLED },
+        isFinished = false,
+    ),
 }
 
 /**

@@ -62,6 +62,7 @@ fun CreateDmConfirmationBottomSheet(
     onSendInvite: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    note: String? = null, // AGENT-PLATFORM: what else to know before the yes, as that no call starts yet (Contacts)
 ) {
     val titleContent = if (isUserIdentityUnknown) {
         stringResource(R.string.screen_bottom_sheet_create_dm_unknown_user_title)
@@ -73,6 +74,8 @@ fun CreateDmConfirmationBottomSheet(
     } else {
         stringResource(R.string.screen_bottom_sheet_create_dm_message, matrixUser.getFullName())
     }
+
+    val shownDescription = listOfNotNull(descriptionContent, note).joinToString("\n\n") // AGENT-PLATFORM: as above
 
     ModalBottomSheet(
         modifier = modifier,
@@ -98,7 +101,7 @@ fun CreateDmConfirmationBottomSheet(
                         end = 16.dp,
                     ),
                     title = titleContent,
-                    subTitle = descriptionContent,
+                    subTitle = shownDescription, // AGENT-PLATFORM: as above
                     iconStyle = BigIcon.Style.Default(CompoundIcons.UserAddSolid()),
                 )
                 MatrixUserRow(matrixUser)
@@ -132,8 +135,8 @@ fun CreateDmConfirmationBottomSheet(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    modifier = Modifier.readWithoutIsolates(descriptionContent), // AGENT-PLATFORM: the isolated ID is read without the isolates
-                    text = descriptionContent,
+                    modifier = Modifier.readWithoutIsolates(shownDescription), // AGENT-PLATFORM: the isolated ID is read without the isolates
+                    text = shownDescription, // AGENT-PLATFORM: as above
                     style = ElementTheme.typography.fontBodyMdRegular,
                     color = ElementTheme.colors.textSecondary,
                     textAlign = TextAlign.Center,

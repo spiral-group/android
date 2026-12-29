@@ -29,8 +29,10 @@ import io.element.android.libraries.agents.impl.mapping.toAgentsError
 import io.element.android.libraries.agents.impl.mapping.toAgentsResult
 import io.element.android.libraries.agents.impl.mapping.toDetail
 import io.element.android.libraries.agents.impl.mapping.wire
+import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.core.RoomId
+import timber.log.Timber
 import io.element.android.libraries.agentplatform.api.model.OwnerDmMembership as WireMembership
 
 @ContributesBinding(SessionScope::class)
@@ -38,19 +40,7 @@ class DefaultAgentsRepository(
     private val client: AgentPlatformClient,
     private val store: AgentsStore,
 ) : AgentsRepository {
-    override suspend fun editAgent(id: AgentId, edit: AgentEdit): AgentsResult<Unit> {
-        val result = client.agentSpaces.editAgent(id.value, edit.toRequest())
-        val error = result.errorOrNull()
-        if (error != null && error !is AgentPlatformError.Decoding) {
-            return AgentsResult.Failure(error.toAgentsError(hadDisplayName = edit.displayName != null))
-        }
-        // The edit landed: an answer this build can't read is no failure, and what it is now is read.
-        when (val detail = result.getOrNull()?.toDetail()) {
-            null -> listOf(AgentsResource.Agent(id), AgentsResource.Spaces).forEach { store.reread(it) }
-            else -> store.agentEdited(detail)
-        }
-        return AgentsResult.Success(Unit)
-    }
+    override suspend fun editAgent(id: AgentId, edit: AgentEdit): AgentsResult<Unit> = client.editAgent(id, edit, store)
 
     override suspend fun joinRoom(id: AgentId, roomId: RoomId): AgentsResult<Unit> =
         client.agents.joinRoom(id.value, JoinRoomRequest(roomId.value)).toAgentsResult { }
@@ -115,3 +105,20 @@ private fun AgentEdit.toRequest() = EditAgentRequest(
     visibility = isShownInSearch?.let { if (it) "public" else "private" },
     voiceLanguage = voiceLanguage?.wire,
 )
+
+/** The edit, and what [store] holds of the agent after it. */
+internal suspend fun AgentPlatformClient.editAgent(id: AgentId, edit: AgentEdit, store: AgentsStore?): AgentsResult<Unit> {
+    val result = agentSpaces.editAgent(id.value, edit.toRequest())
+    val error = result.errorOrNull()
+    if (error != null && error !is AgentPlatformError.Decoding) {
+        return AgentsResult.Failure(error.toAgentsError(hadDisplayName = edit.displayName != null))
+    }
+    // The edit landed: neither an answer this build can't read, which is read again, nor a store that breaks over it is a failure
+    runCatchingExceptions {
+        when (val detail = result.getOrNull()?.toDetail()) {
+            null -> listOf(AgentsResource.Agent(id), AgentsResource.Spaces).forEach { store?.reread(it) }
+            else -> store?.agentEdited(detail)
+        }
+    }.onFailure { Timber.w("An edited agent couldn't be kept: %s", it.javaClass.simpleName) }
+    return AgentsResult.Success(Unit)
+}

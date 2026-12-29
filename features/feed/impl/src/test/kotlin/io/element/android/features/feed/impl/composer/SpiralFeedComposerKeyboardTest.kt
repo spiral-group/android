@@ -15,8 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.testtags.TestTags
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
 import org.junit.Test
@@ -50,6 +54,17 @@ class SpiralFeedComposerKeyboardTest : RobolectricTest() {
         waitForIdle()
         assertThat(keyboard.calls.last()).isEqualTo("hide")
         assertThat(keyboard.calls.count { it == "show" }).isEqualTo(1)
+    }
+
+    @Test
+    fun `a draft that came back is written on after its words, not before them`() = runAndroidComposeUiTest {
+        var state by mutableStateOf(aFeedComposerState(text = ""))
+        setSafeContent { SpiralFeedComposerView(state.copy(eventSink = { if (it is FeedComposerEvent.TextChanged) state = state.copy(text = it.text) })) }
+        waitForIdle()
+        // Read from the disk once the page is there
+        state = state.copy(text = "Half a thought")
+        onNodeWithTag(TestTags.spiralFeedComposerText.value).performTextInput(" more")
+        onNodeWithTag(TestTags.spiralFeedComposerText.value).assertTextEquals("Half a thought more")
     }
 
     @Test

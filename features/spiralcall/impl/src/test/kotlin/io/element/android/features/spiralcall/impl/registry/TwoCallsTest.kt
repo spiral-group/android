@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -102,6 +103,18 @@ class TwoCallsTest {
         runCurrent()
         val ring = r.ringingId!!
         assertThat(r.presenter.shown.single { it.call.id == ring }.waiting).isTrue()
+    }
+
+    @Test
+    fun `a room that never says whether it is a DM holds a waiting ring's banner back for 2 s at most`() = runTest {
+        val r = Registry(this)
+        answer(r, "\$first", ROOM)
+        r.rooms.isDmDelay = 1.hours
+        r.registry.ring(aRing(eventId = "\$second", room = OTHER_ROOM))
+        runCurrent()
+        assertThat(r.registry.waitingRing.value).isNull()
+        advanceTimeBy(2_001)
+        assertThat(r.registry.waitingRing.value?.id).isEqualTo(r.ringingId)
     }
 
     @Test

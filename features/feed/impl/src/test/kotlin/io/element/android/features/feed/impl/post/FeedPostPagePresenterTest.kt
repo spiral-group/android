@@ -226,6 +226,46 @@ class FeedPostPagePresenterTest {
     }
 
     @Test
+    fun `a comment being written stands there when the post is opened again, with what it answers`() = runTest {
+        val service = aService(commentsResult = { _, _, _ ->
+            FeedResult.Success(FeedCommentPage(persistentListOf(aFeedComment(id = "c1")), nextCursor = null))
+        })
+        val store = aRealFeedStore(backgroundScope, service)
+        test(service, store) {
+            settled().eventSink(FeedPostEvent.TextChanged("Half a thought"))
+            settled().eventSink(FeedPostEvent.ReplyTo("c1"))
+            settled()
+        }
+        test(service, store) {
+            val field = settled().field
+            assertThat(field?.text).isEqualTo("Half a thought")
+            assertThat(field?.replyTo?.id).isEqualTo("c1")
+        }
+        assertThat(drafts["another"]).isEqualTo(FeedCommentDraft())
+    }
+
+    @Test
+    fun `a comment that was sent doesn't stand there when the post is opened again, nor on a page under it after the process died`() = runTest {
+        val service = aService(createCommentResult = { _, text, _, _ -> FeedResult.Success(aFeedComment(id = "c9", text = text)) })
+        val store = aRealFeedStore(backgroundScope, service)
+        val under = aModel(service, store)
+        test(service, store, model = under) {
+            settled().eventSink(FeedPostEvent.TextChanged("Nice"))
+            settled()
+        }
+        test(service, store) {
+            assertThat(settled().field?.text).isEqualTo("Nice")
+            settled().eventSink(FeedPostEvent.Send)
+            assertThat(settled().field?.text).isEmpty()
+        }
+        val saved = under.rebuiltState()
+        drafts = FeedCommentDrafts()
+        test(service, store, model = aModel(service, store, restored = saved)) {
+            assertThat(settled().field?.text).isEmpty()
+        }
+    }
+
+    @Test
     fun `a refused comment says the server's words, and Retry sends the same key`() = runTest {
         val keys = mutableListOf<String>()
         var result: FeedResult<FeedComment> = FeedResult.Failure(FeedError.LinkRefused)
@@ -288,6 +328,24 @@ class FeedPostPagePresenterTest {
             assertThat(keys).hasSize(2)
             assertThat(keys.distinct()).hasSize(1)
             assertThat(after.commentItems.map { it.key }).containsExactly("c9")
+        }
+    }
+
+    @Test
+    fun `an agreement refused without newer rules says posting is paused, and the comment stays to retry`() = runTest {
+        val older = "2026-10-27"
+        val service = aService(
+            createCommentResult = { _, _, _, _ -> FeedResult.Failure(FeedError.RulesNotAccepted(older)) },
+            acceptRulesResult = { FeedResult.Failure(FeedError.RulesNotAccepted(older)) },
+        )
+        test(service) {
+            settled().eventSink(FeedPostEvent.TextChanged("Hi"))
+            settled().eventSink(FeedPostEvent.Send)
+            settled().eventSink(FeedPostEvent.AgreeToRules)
+            val paused = settled()
+            assertThat(paused.rules).isNull()
+            assertThat(paused.dialog).isEqualTo(FeedPostDialog.CommentRefused(RULES_PAUSED))
+            assertThat(paused.commentItems.filterIsInstance<FeedCommentItem.Pending>()).hasSize(1)
         }
     }
 
@@ -494,7 +552,7 @@ class FeedPostPagePresenterTest {
             FeedResult.Failure(FeedError.NotFound)
         })
         val store = aRealFeedStore(backgroundScope, service)
-        val rebuilt = aModel(service, store, restored = FeedPostSavedState(isDeleting = true, hasAcceptedRules = false))
+        val rebuilt = aModel(service, store, restored = FeedPostSavedState.NEW.copy(isDeleting = true))
         rebuilt.settleRestoredDelete()
         testScheduler.runCurrent()
         // Settled once: a second start settles nothing
@@ -582,7 +640,7 @@ class FeedPostPagePresenterTest {
     fun `a page rebuilt deleting whose re-read fails stays, its progress gone and the store as it was`() = runTest {
         val service = aService(postResult = { _, _ -> FeedResult.Failure(FeedError.Transport) })
         val store = aRealFeedStore(backgroundScope, service)
-        val rebuilt = aModel(service, store, restored = FeedPostSavedState(isDeleting = true, hasAcceptedRules = false))
+        val rebuilt = aModel(service, store, restored = FeedPostSavedState.NEW.copy(isDeleting = true))
         rebuilt.settleRestoredDelete()
         testScheduler.runCurrent()
         assertThat(closed).isEqualTo(0)
@@ -594,7 +652,7 @@ class FeedPostPagePresenterTest {
     @Test
     fun `a page rebuilt deleting and saved again before it settled is still deleting`() = runTest {
         val service = aService()
-        val rebuilt = aModel(service, aRealFeedStore(backgroundScope, service), restored = FeedPostSavedState(isDeleting = true, hasAcceptedRules = false))
+        val rebuilt = aModel(service, aRealFeedStore(backgroundScope, service), restored = FeedPostSavedState.NEW.copy(isDeleting = true))
         assertThat(rebuilt.savedState().isDeleting).isTrue()
     }
 
@@ -602,7 +660,7 @@ class FeedPostPagePresenterTest {
     fun `a page rebuilt deleting with no answer to take shows its post when it is still there`() = runTest {
         val service = aService(postResult = { _, _ -> FeedResult.Success(aFeedPost(isAuthor = true)) })
         val store = aRealFeedStore(backgroundScope, service)
-        val rebuilt = aModel(service, store, restored = FeedPostSavedState(isDeleting = true, hasAcceptedRules = false))
+        val rebuilt = aModel(service, store, restored = FeedPostSavedState.NEW.copy(isDeleting = true))
         rebuilt.settleRestoredDelete()
         assertThat(rebuilt.progress.value).isEqualTo(FeedPostProgress.Deleting)
         testScheduler.runCurrent()
@@ -959,9 +1017,13 @@ class FeedPostPagePresenterTest {
         engagement = aRealFeedEngagement(store, service, backgroundScope),
         snackbarDispatcher = snackbars,
         deletes = deletes,
+        drafts = drafts,
         restored = restored,
         onClose = onClose,
     )
+
+    /** The client's: a page opened again finds them. */
+    private var drafts = FeedCommentDrafts()
 
     /** The session's, which outlives a page's node. */
     private val deletes = FeedPostDeletes()

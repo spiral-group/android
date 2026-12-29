@@ -22,4 +22,6 @@ dependencies {
     implementation(projects.libraries.spiralrules)
     // AGENT-PLATFORM: a tools change in the room list, worded as the timeline's row
     implementation(projects.libraries.agents.api)
+    // AGENT-PLATFORM: a call's words, Element's and Spiral's (SpiralCallWords)
+    implementation(projects.libraries.uiStrings)
 }

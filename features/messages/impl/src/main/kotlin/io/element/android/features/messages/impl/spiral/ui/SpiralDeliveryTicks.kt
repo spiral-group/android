@@ -79,7 +79,7 @@ fun TimelineItem.Event.deliveryStatus(progress: SpiralReadProgress?): DeliverySt
     return when (pendingSend()?.second) {
         is LocalEventSendState.Failed -> null
         is LocalEventSendState.Sending -> DeliveryStatus.Sending
-        else -> {
+        is LocalEventSendState.Sent, null -> {
             val eventId = eventId ?: return DeliveryStatus.Sending
             if (progress != null && progress.isShown && progress.state.isRead(eventId.value)) DeliveryStatus.Read else DeliveryStatus.Sent
         }

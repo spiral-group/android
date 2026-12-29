@@ -97,7 +97,7 @@ fun AgentUsageView(
             when (val usage = state.usage) {
                 is AsyncData.Success -> Loaded(usage.data, now = state.now, zone = zone)
                 is AsyncData.Failure -> Failure(onRetry = { state.eventSink(AgentUsageEvent.Retry) })
-                else -> Loading()
+                is AsyncData.Loading, AsyncData.Uninitialized -> Loading()
             }
         }
     }

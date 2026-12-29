@@ -65,6 +65,7 @@ class SpiralStartPresenter(
         var flow by remember { mutableStateOf<StartFlow?>(null) }
         var pendingInvite by remember { mutableStateOf<PendingInvite?>(null) }
         val offeredInvite by pendingInviteStore.offered.collectAsState()
+        val deadInvite by pendingInviteStore.dead.collectAsState()
         var exchangedInviteToken by remember { mutableStateOf<String?>(null) }
         // Beside upstream's errors
         var error by remember { mutableStateOf<Throwable?>(null) }
@@ -217,6 +218,7 @@ class SpiralStartPresenter(
             version = buildMeta.versionName,
             showDeveloperSettings = buildMeta.buildType != BuildType.RELEASE,
             invite = pendingInvite?.toStartInvite(),
+            deadInvite = deadInvite.takeIf { pendingInvite == null },
             offeredInvite = offeredInvite?.toStartInvite(),
             phase = phase,
             flow = flow,
@@ -237,7 +239,7 @@ private fun AsyncData<LoginMode>.forStart(flow: StartFlow?, inviteToken: String?
         // Spiral has no password, so this is a server that is not set up
         LoginMode.PasswordLogin -> AsyncData.Failure(IllegalStateException("The server offers no OAuth login"))
     }
-    else -> this
+    is AsyncData.Failure, is AsyncData.Loading, AsyncData.Uninitialized -> this
 }
 
 private fun PendingInvite.toStartInvite(): StartInvite {

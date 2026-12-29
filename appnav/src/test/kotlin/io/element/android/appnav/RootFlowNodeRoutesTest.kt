@@ -34,6 +34,7 @@ import io.element.android.appnav.session.MatrixSessionCache
 import io.element.android.appnav.session.SyncOrchestrator
 import io.element.android.appnav.spiral.SpiralNoticeAccountFlowNode
 import io.element.android.appnav.spiral.SpiralNoticeFlowNode
+import io.element.android.appnav.spiral.SpiralPhoneLinkRoute
 import io.element.android.appnav.spiral.catalogueRoomTarget
 import io.element.android.appnav.verification.IncomingVerificationRequestObserver
 import io.element.android.features.agecheck.api.AgeClosedEntryPoint
@@ -51,6 +52,7 @@ import io.element.android.features.logout.api.LogoutEntryPoint
 import io.element.android.features.migration.test.FakeAppMigrationRunner
 import io.element.android.features.networkmonitor.test.FakeNetworkMonitor
 import io.element.android.features.preferences.api.CacheService
+import io.element.android.features.preferences.api.PreferencesEntryPoint
 import io.element.android.features.preferences.test.FakeCacheService
 import io.element.android.features.preferences.test.FakePreferencesEntryPoint
 import io.element.android.features.rageshake.test.FakeBugReportEntryPoint
@@ -66,6 +68,7 @@ import io.element.android.libraries.androidutils.browser.OwnLinkIntent
 import io.element.android.libraries.androidutils.toast.FakeToastHelper
 import io.element.android.libraries.architecture.AssistedNodeFactory
 import io.element.android.libraries.architecture.NodeFactoriesBindings
+import io.element.android.libraries.architecture.spiral.KeptForms
 import io.element.android.libraries.architecture.waitForChildAttached
 import io.element.android.libraries.deeplink.api.DeeplinkData
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
@@ -76,6 +79,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.test.A_ROOM_ID
+import io.element.android.libraries.matrix.test.A_ROOM_ID_2
 import io.element.android.libraries.matrix.test.A_SESSION_ID_2
 import io.element.android.libraries.matrix.test.FakeSdkMetadata
 import io.element.android.libraries.matrix.test.auth.FakeMatrixAuthenticationService
@@ -91,6 +95,8 @@ import io.element.android.libraries.roomselect.api.RoomSelectMode
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
 import io.element.android.libraries.sessionstorage.test.aSessionData
 import io.element.android.libraries.spiral.strings.SpiralStrings
+import io.element.android.libraries.spiralcontacts.api.PhoneLinkEnd
+import io.element.android.libraries.spiralcontacts.test.FakePhoneLinkAccounts
 import io.element.android.libraries.spirallinks.InviteLookup
 import io.element.android.libraries.spirallinks.SpiralLinks
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -122,6 +128,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import timber.log.Timber
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** What the app's own routes do to the tabs. */
 class RootFlowNodeRoutesTest : RobolectricTest() {
@@ -144,6 +152,9 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
     // I7c: what the catalogue says of a link's template, and the room pickers the links opened, with their callbacks
     private var catalogLinks: suspend (String) -> SpiralCatalogLinkTarget = { lambdaError() }
 
+    // Which account a person's link opens in, with several (upstream's PermalinkSessionResolver)
+    private var resolveForUser: (UserId, List<SessionId>) -> SessionId? = { _, _ -> lambdaError() }
+
     // age-signal-check.md § 3: whether the app is closed, what its screen asks for, and the account pages it opened
     private val appClosed = FakeAppClosed()
     private var closedCallback: AgeClosedEntryPoint.Callback? = null
@@ -153,6 +164,15 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
     private var secureBackupCallback: SecureBackupEntryPoint.Callback? = null
     private var oAuthAction: OAuthAction? = null
     private val oAuthActionFlow = FakeOAuthActionFlow()
+
+    // 1.0.5: the forms of a chat a route from outside waits for
+    private val keptForms = KeptForms()
+
+    // ADR-0100: whose page a confirmed phone number comes from
+    private val phoneLinkAccounts = FakePhoneLinkAccounts()
+    private var phoneNow = 0.seconds
+    private lateinit var phoneLinkRoute: SpiralPhoneLinkRoute
+    private val closedPages = mutableListOf<String>()
 
     private val roomPickers = MutableStateFlow<List<Pair<RoomSelectEntryPoint.Params, RoomSelectEntryPoint.Callback>>>(emptyList())
 
@@ -170,6 +190,22 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
         assertThat(stack.first()).isEqualTo(LoggedInFlowNode.NavTarget.Home)
         assertThat(stack.last()).isInstanceOf(LoggedInFlowNode.NavTarget.Room::class.java)
         assertThat(stack).hasSize(2)
+    }
+
+    @Test
+    fun `a share to one room opens it over a recovery key being set up, which stays`() = runTest {
+        val (rootNode, loggedInNode, fixture) = createLoggedIn()
+        loggedInNode.backstack.push(LoggedInFlowNode.NavTarget.SecureBackup())
+        val sessionId = fixture.client.sessionId
+        rootNode.backstack.push(RootFlowNode.NavTarget.IncomingShare(sessionId, ShareIntentData.PlainText("Hello")))
+        runCurrent()
+        shareCallback!!.onDone(sessionId, listOf(A_ROOM_ID))
+        runCurrent()
+        val stack = loggedInNode.stack()
+        assertThat(stack.dropLast(1))
+            .containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.SecureBackup())
+            .inOrder()
+        assertThat(stack.last()).isInstanceOf(LoggedInFlowNode.NavTarget.Room::class.java)
     }
 
     @Test
@@ -206,6 +242,223 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
         assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.UserProfile(carol)).inOrder()
         val saved = rootNode.saveInstanceState { true }
         assertThat(saved).doesNotContainKey("spiral.pendingPermalink")
+    }
+
+    // ADR-0100 § 1: a phone number confirmed in the browser
+
+    private val phonePage = LoggedInFlowNode.NavTarget.Settings(PreferencesEntryPoint.InitialTarget.PhoneNumber)
+
+    private fun aPhoneLink(code: String = PHONE_CODE, nonce: String = PHONE_NONCE) = aView("https://spiral.md/phone/linked#code=$code&nonce=$nonce")
+
+    @Test
+    fun `a confirmed number goes to the account that asked, which comes on screen, and shows its page over what is there`() = runTest {
+        val second = LoggedInFlowNodeFixture(this, selector, sessionId = A_SESSION_ID_2)
+        val (rootNode, _, fixture) = createLoggedInWith(otherFixtures = listOf(second), extraSession = second)
+        phoneLinkAccounts.byNonce[PHONE_NONCE] = A_SESSION_ID_2
+        val link = backgroundScope.launch { rootNode.handleIntent(aPhoneLink()) }
+        rootNode.backstack.elements.first { elements ->
+            elements.any { (it.key.navTarget as? RootFlowNode.NavTarget.LoggedInFlow)?.sessionId == A_SESSION_ID_2 }
+        }
+        link.join()
+        assertThat(second.phoneLinks.finished).containsExactly(PHONE_CODE)
+        assertThat(fixture.phoneLinks.finished).isEmpty()
+        assertThat(rootNode.loggedIn().stack().last()).isEqualTo(phonePage)
+    }
+
+    @Test
+    fun `a page nobody here asked for goes with the account on screen, takes the person nowhere, and its refusal is said there`() = runTest {
+        val second = LoggedInFlowNodeFixture(this, selector, sessionId = A_SESSION_ID_2)
+        val (rootNode, _, fixture) = createLoggedInWith(otherFixtures = listOf(second), extraSession = second)
+        val loggedInNode = rootNode.loggedIn()
+        phoneLinkAccounts.byNonce["another".padEnd(43, '-')] = A_SESSION_ID_2
+        loggedInNode.backstack.push(LoggedInFlowNode.NavTarget.CreateRoom)
+        val shown = rootNode.stack()
+        val answer = CompletableDeferred<PhoneLinkEnd?>()
+        fixture.phoneLinks.unaskedResult = { answer.await() }
+        rootNode.handleIntent(aPhoneLink())
+        runCurrent()
+        assertThat(phoneLinkRoute.notice.value).isNull()
+        answer.complete(PhoneLinkEnd.OtherAccount)
+        runCurrent()
+        val first = checkNotNull(phoneLinkRoute.notice.value)
+        assertThat(first.end).isEqualTo(PhoneLinkEnd.OtherAccount)
+        // Another that ends the same is said again, and the first one's time doesn't take it away
+        rootNode.handleIntent(aView("https://spiral.md/phone/linked#code=${PHONE_CODE.reversed()}"))
+        runCurrent()
+        assertThat(phoneLinkRoute.notice.value).isNotSameInstanceAs(first)
+        phoneLinkRoute.onNoticeGone(first)
+        assertThat(phoneLinkRoute.notice.value?.end).isEqualTo(PhoneLinkEnd.OtherAccount)
+        phoneLinkRoute.onNoticeGone(checkNotNull(phoneLinkRoute.notice.value))
+        assertThat(phoneLinkRoute.notice.value).isNull()
+
+        assertThat(fixture.phoneLinks.unasked).containsExactly(PHONE_CODE, PHONE_CODE.reversed()).inOrder()
+        assertThat(fixture.phoneLinks.finished + second.phoneLinks.finished + second.phoneLinks.unasked).isEmpty()
+        assertThat(rootNode.stack()).isEqualTo(shown)
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.CreateRoom).inOrder()
+        assertThat(closedPages).isEmpty()
+    }
+
+    @Test
+    fun `a page nobody here asked for whose number the server adds all the same is told of nowhere`() = runTest {
+        val (rootNode, loggedInNode, fixture) = createLoggedIn()
+        rootNode.handleIntent(aPhoneLink())
+        runCurrent()
+        assertThat(fixture.phoneLinks.unasked).containsExactly(PHONE_CODE)
+        assertThat(phoneLinkRoute.notice.value).isNull()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+    }
+
+    @Test
+    fun `the number's page the person left for the browser isn't opened twice, and what else is on screen stays under it`() = runTest {
+        val (rootNode, loggedInNode, fixture) = createLoggedIn()
+        phoneLinkAccounts.byNonce[PHONE_NONCE] = fixture.client.sessionId
+        loggedInNode.backstack.push(LoggedInFlowNode.NavTarget.CreateRoom)
+        rootNode.handleIntent(aPhoneLink())
+        rootNode.handleIntent(aPhoneLink())
+        runCurrent()
+        assertThat(loggedInNode.stack())
+            .containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.CreateRoom, phonePage)
+            .inOrder()
+        // Whether the second is the same is for the one that sends them
+        assertThat(fixture.phoneLinks.finished).containsExactly(PHONE_CODE, PHONE_CODE)
+        assertThat(fixture.phoneLinks.unasked).isEmpty()
+    }
+
+    @Test
+    fun `a cancelled page changes nothing on screen, and opens no browser`() = runTest {
+        val (rootNode, loggedInNode, fixture) = createLoggedIn()
+        rootNode.handleIntent(aView("https://spiral.md/phone/linked#result=cancelled&nonce=$PHONE_NONCE"))
+        runCurrent()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+        assertThat(fixture.phoneLinks.finished + fixture.phoneLinks.unasked).isEmpty()
+        assertThat(openedPages).isEmpty()
+    }
+
+    @Test
+    fun `the browser's page closes when it comes back, finished or cancelled, and no link of a stranger's closes it`() = runTest {
+        val (rootNode, _, fixture) = createLoggedIn()
+        phoneLinkAccounts.byNonce[PHONE_NONCE] = fixture.client.sessionId
+        val stranger = PHONE_NONCE.reversed()
+        for (tail in listOf("", "#result=cancelled", "#result=cancelled&nonce=$stranger", "#code=$PHONE_CODE", "#code=$PHONE_CODE&nonce=$stranger")) {
+            rootNode.handleIntent(aView("https://spiral.md/phone/linked$tail"))
+        }
+        assertThat(closedPages).isEmpty()
+        rootNode.handleIntent(aView("https://spiral.md/phone/linked#result=cancelled&nonce=$PHONE_NONCE"))
+        rootNode.handleIntent(aPhoneLink())
+        assertThat(closedPages).containsExactly(fixture.client.sessionId.value, fixture.client.sessionId.value)
+    }
+
+    @Test
+    fun `signed out, a confirmed number waits for the sign-in beside a newer link, and is in no saved state`() = runTest {
+        val (rootNode, sessionStore, fixture) = createSignedOut()
+        rootNode.handleIntent(aPhoneLink())
+        rootNode.handleIntent(aView("https://spiral.md/@bob"))
+        runCurrent()
+        assertThat(rootNode.backstack.activeElement).isEqualTo(RootFlowNode.NavTarget.NotLoggedInFlow)
+        val saved = rootNode.saveInstanceState { true }
+        assertThat(saved["spiral.pendingPermalink"]).isEqualTo(PermalinkData.UserLink(bob))
+        assertThat(saved.toString()).doesNotContain(PHONE_CODE)
+        assertThat(saved.toString()).doesNotContain(PHONE_NONCE)
+        rootNode.signIn(sessionStore, fixture)
+        runCurrent()
+        assertThat(fixture.phoneLinks.unasked).containsExactly(PHONE_CODE)
+    }
+
+    @Test
+    fun `a confirmed number held by the sign-out notice isn't dropped for a newer link`() = runTest {
+        val second = LoggedInFlowNodeFixture(this, selector, sessionId = A_SESSION_ID_2)
+        val (rootNode, sessionStore, fixture) = createLoggedInWith(otherFixtures = listOf(second), extraSession = second)
+        sessionStore.updateData(aSessionData(sessionId = second.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        val held = backgroundScope.launch { rootNode.handleIntent(aPhoneLink()) }
+        backgroundScope.launch { rootNode.handleIntent(aView("spiral:///@carol")) }
+        runCurrent()
+        assertThat(fixture.phoneLinks.finished + fixture.phoneLinks.unasked).isEmpty()
+        // OK on the notice
+        sessionStore.removeSession(second.client.sessionId.value)
+        held.join()
+        assertThat(fixture.phoneLinks.unasked).containsExactly(PHONE_CODE)
+    }
+
+    @Test
+    fun `a confirmed number is sent at once while a chat keeps a form, and only its page waits`() = runTest {
+        val (rootNode, loggedInNode, fixture) = createLoggedIn()
+        phoneLinkAccounts.byNonce[PHONE_NONCE] = fixture.client.sessionId
+        val form = Any()
+        keptForms.hold(form, true)
+        val held = backgroundScope.launch { rootNode.handleIntent(aPhoneLink()) }
+        runCurrent()
+        assertThat(fixture.phoneLinks.finished).containsExactly(PHONE_CODE)
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+        keptForms.hold(form, false)
+        held.join()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, phonePage).inOrder()
+    }
+
+    @Test
+    fun `a number confirmed before the sign-in is sent before the first run is over, which goes on, and its refusal is said over it`() = runTest {
+        val ftue = FakeFtueService()
+        val (rootNode, sessionStore, fixture) = createSignedOut(ftue = ftue)
+        fixture.phoneLinks.unaskedResult = { PhoneLinkEnd.Expired }
+        rootNode.handleIntent(aView("https://spiral.md/@bob"))
+        rootNode.handleIntent(aPhoneLink())
+        runCurrent()
+        phoneNow += 9.minutes
+        val loggedInNode = rootNode.addSessionAndAttach(sessionStore, fixture)
+        runCurrent()
+        assertThat(fixture.phoneLinks.unasked).containsExactly(PHONE_CODE)
+        assertThat(phoneLinkRoute.notice.value?.end).isEqualTo(PhoneLinkEnd.Expired)
+        ftue.state.value = FtueState.Complete
+        // The other link goes on; the number's page doesn't come
+        loggedInNode.waitForChildAttached<Node, LoggedInFlowNode.NavTarget> { it == LoggedInFlowNode.NavTarget.UserProfile(bob) }
+        assertThat(loggedInNode.stack()).doesNotContain(phonePage)
+    }
+
+    @Test
+    fun `whoever signs in once a code is dead hears nothing of it`() = runTest {
+        val (rootNode, sessionStore, fixture) = createSignedOut()
+        rootNode.handleIntent(aPhoneLink())
+        runCurrent()
+        phoneNow += 10.minutes
+        val loggedInNode = rootNode.addSessionAndAttach(sessionStore, fixture)
+        runCurrent()
+        assertThat(fixture.phoneLinks.finished + fixture.phoneLinks.unasked).isEmpty()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+    }
+
+    @Test
+    fun `a confirmed number that waits for a sign-in goes when the app closes`() = runTest {
+        val (rootNode, sessionStore, fixture) = createSignedOut()
+        rootNode.handleIntent(aPhoneLink())
+        runCurrent()
+        appClosed.close()
+        runCurrent()
+        appClosed.open()
+        runCurrent()
+        rootNode.addSessionAndAttach(sessionStore, fixture)
+        runCurrent()
+        assertThat(fixture.phoneLinks.finished + fixture.phoneLinks.unasked).isEmpty()
+    }
+
+    @Test
+    fun `neither the code nor the nonce is ever in the log`() = runTest {
+        val lines = mutableListOf<String>()
+        val tree = object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                lines += "$tag $message ${t?.stackTraceToString().orEmpty()}"
+            }
+        }
+        Timber.plant(tree)
+        try {
+            val (rootNode, _, _) = createLoggedIn()
+            rootNode.handleIntent(aPhoneLink())
+            runCurrent()
+            rootNode.saveInstanceState { true }
+        } finally {
+            Timber.uproot(tree)
+        }
+        assertThat(lines).isNotEmpty()
+        assertThat(lines.filter { PHONE_CODE in it || PHONE_NONCE in it }).isEmpty()
     }
 
     // W2 § 11 rule 9: the invitation Play carries across the install
@@ -374,6 +627,241 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
         assertThat(rootNode.saveInstanceState { true }).doesNotContainKey("spiral.pendingPermalink")
     }
 
+    /**
+     * 1.0.5 (iOS Q9), the routing this lane relies on and didn't change: a refused token puts the root on the splash, so the account's
+     * screens leave from under the signed-out page; once the session is removed (what the page's OK does), the root goes to the sign-in.
+     */
+    @Test
+    fun `a refused token leaves only the splash, and once the session is removed the sign-in`() = runTest {
+        val (rootNode, sessionStore, fixture) = createSignedOut()
+        runCurrent()
+        rootNode.addSessionAndAttach(sessionStore, fixture)
+        runCurrent()
+        sessionStore.addSession(aSessionData(sessionId = fixture.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        assertThat(rootNode.stack()).containsExactly(RootFlowNode.NavTarget.SplashScreen)
+        sessionStore.removeSession(fixture.client.sessionId.value)
+        runCurrent()
+        assertThat(rootNode.stack()).containsExactly(RootFlowNode.NavTarget.NotLoggedInFlow)
+    }
+
+    // 1.0.5 (iOS Q9, `3fc70f2f4d`): a link waits while the server's sign-out is told, then opens in what is left
+
+    @Test
+    fun `a link that comes while the server's sign-out is told waits for OK, then for the next sign-in`() = runTest {
+        val (rootNode, sessionStore, fixture) = createSignedOut()
+        runCurrent()
+        rootNode.addSessionAndAttach(sessionStore, fixture)
+        runCurrent()
+        sessionStore.updateData(aSessionData(sessionId = fixture.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        val link = backgroundScope.launch { rootNode.handleIntent(aView("https://spiral.md/@bob")) }
+        runCurrent()
+        assertThat(rootNode.stack()).containsExactly(RootFlowNode.NavTarget.SplashScreen)
+        // OK on the notice
+        sessionStore.removeSession(fixture.client.sessionId.value)
+        runCurrent()
+        assertThat(link.isCompleted).isTrue()
+        assertThat(rootNode.stack()).containsExactly(RootFlowNode.NavTarget.NotLoggedInFlow)
+        assertThat(rootNode.saveInstanceState { true }["spiral.pendingPermalink"]).isEqualTo(PermalinkData.UserLink(bob))
+        val loggedInNode = rootNode.signIn(sessionStore, fixture)
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.UserProfile(bob)).inOrder()
+    }
+
+    @Test
+    fun `with two accounts, a link waits while the other's sign-out is told, then opens in the account left`() = runTest {
+        val second = LoggedInFlowNodeFixture(this, selector, sessionId = A_SESSION_ID_2)
+        val (rootNode, sessionStore, fixture) = createLoggedInWith(otherFixtures = listOf(second), extraSession = second)
+        val loggedInNode = rootNode.loggedIn()
+        // Before the change the two accounts were asked, and the first one had a chat with Bob
+        resolveForUser = { _, _ -> fixture.client.sessionId }
+        sessionStore.updateData(aSessionData(sessionId = second.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        backgroundScope.launch { rootNode.handleIntent(aView("https://spiral.md/@bob")) }
+        runCurrent()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+        // OK on the notice
+        sessionStore.removeSession(second.client.sessionId.value)
+        loggedInNode.waitForChildAttached<Node, LoggedInFlowNode.NavTarget> { it is LoggedInFlowNode.NavTarget.UserProfile }
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.UserProfile(bob)).inOrder()
+    }
+
+    @Test
+    fun `a share waits while the server's sign-out is told too`() = runTest {
+        val (rootNode, loggedInNode, second) = createWithOtherRefused()
+        backgroundScope.launch { rootNode.handleIntent(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Hello")) }
+        runCurrent()
+        assertThat(rootNode.stack().filterIsInstance<RootFlowNode.NavTarget.IncomingShare>()).isEmpty()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+        second.removeSession()
+        runCurrent()
+        assertThat(rootNode.stack().filterIsInstance<RootFlowNode.NavTarget.IncomingShare>()).hasSize(1)
+    }
+
+    @Test
+    fun `a post's link waits while the server's sign-out is told too`() = runTest {
+        val (rootNode, loggedInNode, second) = createWithOtherRefused()
+        backgroundScope.launch { rootNode.handleIntent(aView("spiral:///feed/$FEED_POST")) }
+        runCurrent()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+        second.removeSession()
+        runCurrent()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.Feed(FeedTarget.Post(FEED_POST)))
+            .inOrder()
+    }
+
+    /** Two accounts, the second one's token refused: its notice is up over the first. Its OK is the returned call. */
+    private suspend fun TestScope.createWithOtherRefused(): Triple<RootFlowNode, LoggedInFlowNode, OkOnNotice> {
+        val second = LoggedInFlowNodeFixture(this, selector, sessionId = A_SESSION_ID_2)
+        val (rootNode, sessionStore, _) = createLoggedInWith(otherFixtures = listOf(second), extraSession = second)
+        val loggedInNode = rootNode.loggedIn()
+        sessionStore.updateData(aSessionData(sessionId = second.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        return Triple(rootNode, loggedInNode, OkOnNotice { sessionStore.removeSession(second.client.sessionId.value) })
+    }
+
+    private fun interface OkOnNotice {
+        suspend fun removeSession()
+    }
+
+    @Test
+    fun `with two links held by the notice, only the newer opens after OK`() = runTest {
+        val second = LoggedInFlowNodeFixture(this, selector, sessionId = A_SESSION_ID_2)
+        val (rootNode, sessionStore, _) = createLoggedInWith(otherFixtures = listOf(second), extraSession = second)
+        val loggedInNode = rootNode.loggedIn()
+        sessionStore.updateData(aSessionData(sessionId = second.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        val older = backgroundScope.launch { rootNode.handleIntent(aView("https://spiral.md/@bob")) }
+        backgroundScope.launch { rootNode.handleIntent(aView("spiral:///@carol")) }
+        runCurrent()
+        sessionStore.removeSession(second.client.sessionId.value)
+        loggedInNode.waitForChildAttached<Node, LoggedInFlowNode.NavTarget> { it is LoggedInFlowNode.NavTarget.UserProfile }
+        runCurrent()
+        assertThat(older.isCompleted).isTrue()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.UserProfile(carol)).inOrder()
+    }
+
+    @Test
+    fun `a notification tap under the notice waits, and opens nothing once its account is gone`() = runTest {
+        val (rootNode, sessionStore, fixture) = createWithAccount(deeplink = { DeeplinkData.Root(it.client.sessionId) })
+        runCurrent()
+        rootNode.loggedIn()
+        sessionStore.updateData(aSessionData(sessionId = fixture.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        val tap = backgroundScope.launch { rootNode.handleIntent(Intent(Intent.ACTION_VIEW)) }
+        runCurrent()
+        assertThat(tap.isCompleted).isFalse()
+        // OK on the notice
+        sessionStore.removeSession(fixture.client.sessionId.value)
+        runCurrent()
+        assertThat(tap.isCompleted).isTrue()
+        assertThat(rootNode.stack()).containsExactly(RootFlowNode.NavTarget.NotLoggedInFlow)
+    }
+
+    @Test
+    fun `the way back from the browser's sign-in is never held by the notice`() = runTest {
+        val (rootNode, sessionStore, fixture) = createSignedOut()
+        runCurrent()
+        rootNode.addSessionAndAttach(sessionStore, fixture)
+        sessionStore.updateData(aSessionData(sessionId = fixture.client.sessionId.value, isTokenValid = false))
+        runCurrent()
+        val posted = mutableListOf<OAuthAction?>()
+        backgroundScope.launch { oAuthActionFlow.collect { posted += it } }
+        oAuthAction = OAuthAction.Success("io.element.android:/?code=a")
+        rootNode.handleIntent(Intent(Intent.ACTION_VIEW))
+        runCurrent()
+        assertThat(posted).containsExactly(oAuthAction)
+    }
+
+    // 1.0.5 (iOS `75c427dfeb`): a route from outside waits only behind a form a chat keeps (Report a message, the recovery key or reset
+    // of this session's verification); the chat side, which forms hold it, is in ChatFormsKeptFromRoutesTest
+
+    @Test
+    fun `a notification tap for another chat waits behind a kept form, which stays, and opens the chat once it closes`() = runTest {
+        val (rootNode, loggedInNode, _) = createLoggedIn { DeeplinkData.Room(it.client.sessionId, A_ROOM_ID, null, null) }
+        val openChat = LoggedInFlowNode.NavTarget.Room(A_ROOM_ID_2.toRoomIdOrAlias())
+        loggedInNode.backstack.push(openChat)
+        keptForms.hold("report", isHeld = true)
+        val tap = backgroundScope.launch { rootNode.handleIntent(Intent(Intent.ACTION_VIEW)) }
+        runCurrent()
+        assertThat(tap.isCompleted).isFalse()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, openChat).inOrder()
+
+        // The report sent or cancelled
+        keptForms.hold("report", isHeld = false)
+        runCurrent()
+        assertThat(tap.isCompleted).isTrue()
+        val stack = loggedInNode.stack()
+        assertThat(stack.first()).isEqualTo(LoggedInFlowNode.NavTarget.Home)
+        assertThat((stack.last() as LoggedInFlowNode.NavTarget.Room).roomIdOrAlias).isEqualTo(A_ROOM_ID.toRoomIdOrAlias())
+        assertThat(stack).doesNotContain(openChat)
+    }
+
+    @Test
+    fun `a link waits behind a kept form, and of two that waited only the newer opens`() = runTest {
+        val (rootNode, loggedInNode, _) = createLoggedIn()
+        keptForms.hold("recovery key", isHeld = true)
+        val older = backgroundScope.launch { rootNode.handleIntent(aView("https://spiral.md/@bob")) }
+        backgroundScope.launch { rootNode.handleIntent(aView("spiral:///@carol")) }
+        runCurrent()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+
+        keptForms.hold("recovery key", isHeld = false)
+        runCurrent()
+        assertThat(older.isCompleted).isTrue()
+        assertThat(loggedInNode.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.UserProfile(carol)).inOrder()
+    }
+
+    @Test
+    fun `a tap that waited behind a kept form waits again for the sign-out notice, and opens nothing once its account is gone`() = runTest {
+        val (rootNode, sessionStore, fixture) = createWithAccount(deeplink = { DeeplinkData.Room(it.client.sessionId, A_ROOM_ID, null, null) })
+        runCurrent()
+        rootNode.loggedIn()
+        keptForms.hold("report", isHeld = true)
+        val tap = backgroundScope.launch { rootNode.handleIntent(Intent(Intent.ACTION_VIEW)) }
+        runCurrent()
+        // Signed out from another device: the notice comes, and the chat's flow goes with its report
+        sessionStore.updateData(aSessionData(sessionId = fixture.client.sessionId.value, isTokenValid = false))
+        keptForms.hold("report", isHeld = false)
+        runCurrent()
+        assertThat(tap.isCompleted).isFalse()
+
+        // OK on the notice
+        sessionStore.removeSession(fixture.client.sessionId.value)
+        runCurrent()
+        assertThat(tap.isCompleted).isTrue()
+        assertThat(rootNode.stack()).containsExactly(RootFlowNode.NavTarget.NotLoggedInFlow)
+    }
+
+    @Test
+    fun `a page of the site and the browser sign-in's way back never wait for a kept form`() = runTest {
+        val (rootNode, _, _) = createLoggedIn()
+        keptForms.hold("report", isHeld = true)
+        val posted = mutableListOf<OAuthAction?>()
+        backgroundScope.launch { oAuthActionFlow.collect { posted += it } }
+        val page = backgroundScope.launch { rootNode.handleIntent(aView("https://spiral.md/catalog/")) }
+        runCurrent()
+        assertThat(page.isCompleted).isTrue()
+        assertThat(openedPages).containsExactly("https://spiral.md/catalog/")
+
+        oAuthAction = OAuthAction.Success("io.element.android:/?code=a")
+        val back = backgroundScope.launch { rootNode.handleIntent(Intent(Intent.ACTION_VIEW)) }
+        runCurrent()
+        assertThat(back.isCompleted).isTrue()
+        assertThat(posted.filterNotNull()).containsExactly(oAuthAction)
+    }
+
+    @Test
+    fun `with no kept form a notification tap replaces the open chat at once`() = runTest {
+        val (rootNode, loggedInNode, _) = createLoggedIn { DeeplinkData.Room(it.client.sessionId, A_ROOM_ID, null, null) }
+        val openChat = LoggedInFlowNode.NavTarget.Room(A_ROOM_ID_2.toRoomIdOrAlias())
+        loggedInNode.backstack.push(openChat)
+        rootNode.handleIntent(Intent(Intent.ACTION_VIEW))
+        runCurrent()
+        assertThat(loggedInNode.stack()).doesNotContain(openChat)
+        assertThat((loggedInNode.stack().last() as LoggedInFlowNode.NavTarget.Room).roomIdOrAlias).isEqualTo(A_ROOM_ID.toRoomIdOrAlias())
+    }
+
     @Test
     fun `restored with a session during the first run, the stored link opens when it is over`() = runTest {
         val ftue = FakeFtueService()
@@ -412,7 +900,7 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
     fun `signed in, a dead invitation or a campaign's says that the person is here already`() = runTest {
         pendingInviteStore.isSignedIn = true
         val (rootNode, loggedInNode, _) = createLoggedIn()
-        for (answer in listOf(InviteLookup.Dead, InviteLookup.Valid(inviter = null))) {
+        for (answer in listOf(InviteLookup.Dead.UsedUp, InviteLookup.Valid(inviter = null))) {
             inviteLookup = { answer }
             rootNode.handleIntent(aView("https://spiral.md/join/Qz8Hf72Kd91"))
             runCurrent()
@@ -922,6 +1410,31 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
         assertThat(restored.stack()).doesNotContain(RootFlowNode.NavTarget.SpiralNotice)
     }
 
+    // The signed-out pages are an overlay over the whole app (RootFlowNode.View): never over the closed app's screen
+    @Test
+    fun `the signed-out overlay is off while the app is closed, and on again when it opens`() = runTest {
+        val (rootNode, _, _) = createLoggedIn()
+        runCurrent()
+        assertThat(rootNode.isNavStateObserved.value).isTrue()
+        appClosed.close()
+        runCurrent()
+        assertThat(rootNode.isNavStateObserved.value).isFalse()
+        appClosed.open()
+        runCurrent()
+        assertThat(rootNode.isNavStateObserved.value).isTrue()
+    }
+
+    @Test
+    fun `an app that starts closed has no signed-out overlay until it opens`() = runTest {
+        appClosed.close()
+        val (rootNode, _, _) = createWithAccount()
+        runCurrent()
+        assertThat(rootNode.isNavStateObserved.value).isFalse()
+        appClosed.open()
+        runCurrent()
+        assertThat(rootNode.isNavStateObserved.value).isTrue()
+    }
+
     @Test
     fun `the running app closes over whatever is open, and opens again on Home`() = runTest {
         val (rootNode, loggedInNode, fixture) = createLoggedIn()
@@ -1229,6 +1742,7 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
             appMigrationRunner = FakeAppMigrationRunner(runPendingMigrationsResult = { beforeRestore() }),
             activeRoomsHolder = FakeActiveRoomsHolder(), // AGENT-PLATFORM: a session's held rooms end with it
             roomLeaveWork = FakeRoomLeaveWork(), // AGENT-PLATFORM: and its left rooms
+            spiralClientTasks = emptySet(), // AGENT-PLATFORM
         )
         val appGraph = NodeFactoriesBindings {
             mapOf(
@@ -1337,7 +1851,7 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
                 sdkMetadata = FakeSdkMetadata("sha"),
             ),
             bugReportEntryPoint = FakeBugReportEntryPoint(),
-            signedOutEntryPoint = FakeSignedOutEntryPoint { buildContext, _ -> node(buildContext) {} },
+            signedOutEntryPoint = FakeSignedOutEntryPoint(createNodeResult = { buildContext -> node(buildContext) {} }),
             accountSelectEntryPoint = FakeAccountSelectEntryPoint(),
             intentResolver = IntentResolver(
                 deeplinkParser = { deeplink() },
@@ -1356,7 +1870,7 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
                 appForegroundStateService = FakeAppForegroundStateService(),
             ),
             appCoroutineScope = backgroundScope,
-            permalinkSessionResolver = FakePermalinkSessionResolver(),
+            permalinkSessionResolver = FakePermalinkSessionResolver(resolveForUserResult = { userId, sessionIds -> resolveForUser(userId, sessionIds) }),
             shareEntryPoint = object : ShareEntryPoint {
                 override fun createNode(
                     parentNode: Node,
@@ -1375,6 +1889,8 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
             installReferrerAdoption = installReferrerAdoption,
             spiralCatalogLinks = { catalogLinks(it) },
             appClosed = appClosed,
+            keptForms = keptForms,
+            phoneLinkRoute = SpiralPhoneLinkRoute(phoneLinkAccounts, sessionStore, { closedPages += it }, { phoneNow }).also { phoneLinkRoute = it },
             roomSelectEntryPoint = object : RoomSelectEntryPoint {
                 override fun createNode(
                     parentNode: Node,
@@ -1389,6 +1905,9 @@ class RootFlowNodeRoutesTest : RobolectricTest() {
         )
     }
 }
+
+private const val PHONE_CODE = "Zk3aB_-9xKq0LmN1oPq2RsT3uVw4XyZ5aBc6DeF7gHi"
+private const val PHONE_NONCE = "Q2xtKImuvMg2MXo6288fS38BAfc7oakLkkhzTCCv2g8"
 
 /** What the shared parser makes of the links above, as SpiralPermalinkParser does. */
 private val spiralPermalinks = mapOf(

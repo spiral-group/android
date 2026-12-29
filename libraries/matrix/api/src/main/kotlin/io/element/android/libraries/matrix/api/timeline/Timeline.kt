@@ -77,6 +77,12 @@ interface Timeline : AutoCloseable {
     val onSyncedEventReceived: Flow<Unit>
 
     /**
+     * The id of the event the current user's fully-read marker points to in the room, or null if there is none.
+     * Emits the current value when collected, then again on every change.
+     */
+    val fullyReadEventIdFlow: Flow<EventId?>
+
+    /**
      * Sends a read receipt for a single event, which is how the unread state of the room is cleared.
      *
      * @param eventId the event the receipt points at.
@@ -371,6 +377,9 @@ interface Timeline : AutoCloseable {
      *
      * @param pollStartId The event ID of the poll start event.
      * @param answers The list of answer ids to send.
+     *
+     * AGENT-PLATFORM (1.0.5): sent at once, past the room's send queue, with no local echo; fails with a
+     * [io.element.android.libraries.matrix.api.spiral.SpiralDirectSendException].
      */
     suspend fun sendPollResponse(pollStartId: EventId, answers: List<String>): Result<Unit>
 
@@ -379,6 +388,8 @@ interface Timeline : AutoCloseable {
      *
      * @param pollStartId The event ID of the poll start event.
      * @param text Fallback text of the poll end event.
+     *
+     * AGENT-PLATFORM (1.0.5): sent at once, as [sendPollResponse].
      */
     suspend fun endPoll(pollStartId: EventId, text: String): Result<Unit>
 

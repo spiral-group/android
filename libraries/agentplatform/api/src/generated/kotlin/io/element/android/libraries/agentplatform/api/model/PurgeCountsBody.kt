@@ -147,4 +147,10 @@ data class PurgeCountsBody(
      */
     @SerialName("ignored_users")
     val ignoredUsers: Int? = null,
+    /**
+     * The person's phone number (a keyed hash and a mask), deleted. Always sent; a client must tolerate its absence from an older server (not
+     * required for the feed counters' reason, below).
+     */
+    @SerialName("phone_numbers")
+    val phoneNumbers: Int? = null,
 )

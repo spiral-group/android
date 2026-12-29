@@ -29,7 +29,6 @@ import io.element.android.features.hometabs.test.FakeHomeTabSelector
 import io.element.android.features.preferences.api.PreferencesEntryPoint.InitialTarget
 import io.element.android.features.securebackup.api.SecureBackupEntryPoint
 import io.element.android.libraries.agents.api.model.ApprovalId
-import io.element.android.libraries.agents.api.model.VerificationId
 import io.element.android.libraries.agents.test.AN_AGENT_ID
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
@@ -295,12 +294,6 @@ class LoggedInFlowNodeRoutesTest {
         assertThat(node.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.Agents(approval)).inOrder()
         assertThat(selector.selected.value).isEqualTo(HomeTab.Agents)
 
-        node.openSpiralTarget(SpiralTarget.Verification("v1"))
-        assertThat(node.stack()).containsExactly(
-            LoggedInFlowNode.NavTarget.Home,
-            LoggedInFlowNode.NavTarget.Agents(AgentsInitialTarget.Verification(VerificationId.of("v1"))),
-        ).inOrder()
-
         node.openSpiralTarget(SpiralTarget.Post("p1"))
         assertThat(node.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.Feed(FeedTarget.Post("p1"))).inOrder()
         assertThat(selector.selected.value).isEqualTo(HomeTab.Feed)
@@ -327,11 +320,41 @@ class LoggedInFlowNodeRoutesTest {
     }
 
     @Test
+    fun `an agent's page and its limit, opened from the call, go over the page the person left, once`() = runTest {
+        selector.selected.value = HomeTab.Chats
+        val node = createNodeAtHome()
+        node.backstack.push(LoggedInFlowNode.NavTarget.CreateRoom)
+        val limit = LoggedInFlowNode.NavTarget.Agents(AgentsInitialTarget.Usage(AN_AGENT_ID))
+        repeat(2) { node.openSpiralTarget(SpiralTarget.AgentLimit(AN_AGENT_ID.value)) }
+        assertThat(node.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.CreateRoom, limit).inOrder()
+        assertThat(selector.selected.value).isEqualTo(HomeTab.Chats)
+        node.openSpiralTarget(SpiralTarget.Agent(AN_AGENT_ID.value))
+        assertThat(node.backstack.activeElement).isEqualTo(LoggedInFlowNode.NavTarget.Agents(AgentsInitialTarget.Agent(AN_AGENT_ID)))
+        node.backstack.pop()
+        node.backstack.pop()
+        assertThat(node.backstack.activeElement).isEqualTo(LoggedInFlowNode.NavTarget.CreateRoom)
+    }
+
+    @Test
     fun `Home's settings are its tab`() = runTest {
         val node = createNodeAtHome()
         fixture!!.homeCallback!!.navigateToSettings()
         assertThat(selector.selected.value).isEqualTo(HomeTab.Settings)
         assertThat(node.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+    }
+
+    @Test
+    fun `a call's chat opens at the call, over the tab it was asked from, which Back returns to`() = runTest {
+        val node = createNodeAtHome()
+        selector.select(HomeTab.Calls)
+        fixture!!.homeCallback!!.openRoute(HomeRoute.Chat(A_ROOM_ID, AN_EVENT_ID))
+        runCurrent()
+        assertThat(node.stack().first()).isEqualTo(LoggedInFlowNode.NavTarget.Home)
+        val room = node.stack().drop(1).single() as LoggedInFlowNode.NavTarget.Room
+        assertThat(room.roomIdOrAlias).isEqualTo(A_ROOM_ID.toRoomIdOrAlias())
+        assertThat(room.initialElement).isEqualTo(RoomNavigationTarget.Root(eventId = AN_EVENT_ID))
+        assertThat(selector.selected.value).isEqualTo(HomeTab.Calls)
+        assertThat(rootRequests).isEmpty()
     }
 
     @Test
@@ -404,6 +427,48 @@ class LoggedInFlowNodeRoutesTest {
     }
 
     @Test
+    fun `a notification to a room keeps a recovery key being set up under it, and nothing else`() = runTest {
+        for (keySetup in listOf(LoggedInFlowNode.NavTarget.SecureBackup(), LoggedInFlowNode.NavTarget.SetUpRecovery)) {
+            val node = createNodeAtHome()
+            node.backstack.push(LoggedInFlowNode.NavTarget.CreateRoom)
+            node.backstack.push(keySetup)
+            node.attachRoom(roomIdOrAlias = A_ROOM_ID.toRoomIdOrAlias(), clearBackstack = true)
+            assertThat(node.stack().dropLast(1)).containsExactly(LoggedInFlowNode.NavTarget.Home, keySetup).inOrder()
+            assertThat(node.stack().last()).isInstanceOf(LoggedInFlowNode.NavTarget.Room::class.java)
+            node.backstack.pop()
+            assertThat(node.backstack.activeElement).isEqualTo(keySetup)
+        }
+    }
+
+    @Test
+    fun `a route to a tab from outside leaves a recovery key being set up on the screen, and nothing else over Home`() = runTest {
+        val node = createNodeAtHome()
+        for (keySetup in listOf(LoggedInFlowNode.NavTarget.SecureBackup(), LoggedInFlowNode.NavTarget.SetUpRecovery)) {
+            node.backstack.push(LoggedInFlowNode.NavTarget.CreateRoom)
+            node.backstack.push(keySetup)
+            node.backstack.push(LoggedInFlowNode.NavTarget.CreateRoom)
+            node.openTab(HomeTab.Agents)
+            assertThat(node.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home, keySetup).inOrder()
+            assertThat(node.backstack.activeElement).isEqualTo(keySetup)
+            node.backstack.pop()
+        }
+        assertThat(rootRequests).containsExactly(HomeTab.Agents to false, HomeTab.Agents to false)
+    }
+
+    @Test
+    fun `an identity reset that ends under a chat leaves the chat`() = runTest {
+        val node = createNodeAtHome()
+        node.backstack.push(LoggedInFlowNode.NavTarget.SecureBackup(SecureBackupEntryPoint.InitialTarget.ResetIdentity))
+        runCurrent()
+        val done = fixture!!.secureBackupCallback!!
+        node.attachRoom(roomIdOrAlias = A_ROOM_ID.toRoomIdOrAlias(), clearBackstack = true)
+        done.onDone()
+        assertThat(node.stack()).hasSize(2)
+        assertThat(node.stack().first()).isEqualTo(LoggedInFlowNode.NavTarget.Home)
+        assertThat(node.backstack.activeElement).isInstanceOf(LoggedInFlowNode.NavTarget.Room::class.java)
+    }
+
+    @Test
     fun `a room opened from inside keeps the tab, and back returns there`() = runTest {
         selector.selected.value = HomeTab.Settings
         val node = createNodeAtHome()
@@ -420,6 +485,23 @@ class LoggedInFlowNodeRoutesTest {
         assertThat(selector.selected.value).isEqualTo(HomeTab.Chats)
         assertThat(rootRequests).containsExactly(HomeTab.Chats to false)
         assertThat(node.backstack.activeElement).isEqualTo(LoggedInFlowNode.NavTarget.UserProfile(A_USER_ID_2))
+    }
+
+    @Test
+    fun `a person of Invite to Spiral is over its page, and back twice returns to the tab it was opened from`() = runTest {
+        selector.selected.value = HomeTab.Settings
+        val node = createNodeAtHome()
+        node.backstack.push(LoggedInFlowNode.NavTarget.SpiralInvite)
+        runCurrent()
+        checkNotNull(fixture?.spiralInviteCallback).openUser(A_USER_ID_2)
+        runCurrent()
+        assertThat(node.stack())
+            .containsExactly(LoggedInFlowNode.NavTarget.Home, LoggedInFlowNode.NavTarget.SpiralInvite, LoggedInFlowNode.NavTarget.UserProfile(A_USER_ID_2))
+            .inOrder()
+        repeat(2) { node.backstack.pop() }
+        assertThat(node.stack()).containsExactly(LoggedInFlowNode.NavTarget.Home)
+        assertThat(selector.selected.value).isEqualTo(HomeTab.Settings)
+        assertThat(rootRequests).isEmpty()
     }
 
     private fun LoggedInFlowNode.stack() = backstack.elements.value

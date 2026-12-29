@@ -316,54 +316,6 @@ CheckableUnresolvedUserRowPreview|2.0|A5||@alice:server.org|Element's own screen
 CheckableUnresolvedUserRowPreview|2.0|A5||A|Element's own screen as upstream has it: text cut at 200 %
 CheckableUnresolvedUserRowPreview|2.0|A5||This Matrix ID can't be found, so the invite might not be re|Element's own screen as upstream has it: text cut at 200 %
 CheckableUnresolvedUserRowPreview|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
-CheckboxesPreview|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
 ChooseAccountProviderViewPreview_Day_0|1.0|A3|matrix.org||Element's own screen as upstream has it: two actionable siblings with one label
 ChooseAccountProviderViewPreview_Day_0|2.0|A3|matrix.org||Element's own screen as upstream has it: two actionable siblings with one label
 ChooseAccountProviderViewPreview_Day_1|1.0|A3|matrix.org||Element's own screen as upstream has it: two actionable siblings with one label
@@ -708,6 +660,16 @@ DateFormatterModeViewPreview_4|2.0|A5||One year ago|Element's own screen as upst
 DateFormatterModeViewPreview_4|2.0|A5||Relative:|Element's own screen as upstream has it: text cut at 200 %
 DateFormatterModeViewPreview_4|2.0|A5||Two days ago|Element's own screen as upstream has it: text cut at 200 %
 DateFormatterModeViewPreview_4|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+DateFormatterModeViewPreview_5|2.0|A5||03/06|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||04/06|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||Absolute:|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||Fri|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||One month ago|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||One year ago|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||Relative:|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||Sat|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A5||Two days ago|Element's own screen as upstream has it: text cut at 200 %
+DateFormatterModeViewPreview_5|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
 DefaultDirectLogoutViewPreview_Day_3|2.0|A5|Remove this device anyway|Remove this device anyway|Element's own screen as upstream has it: text cut at 200 %
 DependencyLicensesListViewPreview_Day_2|1.0|A1|||Element's own screen as upstream has it: an actionable node with no label
 DependencyLicensesListViewPreview_Day_2|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
@@ -1322,8 +1284,6 @@ InvitePeopleViewPreview_Day_10|2.0|A7|Search, Search, Search for someone||Elemen
 InvitePeopleViewPreview_Day_10|2.0|A8|Search, Search, Search for someone||Element's own screen as upstream has it: an editable field with a content description
 InvitePeopleViewPreview_Day_11|1.0|A7|Search, Search, Search for someone||Element's own screen as upstream has it: a node that says the same words twice
 InvitePeopleViewPreview_Day_11|1.0|A8|Search, Search, Search for someone||Element's own screen as upstream has it: an editable field with a content description
-InvitePeopleViewPreview_Day_11|2.0|A5||Invite|Element's own screen as upstream has it: text cut at 200 %
-InvitePeopleViewPreview_Day_11|2.0|A5||Remove|Element's own screen as upstream has it: text cut at 200 %
 InvitePeopleViewPreview_Day_11|2.0|A7|Search, Search, Search for someone||Element's own screen as upstream has it: a node that says the same words twice
 InvitePeopleViewPreview_Day_11|2.0|A8|Search, Search, Search for someone||Element's own screen as upstream has it: an editable field with a content description
 InvitePeopleViewPreview_Day_2|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
@@ -1385,10 +1345,6 @@ ListItemSingleLineLeadingCheckboxPreview_List item (1 line) - Leading Checkbox|1
 ListItemSingleLineLeadingCheckboxPreview_List item (1 line) - Leading Checkbox|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineLeadingCheckboxPreview_List item (1 line) - Leading Checkbox|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineLeadingCheckboxPreview_List item (1 line) - Leading Checkbox|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineLeadingRadioButtonPreview_List item (1 line) - Leading RadioButton|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineLeadingRadioButtonPreview_List item (1 line) - Leading RadioButton|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineLeadingRadioButtonPreview_List item (1 line) - Leading RadioButton|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineLeadingRadioButtonPreview_List item (1 line) - Leading RadioButton|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineLeadingSwitchPreview_List item (1 line) - Leading Switch|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineLeadingSwitchPreview_List item (1 line) - Leading Switch|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineLeadingSwitchPreview_List item (1 line) - Leading Switch|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1397,10 +1353,6 @@ ListItemSingleLineTrailingCheckBoxPreview_List item (1 line) - Trailing Checkbox
 ListItemSingleLineTrailingCheckBoxPreview_List item (1 line) - Trailing Checkbox|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineTrailingCheckBoxPreview_List item (1 line) - Trailing Checkbox|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineTrailingCheckBoxPreview_List item (1 line) - Trailing Checkbox|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineTrailingRadioButtonPreview_List item (1 line) - Trailing RadioButton|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineTrailingRadioButtonPreview_List item (1 line) - Trailing RadioButton|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineTrailingRadioButtonPreview_List item (1 line) - Trailing RadioButton|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemSingleLineTrailingRadioButtonPreview_List item (1 line) - Trailing RadioButton|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineTrailingSwitchPreview_List item (1 line) - Trailing Switch|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineTrailingSwitchPreview_List item (1 line) - Trailing Switch|1.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemSingleLineTrailingSwitchPreview_List item (1 line) - Trailing Switch|2.0|A3|List item||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1411,10 +1363,6 @@ ListItemThreeLinesLeadingCheckboxPreview_List item (3 lines) - Leading Checkbox|
 ListItemThreeLinesLeadingCheckboxPreview_List item (3 lines) - Leading Checkbox|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesLeadingCheckboxPreview_List item (3 lines) - Leading Checkbox|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesLeadingCheckboxPreview_List item (3 lines) - Leading Checkbox|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesLeadingRadioButtonPreview_List item (3 lines) - Leading RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesLeadingRadioButtonPreview_List item (3 lines) - Leading RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesLeadingRadioButtonPreview_List item (3 lines) - Leading RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesLeadingRadioButtonPreview_List item (3 lines) - Leading RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesLeadingSwitchPreview_List item (3 lines) - Leading Switch|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesLeadingSwitchPreview_List item (3 lines) - Leading Switch|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesLeadingSwitchPreview_List item (3 lines) - Leading Switch|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1423,10 +1371,6 @@ ListItemThreeLinesTrailingCheckBoxPreview_List item (3 lines) - Trailing Checkbo
 ListItemThreeLinesTrailingCheckBoxPreview_List item (3 lines) - Trailing Checkbox|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesTrailingCheckBoxPreview_List item (3 lines) - Trailing Checkbox|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesTrailingCheckBoxPreview_List item (3 lines) - Trailing Checkbox|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesTrailingRadioButtonPreview_List item (3 lines) - Trailing RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesTrailingRadioButtonPreview_List item (3 lines) - Trailing RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesTrailingRadioButtonPreview_List item (3 lines) - Trailing RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemThreeLinesTrailingRadioButtonPreview_List item (3 lines) - Trailing RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesTrailingSwitchPreview_List item (3 lines) - Trailing Switch|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesTrailingSwitchPreview_List item (3 lines) - Trailing Switch|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemThreeLinesTrailingSwitchPreview_List item (3 lines) - Trailing Switch|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1445,16 +1389,6 @@ ListItemTwoLinesLeadingCheckboxPreview_List item (2 lines) - Leading Checkbox|2.
 ListItemTwoLinesLeadingCheckboxPreview_List item (2 lines) - Leading Checkbox|2.0|A5|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.|Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
 ListItemTwoLinesLeadingIconErrorPreview_List item (2 lines) - Leading Icon - Error|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
 ListItemTwoLinesLeadingIconPreview_List item (2 lines) - Leading Icon|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
-ListItemTwoLinesLeadingRadioButtonErrorPreview_List item (2 lines) - Leading RadioButton - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonErrorPreview_List item (2 lines) - Leading RadioButton - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonErrorPreview_List item (2 lines) - Leading RadioButton - Error|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonErrorPreview_List item (2 lines) - Leading RadioButton - Error|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonErrorPreview_List item (2 lines) - Leading RadioButton - Error|2.0|A5|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.|Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
-ListItemTwoLinesLeadingRadioButtonPreview_List item (2 lines) - Leading RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonPreview_List item (2 lines) - Leading RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonPreview_List item (2 lines) - Leading RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonPreview_List item (2 lines) - Leading RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesLeadingRadioButtonPreview_List item (2 lines) - Leading RadioButton|2.0|A5|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.|Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
 ListItemTwoLinesLeadingSwitchErrorPreview_List item (2 lines) - Leading Switch - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemTwoLinesLeadingSwitchErrorPreview_List item (2 lines) - Leading Switch - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemTwoLinesLeadingSwitchErrorPreview_List item (2 lines) - Leading Switch - Error|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1479,16 +1413,6 @@ ListItemTwoLinesTrailingCheckBoxPreview_List item (2 lines) - Trailing Checkbox|
 ListItemTwoLinesTrailingCheckBoxPreview_List item (2 lines) - Trailing Checkbox|2.0|A5|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.|Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
 ListItemTwoLinesTrailingIconErrorPreview_List item (2 lines) - Trailing Icon - Error|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
 ListItemTwoLinesTrailingIconPreview_List item (2 lines) - Trailing Icon|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
-ListItemTwoLinesTrailingRadioButtonErrorPreview_List item (2 lines) - Trailing RadioButton - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonErrorPreview_List item (2 lines) - Trailing RadioButton - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonErrorPreview_List item (2 lines) - Trailing RadioButton - Error|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonErrorPreview_List item (2 lines) - Trailing RadioButton - Error|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonErrorPreview_List item (2 lines) - Trailing RadioButton - Error|2.0|A5|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.|Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
-ListItemTwoLinesTrailingRadioButtonPreview_List item (2 lines) - Trailing RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonPreview_List item (2 lines) - Trailing RadioButton|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonPreview_List item (2 lines) - Trailing RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonPreview_List item (2 lines) - Trailing RadioButton|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
-ListItemTwoLinesTrailingRadioButtonPreview_List item (2 lines) - Trailing RadioButton|2.0|A5|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.|Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
 ListItemTwoLinesTrailingSwitchErrorPreview_List item (2 lines) - Trailing Switch - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemTwoLinesTrailingSwitchErrorPreview_List item (2 lines) - Trailing Switch - Error|1.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
 ListItemTwoLinesTrailingSwitchErrorPreview_List item (2 lines) - Trailing Switch - Error|2.0|A3|List item, Supporting line text lorem ipsum dolor sit amet, consectetur.||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1534,12 +1458,28 @@ LoginModeViewPreview_Day_5|1.0|A6|||Element's own screen as upstream has it: a s
 LoginModeViewPreview_Day_5|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
 LoginModeViewPreview_Day_6|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
 LoginModeViewPreview_Day_6|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
-LogoutViewPreview_Day_1|2.0|A5|Check your recovery key|Check your recovery key|Element's own screen as upstream has it: text cut at 200 %
 LogoutViewPreview_Day_1|2.0|A5|Continue to remove this device|Continue to remove this device|Element's own screen as upstream has it: text cut at 200 %
 LogoutViewPreview_Day_1|2.0|A5||Create new recovery key|Element's own screen as upstream has it: text cut at 200 %
 LogoutViewPreview_Day_2|2.0|A5|Create recovery key|Create recovery key|Element's own screen as upstream has it: text cut at 200 %
-LogoutViewPreview_Day_2|2.0|A5|Remove this device anyway|Remove this device anyway|Element's own screen as upstream has it: text cut at 200 %
 LogoutViewPreview_Day_9|2.0|A5|Remove this device anyway|Remove this device anyway|Element's own screen as upstream has it: text cut at 200 %
+LogoutViewPreview_Day_0|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_1|2.0|A5||Check your recovery key|Element's own screen as upstream has it: text cut at 200 %
+LogoutViewPreview_Day_3|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_4|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_6|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_7|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_9|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_0|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_3|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_5|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_6|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_8|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_9|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_2|2.0|A5||Remove this device anyway|Element's own screen as upstream has it: text cut at 200 %
+LogoutViewPreview_Day_4|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_5|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_7|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
+LogoutViewPreview_Day_8|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
 MainActionButtonPreview|1.0|A3|Share||Element's own screen as upstream has it: two actionable siblings with one label
 MainActionButtonPreview|1.0|A3|Share||Element's own screen as upstream has it: two actionable siblings with one label
 MainActionButtonPreview|2.0|A3|Share||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1770,6 +1710,7 @@ PreferencesRootViewDarkPreview_6|2.0|A5|Appearance, System|System|Element's own 
 PreferencesRootViewDarkPreview_7|2.0|A5|Appearance, System|System|Element's own screen as upstream has it: text cut at 200 %
 PreferencesRootViewDarkPreview_8|2.0|A5||System|Element's own screen as upstream has it: text cut at 200 %
 PreferencesRootViewDarkPreview_9|2.0|A5||System|Element's own screen as upstream has it: text cut at 200 %
+PreferencesRootViewDarkPreview_13|2.0|A5|Appearance, System|System|Element's own screen as upstream has it: text cut at 200 %
 PreferencesRootViewLightPreview_0|2.0|A5|Appearance, System|System|Element's own screen as upstream has it: text cut at 200 %
 PreferencesRootViewLightPreview_1|1.0|A4|@id:server.org||Element's own screen as upstream has it: a bare Matrix id as a label, from its sample data
 PreferencesRootViewLightPreview_1|2.0|A4|@id:server.org||Element's own screen as upstream has it: a bare Matrix id as a label, from its sample data
@@ -1785,6 +1726,7 @@ PreferencesRootViewLightPreview_6|2.0|A5|Appearance, System|System|Element's own
 PreferencesRootViewLightPreview_7|2.0|A5|Appearance, System|System|Element's own screen as upstream has it: text cut at 200 %
 PreferencesRootViewLightPreview_8|2.0|A5||System|Element's own screen as upstream has it: text cut at 200 %
 PreferencesRootViewLightPreview_9|2.0|A5||System|Element's own screen as upstream has it: text cut at 200 %
+PreferencesRootViewLightPreview_13|2.0|A5|Appearance, System|System|Element's own screen as upstream has it: text cut at 200 %
 PreferenceSwitchPreview|1.0|A3|Switch, Subtitle Switch||Element's own screen as upstream has it: two actionable siblings with one label
 PreferenceSwitchPreview|1.0|A3|Switch, Subtitle Switch||Element's own screen as upstream has it: two actionable siblings with one label
 PreferenceSwitchPreview|2.0|A3|Switch, Subtitle Switch||Element's own screen as upstream has it: two actionable siblings with one label
@@ -1840,8 +1782,6 @@ ReadReceiptBottomSheetPreview_Day_3|1.0|A6|||Element's own screen as upstream ha
 ReadReceiptBottomSheetPreview_Day_3|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
 ReadReceiptBottomSheetPreview_Day_4|1.0|A6|||Element's own screen as upstream has it: a screen with no heading
 ReadReceiptBottomSheetPreview_Day_4|2.0|A6|||Element's own screen as upstream has it: a screen with no heading
-ResolveVerifiedUserSendFailureViewPreview_Day_1|2.0|A5|Send message anyway|Send message anyway|Element's own screen as upstream has it: text cut at 200 %
-ResolveVerifiedUserSendFailureViewPreview_Day_2|2.0|A5|Withdraw verification and send|Withdraw verification and send|Element's own screen as upstream has it: text cut at 200 %
 RolesAndPermissionsViewPreview_Day_0|2.0|A5||Roles & permissions|Element's own screen as upstream has it: text cut at 200 %
 RolesAndPermissionsViewPreview_Day_1|2.0|A5||Roles & permissions|Element's own screen as upstream has it: text cut at 200 %
 RolesAndPermissionsViewPreview_Day_2|2.0|A5||Roles & permissions|Element's own screen as upstream has it: text cut at 200 %
@@ -2465,3 +2405,11 @@ VoiceMessageRecorderButtonIconPreview_Day|1.0|A1|||Element's own screen as upstr
 VoiceMessageRecorderButtonIconPreview_Day|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
 VoiceMessageRecorderButtonIconPreview_Day|2.0|A1|||Element's own screen as upstream has it: an actionable node with no label
 WithRulersPreview_Day|2.0|A5|A Button with rulers on it!|A Button with rulers on it!|Element's own screen as upstream has it: text cut at 200 %
+ListItemTwoLinesLeadingRadioButtonErrorPreview_List item (2 lines) - Leading RadioButton - Error|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
+SecureTextFieldsDarkPreview|2.0|A3|Password, Secret||Element's own screen as upstream has it: two actionable siblings with one label
+SecureTextFieldsDarkPreview|1.0|A3|Password, Secret||Element's own screen as upstream has it: two actionable siblings with one label
+ListItemTwoLinesTrailingRadioButtonPreview_List item (2 lines) - Trailing RadioButton|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
+SecureTextFieldsLightPreview|1.0|A3|Password, Secret||Element's own screen as upstream has it: two actionable siblings with one label
+SecureTextFieldsLightPreview|2.0|A3|Password, Secret||Element's own screen as upstream has it: two actionable siblings with one label
+ListItemTwoLinesLeadingRadioButtonPreview_List item (2 lines) - Leading RadioButton|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %
+ListItemTwoLinesTrailingRadioButtonErrorPreview_List item (2 lines) - Trailing RadioButton - Error|2.0|A5||Supporting line text lorem ipsum dolor sit amet, consectetur|Element's own screen as upstream has it: text cut at 200 %

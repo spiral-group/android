@@ -33,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.tooling.preview.Preview
 import io.element.android.compound.theme.LinkColor
+import io.element.android.libraries.androidutils.text.HelpLineSpan
 import io.element.android.libraries.androidutils.text.LinkifyHelper
 import io.element.android.libraries.designsystem.preview.ElementThemedPreview
 import io.element.android.libraries.designsystem.preview.PreviewGroup
@@ -83,8 +84,7 @@ fun ClickableLinkText(
     color: Color = Color.Unspecified,
     inlineContent: ImmutableMap<String, InlineTextContent> = persistentMapOf(),
 ) {
-    @Suppress("NAME_SHADOWING")
-    val annotatedString = remember(annotatedString) {
+    val linkifiedAnnotatedString = remember(annotatedString) {
         if (linkify) {
             annotatedString.linkify(SpanStyle(color = LinkColor))
         } else {
@@ -111,10 +111,10 @@ fun ClickableLinkText(
         ) { offset ->
             layoutResult.value?.let { layoutResult ->
                 val position = layoutResult.getOffsetForPosition(offset)
-                val linkUrlAnnotations = annotatedString.getLinkAnnotations(position, position)
+                val linkUrlAnnotations = linkifiedAnnotatedString.getLinkAnnotations(position, position)
                     .map { AnnotatedString.Range(it.item, it.start, it.end, linkAnnotationTag) }
                 val linkStringAnnotations = linkUrlAnnotations +
-                    annotatedString.getStringAnnotations(linkAnnotationTag, position, position)
+                    linkifiedAnnotatedString.getStringAnnotations(linkAnnotationTag, position, position)
                 if (linkStringAnnotations.isEmpty()) {
                     onClick()
                 } else {
@@ -128,7 +128,7 @@ fun ClickableLinkText(
         }
     }
     Text(
-        text = annotatedString,
+        text = linkifiedAnnotatedString,
         modifier = modifier.then(pressIndicator),
         style = style,
         color = color,
@@ -154,7 +154,8 @@ fun AnnotatedString.linkify(linkStyle: SpanStyle): AnnotatedString {
                 original.getStringAnnotations(LINK_TAG, start, end).isEmpty() &&
                 original.getStringAnnotations("inline_code", start, end).isEmpty()) {
                 // Prevent linkifying domains in user or room handles (@user:domain.com, #room:domain.com)
-                if (start > 0 && !spannable[start - 1].isWhitespace()) continue
+                // AGENT-PLATFORM: a help line's number is no part of a handle, and may stand in brackets
+                if (start > 0 && !spannable[start - 1].isWhitespace() && span !is HelpLineSpan) continue
 
                 addStyle(
                     start = start,

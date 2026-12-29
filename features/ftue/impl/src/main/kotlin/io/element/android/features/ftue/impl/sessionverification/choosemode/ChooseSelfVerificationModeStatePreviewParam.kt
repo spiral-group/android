@@ -10,6 +10,7 @@ package io.element.android.features.ftue.impl.sessionverification.choosemode
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import io.element.android.libraries.architecture.AsyncData
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException // AGENT-PLATFORM
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.components.aMatrixUser
 
@@ -45,15 +46,21 @@ class ChooseSelfVerificationModeStatePreviewParam :
 fun aChooseSelfVerificationModeState(
     buttonsState: AsyncData<ChooseSelfVerificationModeState.ButtonsState> = AsyncData.Success(aButtonsState()),
     currentUser: MatrixUser = aMatrixUser(),
+    recoveryFailure: RecoveryKeyException? = null, // AGENT-PLATFORM
+    onRecoveryFailureSaid: () -> Unit = {}, // AGENT-PLATFORM
 ) = ChooseSelfVerificationModeState(
     currentUser = currentUser,
     buttonsState = buttonsState,
+    recoveryFailure = recoveryFailure, // AGENT-PLATFORM
+    onRecoveryFailureSaid = onRecoveryFailureSaid, // AGENT-PLATFORM
 )
 
 fun aButtonsState(
     canUseAnotherDevice: Boolean = true,
     canUseRecoveryKey: Boolean = true,
+    isUsingRecoveryKey: Boolean = false, // AGENT-PLATFORM
 ) = ChooseSelfVerificationModeState.ButtonsState(
     canUseAnotherDevice = canUseAnotherDevice,
     canUseRecoveryKey = canUseRecoveryKey,
+    isUsingRecoveryKey = isUsingRecoveryKey, // AGENT-PLATFORM
 )

@@ -34,7 +34,7 @@ interface AgentsStore {
     /** The line at the top of the Agents tab's screens. */
     val syncLine: StateFlow<SyncLine?>
 
-    /** How many cards and verifications wait; `null` before a read succeeded, which is no badge and no 0. */
+    /** How many cards wait; `null` before a read succeeded, which is no badge and no 0. */
     val needsActionCount: StateFlow<Int?>
 
     /** Reads nothing by itself: see [show]. */

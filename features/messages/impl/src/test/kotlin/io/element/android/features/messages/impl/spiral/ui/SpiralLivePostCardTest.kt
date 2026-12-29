@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -37,6 +38,7 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.spiral.strings.SpiralStrings
+import io.element.android.libraries.spiralrules.posts.SpiralPostFallback
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,11 +65,14 @@ class SpiralLivePostCardTest : RobolectricTest() {
 
     private class FakeSpiralPostTimeline(private val shown: SpiralPostCover) : SpiralPostTimeline {
         val retries = mutableListOf<SpiralPostRef>()
+        val started = mutableListOf<SpiralPostRef>()
         val taps = mutableListOf<SpiralPostRef>()
 
         @Composable
-        override fun Post(post: SpiralPostRef, modifier: Modifier, onLongClick: (() -> Unit)?, cover: @Composable (SpiralPostCover) -> Unit) =
+        override fun Post(post: SpiralPostRef, modifier: Modifier, onLongClick: (() -> Unit)?, cover: @Composable (SpiralPostCover) -> Unit) {
+            SideEffect { started += post }
             Box(modifier) { cover(shown) }
+        }
 
         override fun tapToOpen(post: SpiralPostRef) {
             taps += post
@@ -91,13 +96,17 @@ class SpiralLivePostCardTest : RobolectricTest() {
 
     private var longClicks = 0
 
-    private fun show(cover: SpiralPostCover, displayAspect: Double = 4.0 / 3): FakeSpiralPostTimeline {
+    private fun show(
+        cover: SpiralPostCover,
+        displayAspect: Double = 4.0 / 3,
+        state: SpiralPostCardState = SpiralPostCardState.NotRead,
+    ): FakeSpiralPostTimeline {
         val timeline = FakeSpiralPostTimeline(cover)
         rule.setContent {
             CompositionLocalProvider(LocalSpiralPostTimeline provides timeline) {
                 SpiralPostView(
                     content.copy(displayAspect = displayAspect),
-                    SpiralPostCardState.NotRead,
+                    state,
                     onContentLayoutChange = {},
                     onLongClick = { longClicks++ },
                 )
@@ -109,6 +118,30 @@ class SpiralLivePostCardTest : RobolectricTest() {
     private fun card(words: Int) = hasContentDescription(text(words), substring = true)
 
     private fun text(id: Int) = rule.activity.getString(id)
+
+    @Test
+    fun `a post waiting to know its room's encryption never reaches the timeline`() = with(rule) {
+        val waiting = show(SpiralPostCover(), state = SpiralPostCardState.NotRead.copy(waitsForRoom = true))
+        waitForIdle()
+        assertThat(waiting.started).isEmpty()
+        Unit
+    }
+
+    @Test
+    fun `a post sent in the clear shows its card saying so and never reaches the timeline`() = with(rule) {
+        val refused = show(SpiralPostCover(), state = SpiralPostCardState.NotRead.copy(fallback = SpiralPostFallback.SentInClear))
+        onNode(hasContentDescription(text(SpiralStrings.screen_post_not_opened_unencrypted), substring = true)).assertExists()
+        assertThat(refused.started).isEmpty()
+        Unit
+    }
+
+    @Test
+    fun `a post that opens reaches the timeline`() = with(rule) {
+        val opens = show(SpiralPostCover())
+        waitForIdle()
+        assertThat(opens.started.map { it.eventId }.distinct()).containsExactly(EventId("\$post"))
+        Unit
+    }
 
     @Test
     fun `a post that couldn't start says so, not Element's error, and Retry starts it`() = with(rule) {
@@ -162,11 +195,45 @@ class SpiralLivePostCardTest : RobolectricTest() {
     }
 
     @Test
+    fun `a post whose app starts tells TalkBack it is loading`() = with(rule) {
+        show(SpiralPostCover(isLoading = true))
+        val node = onNode(hasContentDescription(content.title, substring = true)).fetchSemanticsNode()
+        assertThat(node.config.getOrNull(SemanticsProperties.StateDescription)).isEqualTo(text(CommonStrings.common_loading))
+    }
+
+    @Test
+    fun `the spinner, once it shows, is no stop of its own for a screen reader`() = with(rule) {
+        show(SpiralPostCover(isLoading = true))
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        val spinners = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true).fetchSemanticsNodes()
+        assertThat(spinners).isNotEmpty()
+        assertThat(spinners.filterNot { SemanticsProperties.HideFromAccessibility in it.config }).isEmpty()
+    }
+
+    @Test
     fun `no Retry action while a try loads`() = with(rule) {
         show(SpiralPostCover(failure = SpiralPostFailure.Temporary, isLoading = true))
         val node = onNode(card(SpiralStrings.screen_post_try_again_later)).fetchSemanticsNode()
         assertThat(node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }).doesNotContain(text(CommonStrings.action_retry))
         Unit
+    }
+
+    @Test
+    fun `a post whose file is gone says so to the eye and to TalkBack, with no Retry (D10)`() = fileGone(displayAspect = 4.0 / 3)
+
+    @Test
+    fun `a wide post whose file is gone says so with no Retry in its row (D10)`() = fileGone(displayAspect = 4.0)
+
+    private fun fileGone(displayAspect: Double) = with(rule) {
+        val timeline = show(SpiralPostCover(failure = SpiralPostFailure.FileGone), displayAspect = displayAspect)
+        val node = onNode(card(SpiralStrings.screen_room_interactive_post_file_gone)).assertExists()
+        onNode(hasText(text(SpiralStrings.screen_room_interactive_post_file_gone)), useUnmergedTree = true).assertExists()
+        onNode(card(SpiralStrings.screen_post_failed_to_start)).assertDoesNotExist()
+        onNode(hasText(text(CommonStrings.action_retry))).assertDoesNotExist()
+        assertThat(node.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label })
+            .doesNotContain(text(CommonStrings.action_retry))
+        assertThat(timeline.retries).isEmpty()
     }
 
     @Test

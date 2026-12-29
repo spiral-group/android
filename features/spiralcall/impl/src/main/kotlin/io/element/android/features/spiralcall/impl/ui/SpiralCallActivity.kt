@@ -34,20 +34,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
+import androidx.lifecycle.withStarted
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import io.element.android.compound.colors.SemanticColorsLightDark
+import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.spiralcall.core.CallFailure
 import io.element.android.features.spiralcall.core.CallMedia
+import io.element.android.features.spiralcall.core.CallVoiceLevels
 import io.element.android.features.spiralcall.impl.audio.CallAudio
+import io.element.android.features.spiralcall.impl.language.CallLanguages
+import io.element.android.features.spiralcall.impl.language.NeighbourLanguages
 import io.element.android.features.spiralcall.impl.registry.CallClock
 import io.element.android.features.spiralcall.impl.registry.CallRegistry
+import io.element.android.features.spiralcall.impl.registry.CallSnapshot
 import io.element.android.features.spiralcall.impl.registry.CallStart
+import io.element.android.features.spiralcall.impl.service.RefusedCallNotification
+import io.element.android.features.spiralcall.impl.session.OwnDevicesPage
+import io.element.android.features.spiralcall.impl.session.RingRefusals
+import io.element.android.features.spiralcall.impl.ui.assistants.AssistantsPresenter
+import io.element.android.features.spiralcall.impl.ui.voice.ProvideCallVoices
+import io.element.android.libraries.androidutils.browser.openUrlInChromeCustomTab
+import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
+import io.element.android.libraries.androidutils.system.toast
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.core.meta.BuildMeta
@@ -55,12 +73,18 @@ import io.element.android.libraries.designsystem.theme.ElementThemeApp
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallAgents
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
+import io.element.android.libraries.spiralpush.api.SpiralMainIntentProvider
+import io.element.android.libraries.spiralpush.api.SpiralTarget
+import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 @ContributesTo(AppScope::class)
 interface SpiralCallActivityBindings {
@@ -89,8 +113,53 @@ class SpiralCallActivity : AppCompatActivity() {
 
     @Inject lateinit var members: CallMembers
 
+    @Inject lateinit var refusals: RingRefusals
+
+    @Inject lateinit var ownDevices: OwnDevicesPage
+
+    @Inject lateinit var noticeRooms: EndNoticeRooms
+
+    @Inject lateinit var refusedCalls: RefusedCallNotification
+
+    @Inject lateinit var languages: CallLanguages
+    @Inject lateinit var neighbours: NeighbourLanguages
+
+    @Inject lateinit var callAgents: SpiralCallAgents
+
+    @Inject lateinit var clipboard: ClipboardHelper
+
+    @Inject lateinit var mainIntents: SpiralMainIntentProvider
+
+    @Inject lateinit var callStarts: CallStarts
+
     private val callId = MutableStateFlow<String?>(null)
     private val startAlert = MutableStateFlow<CallAlert?>(null)
+
+    /** A refused call's end from its notification, which the registry no longer has (D9); set once its room is checked. */
+    private val endNotice = MutableStateFlow<EndNotice?>(null)
+
+    /** Whether the notice's account and room were found: «Call anyway» waits for that. */
+    private var isNoticeChecked = false
+
+    /** «Call anyway» tapped on the notice's alert before its check passed: it runs once the check does, and its button is busy meanwhile. */
+    private val isNoticeTapWaiting = MutableStateFlow(false)
+
+    /** Whether a tap on the notice's «Call anyway» waits for its check, for tests. */
+    @VisibleForTesting
+    internal val isCallAnywayWaiting: Boolean get() = isNoticeTapWaiting.value
+
+    /** The check of the notice's account and room, under way. */
+    private var noticeCheckJob: Job? = null
+
+    /** The most a tap waits for that check. */
+    private var noticeTapLimitJob: Job? = null
+
+    /** The room of the refused call's end whose alert this screen shows, if any. */
+    private var endAlertRoom: Pair<SessionId, RoomId>? = null
+
+    /** The end notice shown, for tests. */
+    @VisibleForTesting
+    internal val shownEndNotice: EndNotice? get() = endNotice.value
 
     /** Why the start failed, as the screen shows it. */
     @VisibleForTesting
@@ -128,6 +197,13 @@ class SpiralCallActivity : AppCompatActivity() {
     private var isResumedHere = false
     private var canShowBanner = false
 
+    /**
+     * Minimised to the bar: the registry was told at once that nobody sees the calls, so this screen's stop, which `finish()`
+     * brings only a few hundred ms later, isn't counted again. An end meanwhile (a ring refused right after the minimise) is
+     * then not taken as seen, and its screen opens on it.
+     */
+    private var isStopToldOnMinimise = false
+
     /** Whether the screen is in picture-in-picture: it draws only the stage then. */
     private val isInPip = MutableStateFlow(false)
 
@@ -135,6 +211,9 @@ class SpiralCallActivity : AppCompatActivity() {
     @VisibleForTesting
     internal var pipSpec: PipSpec? = null
         private set
+
+    /** Whether the phone is unlocked, as this screen last came to the front or was told since. */
+    private val isUnlocked = MutableStateFlow(true)
 
     /** Unregistered once the phone is unlocked: only a call answered or started on the lock screen shows over it (§ 6.7). */
     private var unlockReceiver: BroadcastReceiver? = null
@@ -177,8 +256,15 @@ class SpiralCallActivity : AppCompatActivity() {
         pendingId = savedInstanceState?.getString(STATE_PENDING_ID)
         promptAsked = savedInstanceState?.getStringArrayList(STATE_PROMPT_ASKED)
         isPromptMine = savedInstanceState?.getBoolean(STATE_PROMPT_MINE) ?: false
+        val isLost = isLostEnd(intent)
         // Opened on a call that is on (the bar, the notification, an answer): the person's latest ask
-        if (savedInstanceState == null) intent.getStringExtra(EXTRA_CALL_ID)?.let(::openCall)
+        if (savedInstanceState == null && !isLost) intent.getStringExtra(EXTRA_CALL_ID)?.let(::openCall)
+        // A refused call's notification whose end the registry let go: its own alert, from the notification; never a start
+        if (isLost) {
+            callId.value = null
+            // A tap survives a rotation; one dropped since it was saved, or saved before the process died, never starts a call later
+            showEndNotice(isTapWaiting = savedInstanceState?.getString(STATE_NOTICE_TAP).let { it != null && it == liveNoticeTap })
+        }
         startAlert.value = savedInstanceState?.getString(STATE_START_ALERT)?.let(::startAlertOf)
         showOverTheLockScreenIfLocked()
         when {
@@ -195,10 +281,26 @@ class SpiralCallActivity : AppCompatActivity() {
             audio = audio,
             clock = clock,
             hasCameraPermission = { has(Manifest.permission.CAMERA) },
+            isCameraRefused = { ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.CAMERA) },
+            isUnlocked = isUnlocked,
             onEndWhileStarting = ::leaveTheStart,
             onAnswerWaiting = ::answerWaiting,
             members = members,
             isOwnCall = ownCallIds::contains,
+            refusals = refusals,
+            onCallAgain = ::callAgain,
+            endNotice = endNotice,
+            onCallAgainFromNotice = ::callAgainFromNotice,
+            isNoticeTapWaiting = isNoticeTapWaiting,
+            onEndAlertShown = ::endAlertShown,
+            languages = languages,
+            assistants = AssistantsPresenter(
+                callAgents,
+                clock,
+                copy = { clipboard.copyPlainText(it, onSuccessOnOldDevice = {}) },
+                openInApp = ::openInApp,
+            ),
+            neighbours = neighbours,
         )
         followTheActiveCall()
         setContent {
@@ -221,7 +323,10 @@ class SpiralCallActivity : AppCompatActivity() {
                     tellBannerShowable()
                 }
                 LaunchedEffect(state.shouldClose) { if (state.shouldClose) closeOrShowTheActiveCall() }
-                LaunchedEffect(state.isCameraPermissionRequested) { if (state.isCameraPermissionRequested) cameraPermission.launch(Manifest.permission.CAMERA) }
+                LaunchedEffect(state.isCameraPermissionRequested) {
+                    // Never from the floating window or behind another app: the question waits for the screen, if the call is still on then
+                    if (state.isCameraPermissionRequested) lifecycle.withResumed { if (isCallOn()) cameraPermission.launch(Manifest.permission.CAMERA) }
+                }
                 // The screen stays awake while video is live and the call isn't over (W7 § 9)
                 DisposableEffect(state.isVideoLive) {
                     if (state.isVideoLive) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -239,19 +344,33 @@ class SpiralCallActivity : AppCompatActivity() {
                 }
                 val id by callId.collectAsState()
                 val inPip by isInPip.collectAsState()
+                // The capsule tells only a person who sees it: not a minimised call, nor its window, nor under a ring's banner. A
+                // recreation is the same screen
+                val isCapsuleSeen = !inPip && state.waitingRing == null
+                LifecycleStartEffect(id, isCapsuleSeen) {
+                    val told = id?.takeIf { isCapsuleSeen }
+                    told?.let { registry.translationOf(it)?.setCapsuleSeen(true) }
+                    onStopOrDispose { if (!isChangingConfigurations) told?.let { registry.translationOf(it)?.setCapsuleSeen(false) } }
+                }
                 var stage by remember(id) { mutableStateOf<Rect?>(null) }
                 val spec = PipSpec(isAllowed = state.canPip(), callId = id, isMuted = state.isMuted, stage = stage.takeIf { state.isVideoLive })
                 LaunchedEffect(spec) { applyPip(spec) }
-                CallScreenView(
-                    state = state,
-                    onMinimise = ::minimise,
-                    onOpenSettings = ::openAppSettings,
-                    isInPip = inPip,
-                    onStageBounds = { stage = it },
-                    video = { source, look, modifier ->
-                        SessionVideo(id, source, look, modifier) { callId, wanted -> registry.session(callId)?.video(wanted) }
-                    },
-                )
+                val isDark = !ElementTheme.isLightTheme
+                // Of the call shown, and silence before there is one: the screen around them stays the same
+                val voices = remember(id) { id?.let(registry::voiceLevelsOf) ?: CallVoiceLevels.Silence }
+                ProvideCallVoices(voices) {
+                    CallScreenView(
+                        state = state,
+                        onMinimise = ::minimise,
+                        onOpenSettings = { unlocked { openAppSettings() } }, // on the lock screen Settings would open behind the keyguard
+                        isInPip = inPip,
+                        onStageBounds = { stage = it },
+                        onOpenDevices = { openDevices(isDark) },
+                        video = { source, look, modifier ->
+                            SessionVideo(id, source, look, modifier) { callId, wanted -> registry.session(callId)?.video(wanted) }
+                        },
+                    )
+                }
             }
         }
     }
@@ -274,7 +393,59 @@ class SpiralCallActivity : AppCompatActivity() {
             runCatchingExceptions { enterPictureInPictureMode(pipParams(spec)) }
                 .onFailure { Timber.w("The call couldn't go to picture-in-picture: %s", it.javaClass.simpleName) }
                 .getOrDefault(false)
-        if (!isInWindow) finish()
+        if (isInWindow) return
+        // Only a started screen is counted: its stop is the one said now
+        if (!isStopToldOnMinimise && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            isStopToldOnMinimise = true
+            registry.callScreenStopped(isRecreating = false)
+        }
+        finish()
+    }
+
+    /**
+     * A page of the app, of the call's own account: the call goes on, minimised, and its bar or window leads back; one that just ended is
+     * left. On a locked phone the app would wait behind the keyguard, so that goes first: an unlock taken back leaves the person here, with
+     * what they had open. [onLeaving]: the screen is left now.
+     */
+    @VisibleForTesting
+    internal fun openInApp(target: SpiralTarget, onLeaving: () -> Unit = {}) {
+        val id = callId.value ?: return
+        val sessionId = (registry.calls.value[id] ?: registry.ended.value[id])?.sessionId ?: return
+        unlocked {
+            onLeaving()
+            if (registry.calls.value[id]?.state?.isOver == false) minimise() else finish()
+            startActivity(mainIntents.intent(sessionId, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /** The account's page is being looked up. */
+    private var devicesJob: Job? = null
+
+    /**
+     * The page with the devices of the call's own account, one of which stopped the call: over this screen, whose alert waits under it. On a
+     * locked phone the keyguard goes first.
+     */
+    @VisibleForTesting
+    internal fun openDevices(isDark: Boolean) {
+        if (devicesJob?.isActive == true) return
+        val call = callId.value?.let { registry.calls.value[it] ?: registry.ended.value[it] }
+        val sessionId = call?.sessionId ?: endNotice.value?.sessionId ?: return
+        devicesJob = lifecycleScope.launch {
+            val url = ownDevices.urlOf(sessionId) ?: return@launch toast(CommonStrings.error_unknown)
+            unlocked { openUrlInChromeCustomTab(null, isDark, url) }
+        }
+    }
+
+    /** Runs [action] once the phone is unlocked, at once when it is; never when the person takes the unlock back. */
+    private fun unlocked(action: () -> Unit) {
+        val keyguard = getSystemService<KeyguardManager>()
+        if (keyguard?.isKeyguardLocked != true || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return action()
+        keyguard.requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() = action()
+            }
+        )
     }
 
     /** Below Android 12 the screen goes to PiP itself as the person leaves the app (§ 6.7). */
@@ -300,6 +471,7 @@ class SpiralCallActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         // Seen again, full or in the window: a camera the person had on comes back
+        isStopToldOnMinimise = false
         registry.callScreenStarted()
         // A screen made again while in the window (a font size or a language changed) gets no change of mode to say so: it
         // draws the window's stage, and the bar stays aside
@@ -308,9 +480,12 @@ class SpiralCallActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        // The person left the screen: a tap still waiting for the notice's check never starts a call later by surprise. A recreation keeps it
+        if (!isChangingConfigurations) dropNoticeTap()
         // Nobody can see the call (the screen off or locked, the window closed, minimised to the bar): the camera pauses. A
-        // recreation is the same screen coming back at once, not a pause
-        registry.callScreenStopped(isRecreating = isChangingConfigurations)
+        // recreation is the same screen coming back at once, not a pause. A minimise said it already
+        if (!isStopToldOnMinimise) registry.callScreenStopped(isRecreating = isChangingConfigurations)
+        isStopToldOnMinimise = false
         // The window closed with its ✕ stops the screen: the bar is the way back again. A recreation keeps the window
         if (!isChangingConfigurations) registry.callScreenInWindow(false)
         super.onStop()
@@ -319,7 +494,9 @@ class SpiralCallActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isResumedHere = true
+        isUnlocked.value = !isKeyguardLocked()
         tellBannerShowable()
+        clearEndNotification()
     }
 
     override fun onPause() {
@@ -377,7 +554,14 @@ class SpiralCallActivity : AppCompatActivity() {
         setIntent(intent)
         showOverTheLockScreenIfLocked()
         val openId = intent.getStringExtra(EXTRA_CALL_ID)
-        if (openId != null) {
+        endNotice.value = null
+        dropNoticeTap()
+        if (isLostEnd(intent)) {
+            // The notification of a refused call whose end the registry let go: its alert takes the screen, as an open would
+            leaveTheStart()
+            callId.value = null
+            showEndNotice()
+        } else if (openId != null) {
             // A call that is on (an answer, the bar) takes the screen: a start it was waiting on is no longer the screen's, and
             // gives up in the registry rather than replacing that call unseen
             leaveTheStart()
@@ -396,11 +580,121 @@ class SpiralCallActivity : AppCompatActivity() {
         }
     }
 
+    /** A refused ring was set aside: the same call, placed afresh. The screen may have been opened by the call's id, so the room is the call's. */
+    private fun callAgain(call: CallSnapshot) {
+        if (asksFirst(call.sessionId, call.roomId, call.media)) return
+        setIntent(startIntent(this, call.sessionId, call.roomId, call.media))
+        leaveTheStart()
+        callId.value = null
+        askToStart()
+    }
+
+    /** The question before a call that would end another one, over this screen, which stays as it is until its yes calls ([onNewIntent]). */
+    private fun asksFirst(sessionId: SessionId, roomId: RoomId, media: CallMedia): Boolean {
+        val question = callStarts.question(this, sessionId, roomId, media) ?: return false
+        startActivity(question)
+        return true
+    }
+
+    /**
+     * A refused call's notification (D9) opened on an end the registry no longer has: the process died since, or later ends pushed it
+     * out. Its alert comes from the notification, once its account is still signed in here and knows the room; otherwise, or if the
+     * extras aren't what the notification writes, the screen closes and nothing starts. [isTapWaiting]: «Call anyway» was tapped
+     * before a recreation, while the check ran.
+     */
+    private fun showEndNotice(isTapWaiting: Boolean = false) {
+        // The notification's intent carries a room: this screen never takes it as an ask to call
+        isStartAsked = true
+        isNoticeChecked = false
+        dropNoticeTap()
+        val notice = EndNotice.from(intent, intent.getStringExtra(EXTRA_CALL_ID)) ?: return finish()
+        // Shown at once, not an untitled «Connecting» while the account restores; «Call anyway» waits for the check
+        endNotice.value = notice
+        if (isTapWaiting) keepNoticeTap()
+        noticeCheckJob = lifecycleScope.launch {
+            if (noticeRooms.isKnown(notice.sessionId, notice.roomId)) {
+                isNoticeChecked = true
+                // A tap during the check was the person's ask: it runs once, on the screen in sight (a start needs it so), unless the
+                // alert was closed or replaced meanwhile
+                if (isNoticeTapWaiting.value) {
+                    lifecycle.withStarted {
+                        if (isNoticeTapWaiting.value && endNotice.value == notice && !isFinishing) callAgainFromNotice(notice)
+                    }
+                }
+            } else {
+                // Signed out, or the room unknown: the tap is dropped with the alert, and nothing starts
+                dropNoticeTap()
+                endNotice.value = null
+                finish()
+            }
+        }
+    }
+
+    /** Whether [intent] is a refused call's notification whose end the registry let go. */
+    private fun isLostEnd(intent: Intent): Boolean {
+        if (!EndNotice.isIn(intent)) return false
+        val id = intent.getStringExtra(EXTRA_CALL_ID) ?: return true
+        return id !in registry.calls.value && id !in registry.ended.value
+    }
+
+    /**
+     * «Call anyway» on a notice's alert: a fresh call to its room, through the same start as Call in a chat. Tapped before the notice's
+     * check passed, it is remembered, and runs when the check does ([keepNoticeTap]).
+     */
+    private fun callAgainFromNotice(notice: EndNotice) {
+        if (!isNoticeChecked) return keepNoticeTap()
+        dropNoticeTap()
+        if (asksFirst(notice.sessionId, notice.roomId, notice.media)) return
+        endNotice.value = null
+        setIntent(startIntent(this, notice.sessionId, notice.roomId, notice.media))
+        leaveTheStart()
+        callId.value = null
+        // A prompt still up is not asked again (Android would answer a second one at once, empty): its answer starts this call
+        if (promptAsked != null) isPromptMine = true else askToStart()
+    }
+
+    /**
+     * The tap waits for the notice's check, its button busy, but no longer than a call's start waits for its room: an account that never
+     * opens is then said as that start says it, and neither the tap nor the check starts anything later.
+     */
+    private fun keepNoticeTap() {
+        if (isNoticeTapWaiting.value) return
+        isNoticeTapWaiting.value = true
+        liveNoticeTap = UUID.randomUUID().toString()
+        noticeTapLimitJob = lifecycleScope.launch {
+            delay(NOTICE_TAP_LIMIT)
+            Timber.w("A refused call's account and room weren't read in time")
+            noticeCheckJob?.cancel()
+            dropNoticeTap()
+            startAlert.value = CallAlert.Failed(CallFailure.COULD_NOT_CONNECT)
+        }
+    }
+
+    private fun dropNoticeTap() {
+        isNoticeTapWaiting.value = false
+        liveNoticeTap = null
+        noticeTapLimitJob?.cancel()
+    }
+
+    /**
+     * The alert of a refused call's end shows on this screen ([room], its call's; null once it is gone): the person sees it here, so
+     * the notification saying it goes, once the screen is in front (D9). A screen behind the person's other app clears nothing.
+     */
+    private fun endAlertShown(room: Pair<SessionId, RoomId>?) {
+        endAlertRoom = room
+        if (isResumedHere) clearEndNotification()
+    }
+
+    private fun clearEndNotification() {
+        endAlertRoom?.let { (sessionId, roomId) -> refusedCalls.clear(sessionId, roomId) }
+    }
+
     /**
      * The start this screen asked for, or the prompt before it, is no longer its own: its wait ends, the prompt's answer is
      * ignored, and the registry gives the start up if it is still opening.
      */
     private fun leaveTheStart() {
+        noticeCheckJob?.cancel()
         startJob?.cancel()
         pendingId?.let(registry::abandonStart)
         pendingId = null
@@ -415,6 +709,7 @@ class SpiralCallActivity : AppCompatActivity() {
         outState.putString(STATE_PENDING_ID, pendingId)
         outState.putStringArrayList(STATE_PROMPT_ASKED, promptAsked)
         outState.putBoolean(STATE_PROMPT_MINE, isPromptMine)
+        outState.putString(STATE_NOTICE_TAP, liveNoticeTap.takeIf { isNoticeTapWaiting.value })
         outState.putString(STATE_START_ALERT, startAlert.value?.let(::keyOf))
     }
 
@@ -492,7 +787,8 @@ class SpiralCallActivity : AppCompatActivity() {
 
     /** Only a call answered or started from the lock screen shows over it (K1–K3 § 6.7). */
     private fun showOverTheLockScreenIfLocked() {
-        if (getSystemService<KeyguardManager>()?.isKeyguardLocked != true || unlockReceiver != null) return
+        if (!isKeyguardLocked() || unlockReceiver != null) return
+        isUnlocked.value = false
         showWhenLocked(true)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -500,11 +796,17 @@ class SpiralCallActivity : AppCompatActivity() {
                 showWhenLocked(false)
                 unregisterReceiver(this)
                 unlockReceiver = null
+                isUnlocked.value = true
             }
         }
-        ContextCompat.registerReceiver(this, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Exported, as System UI sends it under its own uid and not the system's; no other app may send this protected broadcast
+        ContextCompat.registerReceiver(this, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
         unlockReceiver = receiver
     }
+
+    private fun isCallOn() = callId.value?.let { registry.calls.value[it] }?.state?.isOver == false
+
+    private fun isKeyguardLocked() = getSystemService<KeyguardManager>()?.isKeyguardLocked == true
 
     private fun showWhenLocked(show: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -528,6 +830,7 @@ class SpiralCallActivity : AppCompatActivity() {
         private const val STATE_PENDING_ID = "pending_id"
         private const val STATE_PROMPT_ASKED = "prompt_asked"
         private const val STATE_PROMPT_MINE = "prompt_mine"
+        private const val STATE_NOTICE_TAP = "notice_tap"
         private const val STATE_START_ALERT = "start_alert"
 
         /** Why a start failed, kept across a recreation: the alerts a start can raise, by name. */
@@ -535,7 +838,7 @@ class SpiralCallActivity : AppCompatActivity() {
             is CallAlert.Failed -> "failed:${alert.failure.name}"
             CallAlert.MicrophoneDenied -> "microphone"
             CallAlert.PhoneCallActive -> "phone"
-            CallAlert.CameraDenied, CallAlert.CameraFailed -> null
+            is CallAlert.RingRefused, CallAlert.CameraDenied, CallAlert.CameraFailed -> null
         }
 
         private fun startAlertOf(key: String): CallAlert? = when {
@@ -545,11 +848,18 @@ class SpiralCallActivity : AppCompatActivity() {
             else -> null
         }
 
+        /**
+         * The waiting «Call anyway» tap on a notice, for as long as it waits, in this process's memory alone: Android 7 to 8.1 save the
+         * screen's state before the stop that drops the tap, so a saved one counts only while it is still this one.
+         */
+        @VisibleForTesting
+        internal var liveNoticeTap: String? = null
+
         @VisibleForTesting
         internal var bindingsOf: (Context) -> SpiralCallActivityBindings = { it.bindings() }
 
-        /** An outgoing call in [roomId]. */
-        fun startIntent(context: Context, sessionId: SessionId, roomId: RoomId, media: CallMedia): Intent =
+        /** An outgoing call in [roomId], which ends whatever call is on: [CallStarts] asks before it is sent. */
+        internal fun startIntent(context: Context, sessionId: SessionId, roomId: RoomId, media: CallMedia): Intent =
             Intent(context, SpiralCallActivity::class.java)
                 .putExtra(EXTRA_SESSION_ID, sessionId.value)
                 .putExtra(EXTRA_ROOM_ID, roomId.value)
@@ -570,6 +880,10 @@ class SpiralCallActivity : AppCompatActivity() {
         private fun Intent.followsCall() = getBooleanExtra(EXTRA_FOLLOWS_CALL, false)
     }
 }
+
+/** How long «Call anyway» waits for the notice's account and room, as long as a call's start may take to open them. */
+@VisibleForTesting
+internal val NOTICE_TAP_LIMIT = 20.seconds
 
 /** This app's page in the system's Settings, where a refused permission is turned on (W7 § 9). */
 fun Activity.openAppSettings() {

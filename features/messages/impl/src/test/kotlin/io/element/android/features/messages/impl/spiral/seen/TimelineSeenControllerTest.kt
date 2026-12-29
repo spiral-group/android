@@ -16,6 +16,7 @@ import io.element.android.libraries.agents.api.tools.ToolsRow
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.test.A_SESSION_ID
@@ -25,12 +26,14 @@ import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.FakeRoomLeaveWork
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
+import io.element.android.libraries.matrix.test.timeline.anEventTimelineItem
 import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
 import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -363,9 +366,9 @@ class TimelineSeenControllerTest {
         h.controller.onAtEnd(false)
         // My own message, sent elsewhere, is the newest row and seen
         h.build(row(1), row(2, mine = true))
-        // Another screen covers the chat: builds stop, and the SDK has a newer event the person never saw
-        h.controller.onNodePaused()
-        h.sdkLatest = "$3"
+        // Another screen covers the chat: builds stop, and a message comes that the person never saw
+        h.cover()
+        h.messageCame("$3")
         h.foreground.givenIsInForeground(false)
         runCurrent()
         h.controller.stop()
@@ -375,15 +378,14 @@ class TimelineSeenControllerTest {
     }
 
     @Test
-    fun `an SDK event newer than the rows built, with no build yet - leaving never reads to the end`() = runTest {
+    fun `a message newer than the rows built, with no build yet - leaving never reads to the end`() = runTest {
         val h = Harness(this, fullyRead = "$1")
         h.build(row(1))
         h.controller.onAtEnd(false)
         h.build(row(1), row(2, mine = true))
-        // The SDK has a new event; the build that brings it hasn't reached the rows (cancelled, or still running)
-        h.sdkLatest = "$3"
-        h.controller.stop()
-        runCurrent()
+        // A message came; the build that brings it hasn't reached the rows (cancelled, or still running)
+        h.messageCame("$3")
+        h.leave()
         assertThat(h.sent.filter { it.endsWith(" all") }).isEmpty()
         assertThat(h.sent).contains("read $2")
     }
@@ -392,13 +394,148 @@ class TimelineSeenControllerTest {
     fun `the newest row on screen reads to the end only when nothing came since the build`() = runTest {
         val h = Harness(this, fullyRead = "$1")
         h.build(row(1), row(2))
-        h.sdkLatest = "$3"
+        h.messageCame("$3")
         h.onScreen(2)
         assertThat(h.sent).contains("read $2")
-        h.sdkLatest = null
+        assertThat(h.sent).doesNotContain("read all")
         h.build(row(1), row(2), row(3))
         h.onScreen(3)
         assertThat(h.sent).contains("read all")
+    }
+
+    // A game's move has no item in the SDK's timeline: only its latest event tells of it
+
+    @Test
+    fun `a move watched on the newest post - leaving reads it too`() = runTest {
+        val h = readToTheEnd()
+        h.moveCame()
+        h.leave()
+        assertThat(h.readReceipts()).containsExactly("read all")
+    }
+
+    @Test
+    fun `a move that came before the chat was opened - a stay with the newest post on screen reads it too`() = runTest {
+        val h = Harness(this, fullyRead = "$2")
+        h.build(row(1), row(2))
+        h.moveCame()
+        h.onScreen(2)
+        assertThat(h.sent).containsExactly("read $2")
+        h.leave()
+        assertThat(h.sent).containsExactly("read $2", "read all").inOrder()
+    }
+
+    @Test
+    fun `a move watched before the app goes to the background - the end of the visit reads it too`() = runTest {
+        val h = readToTheEnd()
+        h.moveCame()
+        h.toBackground()
+        assertThat(h.readReceipts()).containsExactly("read all")
+    }
+
+    @Test
+    fun `a move watched before another screen covers the chat - leaving from under it reads it too`() = runTest {
+        val h = readToTheEnd()
+        h.moveCame()
+        h.cover()
+        h.leaveFromUnder()
+        assertThat(h.readReceipts()).containsExactly("read all")
+    }
+
+    @Test
+    fun `a move that came under another screen - leaving keeps it unread`() = runTest {
+        val h = readToTheEnd()
+        h.cover()
+        h.moveCame()
+        h.leaveFromUnder()
+        assertThat(h.readReceipts()).isEmpty()
+    }
+
+    @Test
+    fun `a move that came under another screen - a stay with the chat back in front reads it`() = runTest {
+        val h = readToTheEnd()
+        h.cover()
+        h.moveCame()
+        h.controller.onNodeResumed()
+        h.onScreen(2)
+        assertThat(h.readReceipts()).isEmpty()
+        h.leave()
+        assertThat(h.readReceipts()).containsExactly("read all")
+    }
+
+    @Test
+    fun `a move watched in the chat - the next look at the newest post reads it, the chat still in front`() = runTest {
+        val h = readToTheEnd()
+        h.clock.epochMillisResult += h.timing.watchedAfter.inWholeMilliseconds
+        h.moveCame()
+        h.onScreen(2)
+        advanceTimeBy(h.timing.itemWait * 2)
+        assertThat(h.readReceipts()).containsExactly("read all")
+    }
+
+    // A link to another chat brings the app back with this one in front for a moment, on its way there
+
+    @Test
+    fun `a move that came in the background - the chat in front for a moment only keeps it unread`() = runTest {
+        val h = readToTheEnd()
+        h.toBackground()
+        h.sent.clear()
+        h.moveCame()
+        h.passInFront()
+        assertThat(h.readReceipts()).isEmpty()
+    }
+
+    @Test
+    fun `a message that came in the background, its row late - the chat in front for a moment only keeps it unread`() = runTest {
+        val h = readToTheEnd()
+        h.toBackground()
+        h.sent.clear()
+        h.messageCame("$3", hasItem = false)
+        h.passInFront()
+        assertThat(h.readReceipts()).isEmpty()
+    }
+
+    @Test
+    fun `a message that comes as the person leaves, its row late - leaving keeps it unread`() = runTest {
+        val h = readToTheEnd()
+        h.messageCame("$3", hasItem = false)
+        h.controller.onVisible(VisibleRows(UniqueId("row-2"), isMarkerOnScreenOrBelow = true))
+        h.leave(meanwhile = { h.itemOf("$3") })
+        assertThat(h.readReceipts()).isEmpty()
+    }
+
+    @Test
+    fun `a move that came in the background - leaving keeps it unread`() = runTest {
+        val h = readToTheEnd()
+        h.toBackground()
+        h.sent.clear()
+        h.moveCame()
+        h.leaveFromUnder()
+        assertThat(h.readReceipts()).isEmpty()
+    }
+
+    @Test
+    fun `a message and then a move, not built yet - neither the screen nor leaving reads to the end`() = runTest {
+        val h = Harness(this, fullyRead = "$1")
+        h.build(row(1), row(2))
+        h.messageCame("$3")
+        h.moveCame()
+        h.onScreen(2)
+        h.leave()
+        assertThat(h.readReceipts()).containsExactly("read $2")
+    }
+
+    @Test
+    fun `a message and then a move under another screen - neither leaving nor the rows of before read them`() = runTest {
+        val h = readToTheEnd()
+        h.cover()
+        h.messageCame("$3")
+        h.moveCame()
+        // Back in front, the screen still tells of the rows built before it was covered
+        h.controller.onNodeResumed()
+        h.onScreen(2)
+        h.cover()
+        h.leaveFromUnder()
+        assertThat(h.readReceipts()).isEmpty()
     }
 
     @Test
@@ -491,7 +628,7 @@ class TimelineSeenControllerTest {
         val h = Harness(this, fullyRead = "\$unloaded", unread = 1, timestamp = null)
         h.build(row(5), row(6))
         assertThat(h.controller.state.value.opening).isEqualTo(SeenOpening.Undecided)
-        h.baseRoom.givenRoomInfo(aRoomInfo(fullyReadEventId = EventId("$5"), numUnreadMessages = 1))
+        h.fullyReadEventIdFlow.value = EventId("$5")
         runCurrent()
         assertThat(h.controller.state.value.opening).isEqualTo(SeenOpening.Settled)
     }
@@ -508,6 +645,14 @@ class TimelineSeenControllerTest {
         assertThat(h.sent).isNotEmpty()
     }
 
+    /** The chat in front with its newest post read. */
+    private suspend fun TestScope.readToTheEnd() = Harness(this, fullyRead = "$1").apply {
+        build(row(1), row(2))
+        onScreen(2)
+        assertThat(readReceipts()).containsExactly("read all")
+        sent.clear()
+    }
+
     private class Harness(
         private val scope: TestScope,
         fullyRead: String?,
@@ -521,10 +666,16 @@ class TimelineSeenControllerTest {
     ) {
         val sent = mutableListOf<String>()
         var pages = 0
+
+        /** What the SDK's timeline has now, oldest first, and its latest event, which may have no item: the last build's, until more comes. */
+        private val sdkItems = MutableStateFlow<List<MatrixTimelineItem>>(emptyList())
+        private var sdkLatest: String? = null
+        val fullyReadEventIdFlow = MutableStateFlow(fullyRead?.let(::EventId))
         val timeline = FakeTimeline(
             mode = mode,
-            // What the SDK has now: the last build's newest event, unless a test says that more came since
-            getLatestEventIdResult = { Result.success((sdkLatest ?: builtLatest)?.let(::EventId)) },
+            fullyReadEventIdFlow = fullyReadEventIdFlow,
+            timelineItems = sdkItems,
+            getLatestEventIdResult = { Result.success(sdkLatest?.let(::EventId)) },
             markAsReadResult = { type ->
                 sent += "${type.label()} all"
                 Result.success(Unit)
@@ -535,7 +686,7 @@ class TimelineSeenControllerTest {
             },
         )
         val baseRoom = FakeBaseRoom(
-            initialRoomInfo = aRoomInfo(fullyReadEventId = fullyRead?.let(::EventId), numUnreadMessages = unread),
+            initialRoomInfo = aRoomInfo(numUnreadMessages = unread),
             // Null: the lookup never answers
             eventTimestampResult = {
                 delay(timestampAfter)
@@ -545,10 +696,10 @@ class TimelineSeenControllerTest {
         val room = FakeJoinedRoom(liveTimeline = timeline, baseRoom = baseRoom)
         val foreground = FakeAppForegroundStateService()
         val leaveWork = FakeRoomLeaveWork()
+        val clock = FakeSystemClock(epochMillisResult = CAME_BACK_AT)
         var timing = TimelineSeenController.Timing()
         var output: List<TimelineItem> = emptyList()
         var builtLatest: String? = null
-        var sdkLatest: String? = null
         private var input: List<TimelineItem> = emptyList()
         private var isLiveInput = true
         val controller: TimelineSeenController by lazy {
@@ -558,7 +709,7 @@ class TimelineSeenControllerTest {
                 sessionPreferencesStore = InMemorySessionPreferencesStore(isSendPublicReadReceiptsEnabled = isSharingPresence),
                 foreground = foreground,
                 roomLeaveWork = leaveWork,
-                clock = FakeSystemClock(epochMillisResult = CAME_BACK_AT),
+                clock = clock,
                 sessionCoroutineScope = scope.backgroundScope,
                 repass = { output = controller.process(input, isLiveInput, builtLatest) },
                 timing = timing,
@@ -575,11 +726,75 @@ class TimelineSeenControllerTest {
         suspend fun build(vararg rows: TimelineItem, isLive: Boolean = true): List<TimelineItem> {
             input = rows.toList().asReversed()
             isLiveInput = isLive
-            if (isLive) builtLatest = rows.lastOrNull { it is TimelineItem.Event && it.eventId != null }?.let { (it as TimelineItem.Event).eventId?.value }
+            if (isLive) {
+                val eventIds = rows.mapNotNull { (it as? TimelineItem.Event)?.eventId }
+                builtLatest = eventIds.lastOrNull()?.value
+                sdkLatest = builtLatest
+                sdkItems.value = eventIds.map(::sdkItem)
+            }
             output = controller.process(input, isLive, builtLatest)
             scope.runCurrent()
             return output.asReversed()
         }
+
+        private fun sdkItem(eventId: EventId) = MatrixTimelineItem.Event(UniqueId(eventId.value), anEventTimelineItem(eventId = eventId))
+
+        /** A message the SDK's timeline has, and no build yet. */
+        fun messageCame(eventId: String, hasItem: Boolean = true) {
+            if (hasItem) itemOf(eventId)
+            sdkLatest = eventId
+        }
+
+        /** The timeline's item of a message: it comes a moment after the SDK's latest event tells of it. */
+        fun itemOf(eventId: String) {
+            sdkItems.value += sdkItem(EventId(eventId))
+        }
+
+        /** A game's move: the SDK has it, and its timeline has no item of it. */
+        fun moveCame() {
+            sdkLatest = "\$move"
+        }
+
+        /** Another screen over the chat, after a stay in it. */
+        fun cover() {
+            clock.epochMillisResult += timing.watchedAfter.inWholeMilliseconds
+            controller.onNodePaused()
+            scope.runCurrent()
+        }
+
+        /** The app comes back with the chat in front, and another room replaces it at once. */
+        fun passInFront() {
+            foreground.givenIsInForeground(true)
+            controller.onNodeResumed()
+            onScreen(2)
+            clock.epochMillisResult += timing.watchedAfter.inWholeMilliseconds / 2
+            controller.onNodePaused()
+            leaveFromUnder()
+        }
+
+        /** The node pauses with the activity, before the app counts as in the background. */
+        fun toBackground() {
+            cover()
+            foreground.givenIsInForeground(false)
+            scope.advanceTimeBy(timing.itemWait * 2)
+        }
+
+        /** Back from the chat in front: its node pauses and is destroyed in one go. */
+        fun leave(meanwhile: () -> Unit = {}) {
+            clock.epochMillisResult += timing.watchedAfter.inWholeMilliseconds
+            controller.onNodePaused()
+            leaveFromUnder(meanwhile)
+        }
+
+        fun leaveFromUnder(meanwhile: () -> Unit = {}) {
+            controller.stop()
+            scope.runCurrent()
+            meanwhile()
+            scope.advanceTimeBy(timing.itemWait * 2)
+        }
+
+        /** What was sent but for m.fully_read. */
+        fun readReceipts() = sent.filterNot { it.startsWith("fully_read") }
 
         /** The last rows out, oldest first, a repass included. */
         fun shown(): List<TimelineItem> = output.asReversed()

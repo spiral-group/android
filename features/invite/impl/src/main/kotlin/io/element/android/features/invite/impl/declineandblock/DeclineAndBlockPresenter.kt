@@ -8,6 +8,7 @@
 
 package io.element.android.features.invite.impl.declineandblock
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -44,7 +45,7 @@ class DeclineAndBlockPresenter(
 
     @Composable
     override fun present(): DeclineAndBlockState {
-        var reportReason by rememberSaveable { mutableStateOf("") }
+        val reportReason = rememberTextFieldState()
         var blockUser by rememberSaveable { mutableStateOf(true) }
         var reportRoom by rememberSaveable { mutableStateOf(false) }
         val declineAction: MutableState<AsyncAction<Unit>> = remember { mutableStateOf(AsyncAction.Uninitialized) }
@@ -60,21 +61,23 @@ class DeclineAndBlockPresenter(
                     when {
                         !assistantInvite.allowsDecline -> declineAction.value = AsyncAction.Failure(DeclineInvite.Exception.MayBeOwnAssistants)
                         assistantInvite.declineNeedsWarning -> declineAction.value = AsyncAction.ConfirmingNoParams
-                        else -> decline(reportReason, blockUser, reportRoom, declineAction)
+                        else -> decline(reportReason.text.toString(), blockUser, reportRoom, declineAction)
                     }
                 }
-                DeclineAndBlockEvent.DeclineAfterWarning -> coroutineScope.decline(reportReason, blockUser, reportRoom, declineAction) // AGENT-PLATFORM
+                // AGENT-PLATFORM
+                DeclineAndBlockEvent.DeclineAfterWarning -> coroutineScope.decline(reportReason.text.toString(), blockUser, reportRoom, declineAction)
                 DeclineAndBlockEvent.ToggleBlockUser -> blockUser = !blockUser
                 DeclineAndBlockEvent.ToggleReportRoom -> reportRoom = !reportRoom
-                is DeclineAndBlockEvent.UpdateReportReason -> reportReason = event.reason
             }
         }
 
+        val hasReportReason = reportReason.text.isNotEmpty()
         return DeclineAndBlockState(
             reportRoom = reportRoom,
             reportReason = reportReason,
             blockUser = blockUser,
             declineAction = declineAction.value,
+            canDecline = blockUser || reportRoom && hasReportReason,
             eventSink = ::handleEvent,
         )
     }

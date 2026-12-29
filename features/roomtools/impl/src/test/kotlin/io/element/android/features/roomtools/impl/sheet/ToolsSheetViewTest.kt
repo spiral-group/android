@@ -56,30 +56,30 @@ class ToolsSheetViewTest : RobolectricTest() {
     }
 
     @Test
-    fun `someone who can't invite, in a room with no agents, is told only admins can add one`() = runAndroidComposeUiTest<ComponentActivity> {
+    fun `someone who can't invite, in a room with no agents, is told so and whom to ask`() = runAndroidComposeUiTest<ComponentActivity> {
         val empty = SheetContent.Loaded(yours = persistentListOf(), others = persistentListOf())
         var state by mutableStateOf(oneOwnAgent.copy(content = empty, canAddAgent = false))
         setContent { ToolsSheetView(state = state, onBackClick = {}) }
-        val onlyAdmins = activity!!.getString(SpiralStrings.screen_native_call_assistants_reason_ask_to_join)
+        val cannotAddMembers = activity!!.getString(SpiralStrings.screen_native_call_assistants_reason_cannot_add_members)
         val askAnAdmin = activity!!.getString(SpiralStrings.screen_native_call_assistants_reason_ask_to_join_detail)
-        onAllNodes(hasText(onlyAdmins)).assertCountEquals(1)
+        onAllNodes(hasText(cannotAddMembers)).assertCountEquals(1)
         onAllNodes(hasText(askAnAdmin)).assertCountEquals(1)
         // Someone who may invite has «Add agent» instead
         state = state.copy(canAddAgent = true)
-        onAllNodes(hasText(onlyAdmins)).assertCountEquals(0)
+        onAllNodes(hasText(cannotAddMembers)).assertCountEquals(0)
         // A room with an agent in it shows the agent
         state = oneOwnAgent.copy(canAddAgent = false)
-        onAllNodes(hasText(onlyAdmins)).assertCountEquals(0)
+        onAllNodes(hasText(cannotAddMembers)).assertCountEquals(0)
         // So does a room with only someone else's agent
         state = ToolsSheetStatePreviewParam().values.elementAt(2).copy(canAddAgent = false)
-        onAllNodes(hasText(onlyAdmins)).assertCountEquals(0)
+        onAllNodes(hasText(cannotAddMembers)).assertCountEquals(0)
         // A failed load keeps its retry alone
         state = oneOwnAgent.copy(content = SheetContent.Failed, canAddAgent = false)
-        onAllNodes(hasText(onlyAdmins)).assertCountEquals(0)
+        onAllNodes(hasText(cannotAddMembers)).assertCountEquals(0)
         onAllNodes(hasText(activity!!.getString(SpiralStrings.screen_agent_sheet_load_failed))).assertCountEquals(1)
         // And so does loading
         state = oneOwnAgent.copy(content = SheetContent.Loading, canAddAgent = false)
-        onAllNodes(hasText(onlyAdmins)).assertCountEquals(0)
+        onAllNodes(hasText(cannotAddMembers)).assertCountEquals(0)
     }
 
     @Test

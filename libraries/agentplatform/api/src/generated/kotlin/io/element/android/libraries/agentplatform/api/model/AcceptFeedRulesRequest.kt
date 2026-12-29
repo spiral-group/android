@@ -16,7 +16,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class AcceptFeedRulesRequest(
     /**
-     * The rules version the person read and accepted: the app's built-in version, which must be the server's current one.
+     * The rules version the person read and accepted: the app's built-in version. It must be one the server knows: the one it names in
+     * `rules_version`, or the newest.
      */
     val version: String,
 )

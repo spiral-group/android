@@ -11,6 +11,7 @@ package io.element.android.libraries.dateformatter.impl.previews
 import android.content.Context
 import io.element.android.libraries.dateformatter.impl.DateFormatterFull
 import io.element.android.libraries.dateformatter.impl.DateFormatterMonth
+import io.element.android.libraries.dateformatter.impl.DateFormatterShortDay // AGENT-PLATFORM: the Calls tab's days
 import io.element.android.libraries.dateformatter.impl.DateFormatterTime
 import io.element.android.libraries.dateformatter.impl.DateFormatterTimeOnly
 import io.element.android.libraries.dateformatter.impl.DateFormatters
@@ -60,6 +61,11 @@ fun createFormatter(
             dateFormatters = dateFormatters,
         ),
         dateFormatterTimeOnly = DateFormatterTimeOnly(
+            localDateTimeProvider = localDateTimeProvider,
+            dateFormatters = dateFormatters,
+        ),
+        // AGENT-PLATFORM: the Calls tab's days
+        dateFormatterShortDay = DateFormatterShortDay(
             localDateTimeProvider = localDateTimeProvider,
             dateFormatters = dateFormatters,
         ),

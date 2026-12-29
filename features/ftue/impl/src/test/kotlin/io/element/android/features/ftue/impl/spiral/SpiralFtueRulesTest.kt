@@ -36,12 +36,12 @@ class SpiralFtueRulesTest {
     @Test
     fun `the vectors reach every row, and every row also where a later one holds`() {
         val rows = cases.map { case -> case.getValue("rows").jsonArray.map { it.jsonPrimitive.int } }
-        assertThat(rows.flatMap { it.take(1) }.toSet()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8)
-        assertThat(rows.filter { it.size > 1 }.map { it.first() }.toSet()).containsExactly(1, 2, 3, 4, 5, 6)
+        assertThat(rows.flatMap { it.take(1) }.toSet()).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, 8)
+        assertThat(rows.filter { it.size > 1 }.map { it.first() }.toSet()).containsExactly(0, 1, 2, 3, 4, 5, 6)
     }
 
     @Test
-    fun `whatever else holds, an unknown or undecided verification waits and nothing is asked`() {
+    fun `whatever else holds, an unknown or undecided verification waits and nothing is asked, but for the page one confirms on`() {
         for (consent in AiConsentRequirement.entries) {
             for (flags in 0 until 16) {
                 val inputs = SpiralFtueInputs(
@@ -53,9 +53,11 @@ class SpiralFtueRulesTest {
                     asksNotifications = flags and 4 != 0,
                     asksLockScreen = flags and 8 != 0,
                 )
-                assertThat(inputs.nextStep()).isEqualTo(SpiralFtueStep.Waiting)
+                val expected = if (inputs.hasOwnConfirmationOpen) SpiralFtueStep.IdentityConfirmation else SpiralFtueStep.Waiting
+                assertThat(inputs.nextStep()).isEqualTo(expected)
+                assertThat(inputs.copy(identity = IdentityGate.Trusted).nextStep()).isEqualTo(expected)
                 assertThat(inputs.copy(verification = SessionVerifiedStatus.Unknown, identity = IdentityGate.Confirmable).nextStep())
-                    .isEqualTo(SpiralFtueStep.Waiting)
+                    .isEqualTo(expected)
             }
         }
     }

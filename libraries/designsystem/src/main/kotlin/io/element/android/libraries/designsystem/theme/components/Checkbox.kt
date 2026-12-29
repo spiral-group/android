@@ -62,7 +62,8 @@ private fun compoundCheckBoxColors(): CheckboxColors {
     return CheckboxDefaults.colors(
         checkedColor = ElementTheme.colors.bgAccentRest,
         uncheckedColor = ElementTheme.colors.borderInteractivePrimary,
-        checkmarkColor = ElementTheme.materialColors.onPrimary,
+        // AGENT-PLATFORM: Material's onPrimary is this colour, except on the own bubble's blue, where the box is white and this is the blue
+        checkmarkColor = ElementTheme.colors.textOnSolidPrimary,
         disabledUncheckedColor = ElementTheme.colors.borderDisabled,
         disabledCheckedColor = ElementTheme.colors.iconDisabled,
         disabledIndeterminateColor = ElementTheme.colors.iconDisabled,

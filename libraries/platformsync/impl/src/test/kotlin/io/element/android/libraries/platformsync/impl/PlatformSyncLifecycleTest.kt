@@ -15,6 +15,7 @@ import io.element.android.services.appnavstate.test.FakeAppForegroundStateServic
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -27,7 +28,11 @@ import java.util.Locale
 class PlatformSyncLifecycleTest {
     private val engine = FakePlatformSyncEngine()
     private val foreground = FakeAppForegroundStateService()
+    private val handles = MutableStateFlow(WIFI)
     private val network = FakeNetworkMonitor()
+    private val defaultNetwork = object : DefaultNetwork {
+        override val handles = this@PlatformSyncLifecycleTest.handles
+    }
     private lateinit var locale: Locale
 
     @Before
@@ -59,7 +64,7 @@ class PlatformSyncLifecycleTest {
         runCurrent()
         foreground.givenIsInForeground(false)
         runCurrent()
-        assertThat(engine.calls.filterNot { it == "retry" })
+        assertThat(engine.calls)
             .containsExactly("language(uk-UA)", "start(background)", "foreground(false)", "foreground(true)", "foreground(false)")
             .inOrder()
     }
@@ -72,7 +77,7 @@ class PlatformSyncLifecycleTest {
         // A cold start's ON_START, before the collection has begun.
         foreground.givenIsInForeground(true)
         runCurrent()
-        assertThat(engine.calls.filterNot { it == "retry" }).containsExactly("language(uk-UA)", "start(background)", "foreground(true)").inOrder()
+        assertThat(engine.calls).containsExactly("language(uk-UA)", "start(background)", "foreground(true)").inOrder()
     }
 
     @Test
@@ -89,6 +94,38 @@ class PlatformSyncLifecycleTest {
     }
 
     @Test
+    fun `the network that is there as it starts isn't told, or each start would open its stream twice`() = runTest {
+        createLifecycle().onSessionStarted()
+        runCurrent()
+        assertThat(engine.calls).doesNotContain("retry")
+    }
+
+    @Test
+    fun `another network that takes over with no gap is told`() = runTest {
+        val lifecycle = createLifecycle()
+        lifecycle.onSessionStarted()
+        runCurrent()
+        engine.calls.clear()
+        handles.value = MOBILE
+        runCurrent()
+        assertThat(engine.calls).containsExactly("retry")
+    }
+
+    @Test
+    fun `another network that took over while it was stopped is told at the next start`() = runTest {
+        val lifecycle = createLifecycle()
+        lifecycle.onSessionStarted()
+        runCurrent()
+        lifecycle.onSessionEnded()
+        handles.value = MOBILE
+        runCurrent()
+        engine.calls.clear()
+        lifecycle.onSessionStarted()
+        runCurrent()
+        assertThat(engine.calls.count { it == "retry" }).isEqualTo(1)
+    }
+
+    @Test
     fun `the end of the screens stops it and nothing is told after, and a start resumes`() = runTest {
         val lifecycle = createLifecycle()
         lifecycle.onSessionStarted()
@@ -99,6 +136,8 @@ class PlatformSyncLifecycleTest {
         foreground.givenIsInForeground(false)
         network.connectivity.value = NetworkStatus.Disconnected
         network.connectivity.value = NetworkStatus.Connected
+        runCurrent()
+        handles.value = MOBILE
         runCurrent()
         assertThat(engine.calls).containsExactly("stop")
 
@@ -131,6 +170,7 @@ class PlatformSyncLifecycleTest {
             address = { "https://spiral.md/" },
             appForegroundStateService = foreground,
             networkMonitor = network,
+            defaultNetwork = defaultNetwork,
         )
 
         val first = ofAGraph(client)
@@ -149,5 +189,11 @@ class PlatformSyncLifecycleTest {
         address = { platformUrl },
         appForegroundStateService = foreground,
         networkMonitor = network,
+        defaultNetwork = defaultNetwork,
     )
+
+    private companion object {
+        const val WIFI = 1L
+        const val MOBILE = 2L
+    }
 }

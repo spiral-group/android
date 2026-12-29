@@ -344,7 +344,7 @@ interface FeedApi {
     ): AgentPlatformResult<FeedShare>
 
     /**
-     * Accept the current feed rules.
+     * Accept the feed rules the app shows.
      */
     @Operation("feed.acceptRules")
     @POST("api/v1/feed/rules/accept")

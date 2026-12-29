@@ -22,12 +22,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.libraries.dateformatter.api.spiral.MonthCase
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.feed.api.rules.FeedNoticeContent
 import io.element.android.libraries.spiral.strings.SpiralStrings
 import kotlinx.collections.immutable.ImmutableList
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.time.Instant
@@ -128,7 +128,6 @@ internal fun noticeLineWords(resources: Resources, line: FeedNoticeContent.Line,
 }
 
 /** A date, medium, and a short time (W12 § 6.8). */
-private fun Instant.formatted(locale: Locale): String = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-    .withLocale(locale)
+private fun Instant.formatted(locale: Locale): String = MonthCase.ofLocalized(FormatStyle.MEDIUM, FormatStyle.SHORT, locale)
     .withZone(ZoneId.systemDefault())
     .format(toJavaInstant())

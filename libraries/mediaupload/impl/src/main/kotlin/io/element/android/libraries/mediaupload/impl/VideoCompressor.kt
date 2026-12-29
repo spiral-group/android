@@ -18,12 +18,16 @@ import android.util.Size
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExoPlayerAssetLoader
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
@@ -32,7 +36,7 @@ import androidx.media3.transformer.TransformationRequest
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import dev.zacsweers.metro.Inject
-import io.element.android.libraries.androidutils.file.createTmpFile
+import io.element.android.libraries.androidutils.file.TempDirectory
 import io.element.android.libraries.androidutils.file.safeDelete
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.di.annotations.ApplicationContext
@@ -53,9 +57,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 open class VideoCompressor( // AGENT-PLATFORM: open, so that a test can make the transcode fail
     @ApplicationContext private val context: Context,
 ) {
-    // AGENT-PLATFORM: open, and the output in the pre-processing job's own folder (dir)
+    // AGENT-PLATFORM: open
     @OptIn(UnstableApi::class)
-    open fun compress(uri: Uri, videoCompressionPreset: VideoCompressionPreset, dir: File): Flow<VideoTranscodingEvent> = callbackFlow {
+    open fun compress(uri: Uri, videoCompressionPreset: VideoCompressionPreset, into: TempDirectory): Flow<VideoTranscodingEvent> = callbackFlow {
         val metadata = getVideoMetadata(uri)
 
         val videoCompressorConfig = VideoCompressorConfigFactory.create(
@@ -63,7 +67,7 @@ open class VideoCompressor( // AGENT-PLATFORM: open, so that a test can make the
             preset = videoCompressionPreset,
         )
 
-        val tmpFile = context.createTmpFile(baseDir = dir, extension = "mp4") // AGENT-PLATFORM: in the job's folder
+        val tmpFile = into.newFile(extension = "mp4")
 
         val width = metadata?.width ?: Int.MAX_VALUE
         val height = metadata?.height ?: Int.MAX_VALUE
@@ -97,6 +101,15 @@ open class VideoCompressor( // AGENT-PLATFORM: open, so that a test can make the
         val removeMetadataMuxer = InAppMp4Muxer.Factory { metadataEntries ->
             metadataEntries.removeAll { true }
         }
+
+        // By default, the ExoPlayer used to read the input can buffer up to ~150MB of compressed samples in the Java heap
+        // when reading is faster than encoding, which is usually the case for big videos. Keep that buffer small.
+        val assetLoaderFactory = ExoPlayerAssetLoader.Factory(
+            context,
+            DefaultDecoderFactory.Builder(context).build(),
+            Clock.DEFAULT,
+            createLoadControl(),
+        )
         val inputMediaItem = MediaItem.fromUri(uri)
         val outputMediaItem = EditedMediaItem.Builder(inputMediaItem)
             .setFrameRate(newFrameRate)
@@ -113,14 +126,14 @@ open class VideoCompressor( // AGENT-PLATFORM: open, so that a test can make the
             )
             .build()
 
-        // AGENT-PLATFORM: a transcode stopped before its end stops the transformer and leaves no output
-        val isCompleted = AtomicBoolean(false)
+        val isCompleted = AtomicBoolean(false) // AGENT-PLATFORM: see awaitClose
         val videoTransformer = Transformer.Builder(context)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setPortraitEncodingEnabled(false)
             .setEncoderFactory(encoderFactory)
             .setMuxerFactory(removeMetadataMuxer)
+            .setAssetLoaderFactory(assetLoaderFactory)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     isCompleted.set(true) // AGENT-PLATFORM
@@ -159,15 +172,28 @@ open class VideoCompressor( // AGENT-PLATFORM: open, so that a test can make the
 
         awaitClose {
             progressJob.cancel()
-            // AGENT-PLATFORM: the transformer lives on the main thread
+            // AGENT-PLATFORM: a transcode stopped before its end stops the transformer, which lives on the main thread
             if (!isCompleted.get()) {
-                Handler(Looper.getMainLooper()).post {
-                    videoTransformer.cancel()
-                    tmpFile.safeDelete()
-                }
+                Handler(Looper.getMainLooper()).post { videoTransformer.cancel() }
             }
         }
     }
+
+    @OptIn(UnstableApi::class)
+    private fun createLoadControl() = DefaultLoadControl.Builder()
+        .setTargetBufferBytes(MAX_INPUT_BUFFER_BYTES)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setBufferDurationsMs(
+            // minBufferMs =
+            1_000,
+            // maxBufferMs =
+            5_000,
+            // bufferForPlaybackMs =
+            500,
+            // bufferForPlaybackAfterRebufferMs =
+            500,
+        )
+        .build()
 
     private fun getVideoMetadata(uri: Uri): VideoFileMetadata? {
         return runCatchingExceptions {
@@ -201,6 +227,8 @@ open class VideoCompressor( // AGENT-PLATFORM: open, so that a test can make the
         }.getOrNull()
     }
 }
+
+private const val MAX_INPUT_BUFFER_BYTES = 32 * 1024 * 1024
 
 internal data class VideoFileMetadata(
     val width: Int,

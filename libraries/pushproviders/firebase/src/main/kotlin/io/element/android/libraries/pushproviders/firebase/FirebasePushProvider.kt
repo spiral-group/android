@@ -10,17 +10,20 @@ package io.element.android.libraries.pushproviders.firebase
 
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.SingleIn
 import io.element.android.libraries.core.log.logger.LoggerTag
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.pushproviders.api.Config
 import io.element.android.libraries.pushproviders.api.Distributor
 import io.element.android.libraries.pushproviders.api.PushProvider
+import io.element.android.libraries.pushproviders.api.PushTokenNotKnownException // AGENT-PLATFORM
 import io.element.android.libraries.pushproviders.api.PusherSubscriber
 import timber.log.Timber
 
 private val loggerTag = LoggerTag("FirebasePushProvider", LoggerTag.PushLoggerTag)
 
+@SingleIn(AppScope::class)
 @ContributesIntoSet(AppScope::class)
 class FirebasePushProvider(
     private val firebaseStore: FirebaseStore,
@@ -43,7 +46,7 @@ class FirebasePushProvider(
     override suspend fun registerWith(matrixClient: MatrixClient, distributor: Distributor): Result<Unit> {
         // AGENT-PLATFORM: with auto-init off the id is asked for here, at each registration (A13 § 5.2)
         val pushKey = spiralFirebaseRegistration.installationId() ?: return Result.failure<Unit>(
-            IllegalStateException(
+            PushTokenNotKnownException( // AGENT-PLATFORM: told apart from a refusal, which a person is told of
                 "Unable to register pusher, Firebase token is not known."
             )
         ).also {
@@ -55,6 +58,9 @@ class FirebasePushProvider(
             gateway = firebaseGatewayProvider.getFirebaseGateway(),
         )
     }
+
+    // AGENT-PLATFORM: upstream's requestInstallationId() is SpiralFirebaseRegistration.installationId(), which asks Firebase at
+    // every registration since auto-init is off (A13 § 5.2)
 
     override suspend fun getCurrentDistributorValue(sessionId: SessionId): String = firebaseDistributor.value
 

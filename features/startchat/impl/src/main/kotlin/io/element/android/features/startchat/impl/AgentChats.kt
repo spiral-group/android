@@ -117,7 +117,7 @@ class DefaultAgentChats(
                 val named = client.namedOwnerDm(detail, deadline.namedRoomWait)
                 (named as? NamedOwnerDm.Open)?.let { AgentChat.Found(it.roomId) } ?: AgentChat.Own(ownership.card.id)
             }
-            else -> heldOwn(agentId, deadline) ?: run {
+            is AgentOwnership.Unknown, null -> heldOwn(agentId, deadline) ?: run {
                 Timber.w("No chat is created with an agent that may be the person's own")
                 AgentChat.NeverCreated
             }

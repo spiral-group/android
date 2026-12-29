@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.api.core.UserId
  * @property firstJoinedTimestamp when anyone other than the caller first joined.
  * @property ownUserJoined whether this user joined it, on any device.
  * @property endedTimestamp `null` until it has ended.
+ * @property agentsAnswer whether an assistant of this user's server counts as somebody in this call; Rust's, given back to it as it came.
  */
 data class SpiralCallOutcome(
     val answeredBy: List<UserId>,
@@ -25,4 +26,5 @@ data class SpiralCallOutcome(
     val firstJoinedTimestamp: Long?,
     val ownUserJoined: Boolean,
     val endedTimestamp: Long?,
+    val agentsAnswer: Boolean,
 )

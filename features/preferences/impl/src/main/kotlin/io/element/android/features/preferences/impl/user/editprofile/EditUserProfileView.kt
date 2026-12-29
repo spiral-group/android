@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,8 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.preferences.impl.R
+import io.element.android.features.preferences.impl.spiral.bio.ProfileBioSaveException // AGENT-PLATFORM
+import io.element.android.features.preferences.impl.spiral.bio.ProfileBioSection // AGENT-PLATFORM
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.designsystem.components.async.AsyncActionView
 import io.element.android.libraries.designsystem.components.async.AsyncActionViewDefaults
@@ -51,6 +54,7 @@ import io.element.android.libraries.matrix.ui.components.AvatarActionBottomSheet
 import io.element.android.libraries.matrix.ui.components.AvatarPickerState
 import io.element.android.libraries.matrix.ui.components.AvatarPickerView
 import io.element.android.libraries.permissions.api.PermissionsView
+import io.element.android.libraries.spiral.strings.SpiralStrings // AGENT-PLATFORM
 import io.element.android.libraries.ui.strings.CommonStrings
 
 /**
@@ -111,7 +115,7 @@ fun EditUserProfileView(
                 val size = AvatarSize.EditProfileDetails
                 val type = AvatarType.User
                 AvatarPickerState.Selected(
-                    avatarData = AvatarData(id = state.userId.value, name = state.displayName, size = size, url = state.userAvatarUrl),
+                    avatarData = AvatarData(id = state.userId.value, name = state.displayName.text.toString(), size = size, url = state.userAvatarUrl),
                     type = type
                 )
             }
@@ -131,12 +135,12 @@ fun EditUserProfileView(
             Spacer(modifier = Modifier.height(32.dp))
             TextField(
                 label = stringResource(R.string.screen_edit_profile_display_name),
-                value = state.displayName,
+                state = state.displayName,
                 placeholder = stringResource(CommonStrings.common_room_name_placeholder),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = state.canChangeDisplayName,
-                onValueChange = { state.eventSink(EditUserProfileEvent.UpdateDisplayName(it)) },
             )
+            ProfileBioSection(state.bio) // AGENT-PLATFORM: one's own bio, Spiral's profile field
         }
 
         AvatarActionBottomSheet(
@@ -166,7 +170,11 @@ fun EditUserProfileView(
             },
             onSuccess = { onEditProfileSuccess() },
             errorTitle = { stringResource(R.string.screen_edit_profile_error_title) },
-            errorMessage = { stringResource(R.string.screen_edit_profile_error) },
+            errorMessage = {
+                // AGENT-PLATFORM: a bio that wasn't saved has its own words
+                val isBio = it is ProfileBioSaveException
+                stringResource(if (isBio) SpiralStrings.screen_edit_profile_bio_save_failed else R.string.screen_edit_profile_error)
+            },
             onErrorDismiss = { state.eventSink(EditUserProfileEvent.CloseDialog) },
         )
     }

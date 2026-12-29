@@ -8,6 +8,7 @@
 
 package io.element.android.libraries.push.impl.notifications
 
+import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
@@ -47,7 +48,8 @@ class DefaultOnMissedCallNotificationHandlerTest {
                     notificationDataFactory = dataFactory,
                 ),
             ),
-            callNotificationEventResolver = FakeCallNotificationEventResolver(resolveEventLambda = { _, _, _ ->
+            callNotificationEventResolver = FakeCallNotificationEventResolver(resolveEventLambda = { _, _, forceNotify ->
+                assertThat(forceNotify).isTrue() // AGENT-PLATFORM: the ring is over: asked and waited for nothing
                 Result.success(aNotifiableMessageEvent())
             }),
         )

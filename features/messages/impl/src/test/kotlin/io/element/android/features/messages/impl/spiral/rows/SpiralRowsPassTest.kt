@@ -205,7 +205,7 @@ class SpiralRowsPassTest {
     @Test
     fun `my failed reaction is what is pending, after the message, its edit and its removal`() = runTest {
         val factory = factory(computeReactions = true)
-        val failed = LocalEventSendState.Failed.Unknown("refused")
+        val failed = LocalEventSendState.Failed.Unknown("refused", isRecoverable = false)
         val event = anEventTimelineItem(
             sender = bob,
             content = aMessageContent("a"),
@@ -218,7 +218,7 @@ class SpiralRowsPassTest {
         val row = factory.timelineItems.first().filterIsInstance<TimelineItem.Event>().single()
         assertThat(row.failedToSend).isTrue()
         assertThat(row.pendingSend()).isEqualTo(SendTarget.Reaction("👍") to failed)
-        val withFailedEdit = row.copy(editSendState = LocalEventSendState.Failed.Unknown("edit"))
+        val withFailedEdit = row.copy(editSendState = LocalEventSendState.Failed.Unknown("edit", isRecoverable = false))
         assertThat(withFailedEdit.pendingSend()?.first).isEqualTo(SendTarget.Edit)
     }
 

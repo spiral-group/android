@@ -59,7 +59,7 @@ class SpiralUserProfilePresenceTest : RobolectricTest() {
 
     private fun anAssistant(presence: Presence?) = aSpiralProfileState(
         profile = aUserProfileState(userId = assistant).copy(offersBlock = false),
-        agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true, offersVerify = false),
+        agent = SpiralAgentProfile(isAssistant = true, isReadingOwnership = false, isOwn = true),
         memory = EraseMemoryState.Hidden,
         presence = presence,
     )

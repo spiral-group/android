@@ -12,7 +12,7 @@ package io.element.android.libraries.spiralpush.api
  * person chose. Messages, quiet messages and the ring keep upstream's ids.
  */
 object SpiralChannels {
-    /** Approvals and verifications: heads-up, the phone's notification sound. */
+    /** Approvals: heads-up, the phone's notification sound. */
     const val APPROVALS = "SPIRAL_APPROVALS_V1"
 
     /** «Your move» in an interactive post: as Messages. */
@@ -24,8 +24,8 @@ object SpiralChannels {
     /** A ring while a call is live (K3): heads-up, no sound, one short vibration. */
     const val CALL_WAITING = "SPIRAL_CALL_WAITING_V1"
 
-    /** The live call's own notification; upstream's id, which its call service also posts on. */
-    const val ONGOING_CALL = "call_foreground_service_channel"
+    /** The live call's own notification: no sound, but not a silent channel, which Android hides on the lock screen with its Hang up. */
+    const val ONGOING_CALL = "SPIRAL_ONGOING_CALL_V1"
 
     /** Incoming, waiting and ongoing calls, one group in the system settings. */
     const val CALLS_GROUP = "SPIRAL_CALLS"

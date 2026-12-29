@@ -18,6 +18,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,8 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralDiscardButton
+import io.element.android.features.messages.impl.spiral.sendfailure.SpiralResolveFailure
 import io.element.android.libraries.designsystem.atomic.molecules.ButtonColumnMolecule
 import io.element.android.libraries.designsystem.atomic.molecules.IconTitleSubtitleMolecule
 import io.element.android.libraries.designsystem.components.BigIcon
@@ -103,18 +106,21 @@ fun ResolveVerifiedUserSendFailureView(
                         showProgress = state.retryAction.isLoading(),
                         onClick = ::onRetryClick
                     )
+                    SpiralDiscardButton(state) // AGENT-PLATFORM (1.0.5)
                     TextButton(
                         modifier = Modifier.fillMaxWidth(),
                         text = stringResource(id = CommonStrings.action_cancel_for_now),
                         onClick = ::dismiss,
                     )
                 }
+                SpiralResolveFailure(state) // AGENT-PLATFORM (1.0.5)
             }
         }
     }
 }
 
 @Composable
+@ReadOnlyComposable
 private fun VerifiedUserSendFailure.title(): String {
     return when (this) {
         is VerifiedUserSendFailure.UnsignedDevice.FromOther -> stringResource(
@@ -131,6 +137,7 @@ private fun VerifiedUserSendFailure.title(): String {
 }
 
 @Composable
+@ReadOnlyComposable
 private fun VerifiedUserSendFailure.subtitle(): String {
     return when (this) {
         is VerifiedUserSendFailure.UnsignedDevice.FromOther -> stringResource(
@@ -148,6 +155,7 @@ private fun VerifiedUserSendFailure.subtitle(): String {
 }
 
 @Composable
+@ReadOnlyComposable
 private fun VerifiedUserSendFailure.resolveAction(): String {
     return when (this) {
         is VerifiedUserSendFailure.UnsignedDevice -> stringResource(id = R.string.screen_resolve_send_failure_unsigned_device_primary_button_title)

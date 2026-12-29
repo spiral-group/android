@@ -30,12 +30,16 @@ fun aResolveVerifiedUserSendFailureState(
     verifiedUserSendFailure: VerifiedUserSendFailure = VerifiedUserSendFailure.None,
     resolveAction: AsyncAction<Unit> = AsyncAction.Uninitialized,
     retryAction: AsyncAction<Unit> = AsyncAction.Uninitialized,
-    eventSink: (ResolveVerifiedUserSendFailureEvent) -> Unit = {}
+    eventSink: (ResolveVerifiedUserSendFailureEvent) -> Unit = {},
+    canDiscard: Boolean = false, // AGENT-PLATFORM (1.0.5)
+    discardAction: AsyncAction<Unit> = AsyncAction.Uninitialized, // AGENT-PLATFORM (1.0.5)
 ) = ResolveVerifiedUserSendFailureState(
     verifiedUserSendFailure = verifiedUserSendFailure,
     resolveAction = resolveAction,
     retryAction = retryAction,
-    eventSink = eventSink
+    eventSink = eventSink,
+    canDiscard = canDiscard, // AGENT-PLATFORM (1.0.5)
+    discardAction = discardAction, // AGENT-PLATFORM (1.0.5)
 )
 
 fun anUnsignedDeviceSendFailure(userDisplayName: String = USER_NAME_ALICE) = VerifiedUserSendFailure.UnsignedDevice.FromOther(

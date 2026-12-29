@@ -10,6 +10,7 @@ package io.element.android.features.hometabs.api
 enum class HomeTab {
     Chats,
     Feed,
+    Calls,
     Agents,
     Settings,
 }

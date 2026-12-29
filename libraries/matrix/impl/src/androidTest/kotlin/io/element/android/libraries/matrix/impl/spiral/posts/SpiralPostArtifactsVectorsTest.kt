@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppManifest
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralArtifactOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralBridgeCode
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralBridgeRequest
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralDraftPost
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralHapticStrength
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostAction
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
@@ -29,7 +30,8 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContentExc
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContentRefusal
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPublishDestination
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralRequestMember
-import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedCheck
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedRefusal
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralSeedRefusedException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -384,14 +386,16 @@ class SpiralPostArtifactsVectorsTest {
     }
 
     @Test
-    fun seedContentVectors() = each("seed_content", 23) { case ->
+    fun seedContentVectors() = each("seed_content", 85) { case ->
         val text = sdk.seedContent(
             threadRoot = case.text("thread_root"),
             inReplyTo = case.text("in_reply_to"),
             body = case.text("body"),
-            title = case.text("title"),
+            title = textOf(case.getValue("title")),
             aspect = case.text("aspect"),
-            source = textOf(case.getValue("source")),
+            sha256 = case.text("sha256"),
+            fileJson = textOf(case.getValue("file_json")),
+            ownServer = case.text("own_server"),
             asks = case.textOrNull("asks"),
         )
         val ceiling = vectors.getValue("limits").jsonObject.getValue("max_post_content_bytes").jsonPrimitive.int
@@ -401,21 +405,65 @@ class SpiralPostArtifactsVectorsTest {
 
     @Test
     fun seedCheckVectors() = each("seed_check", 12) { case ->
-        val check = sdk.seedCheck(
+        val refusal = sdk.seedCheck(
             body = case.text("body"),
-            title = case.text("title"),
+            title = textOf(case.getValue("title")),
             aspect = case.text("aspect"),
-            source = textOf(case.getValue("source")),
             asks = case.textOrNull("asks"),
         )
+        assertThat(refusal).isEqualTo(seedRefusalOf(case.getValue("expect").jsonObject))
+    }
+
+    @Test
+    fun seedPackVectors() = each("seed_pack", 14) { case ->
         val expect = case.getValue("expect").jsonObject
-        val wanted = when (expect["refusal"]?.jsonPrimitive?.content) {
-            null -> SpiralSeedCheck.Ok.also { assertThat(expect.getValue("ok").jsonPrimitive.boolean).isTrue() }
-            "no_code" -> SpiralSeedCheck.NoCode
-            "too_large" -> SpiralSeedCheck.TooLarge
-            else -> error("not a refusal: $expect")
+        val packed = sdk.seedPack(textOf(case.getValue("source")))
+        if ("refusal" in expect) {
+            assertThat((packed.exceptionOrNull() as? SpiralSeedRefusedException)?.refusal).isEqualTo(seedRefusalOf(expect))
+        } else {
+            val seed = packed.getOrThrow()
+            assertThat(seed.packed.size.toLong()).isEqualTo(expect.getValue("bytes").jsonPrimitive.long)
+            assertThat(seed.sha256).isEqualTo(expect.text("sha256"))
+            assertThat(sha256(seed.packed)).isEqualTo(expect.text("sha256"))
+            expect.textOrNull("packed")?.let { assertThat(seed.packed.decodeToString()).isEqualTo(it) }
         }
-        assertThat(check).isEqualTo(wanted)
+    }
+
+    @Test
+    fun seedFileCheckVectors() = each("seed_file_check", 66) { case ->
+        val refusal = sdk.seedFileCheck(textOf(case.getValue("file_json")), case.text("own_server"))
+        assertThat(refusal).isEqualTo(seedRefusalOf(case.getValue("expect").jsonObject))
+    }
+
+    @Test
+    fun draftPostVectors() = each("draft_post", 14) { case ->
+        val packed = bytes(case.getValue("packed"))
+        // A case names its claim when it isn't the container's own digest
+        val post = sdk.postFromDraft(packed, case.textOrNull("claim") ?: case.text("sha256"), case.text("title"), "1:1")
+        val expect = case.getValue("expect").jsonObject
+        when (val refused = expect.textOrNull("refused")) {
+            null -> {
+                val wanted = expect.getValue("post").jsonObject
+                val made = (post as SpiralDraftPost.Post).post
+                assertThat(made.sha256).isEqualTo(wanted.text("sha256"))
+                assertThat(made.appId).isEqualTo(wanted.text("app_id"))
+                assertThat(made.runtime).isEqualTo(wanted.text("runtime"))
+                assertThat(made.title).isEqualTo(wanted.text("title"))
+            }
+            "too_large" -> assertThat(post).isInstanceOf(SpiralDraftPost.TooLarge::class.java)
+            "not_a_container" -> assertThat((post as SpiralDraftPost.Refused).reason).isEqualTo("not_a_container:${expect.text("reason")}")
+            else -> assertThat((post as SpiralDraftPost.Refused).reason).isEqualTo(refused)
+        }
+    }
+
+    /** A seed's refusal as the vectors name it; none for `ok`. */
+    private fun seedRefusalOf(expect: JsonObject): SpiralSeedRefusal? = when (expect.textOrNull("refusal")) {
+        null -> null.also { assertThat(expect.getValue("ok").jsonPrimitive.boolean).isTrue() }
+        "no_code" -> SpiralSeedRefusal.NoCode
+        "source_too_large" -> SpiralSeedRefusal.SourceTooLarge(expect.getValue("byte_count").jsonPrimitive.long)
+        "too_large" -> SpiralSeedRefusal.TooLarge
+        "bad_file" -> SpiralSeedRefusal.BadFile
+        else -> error("not a refusal: $expect")
     }
 
     @Test
@@ -600,15 +648,15 @@ class SpiralPostArtifactsVectorsTest {
         return packed
     }
 
-    /** A list of parts: text, hex, base64, or a text repeated `count` times. */
+    /** A list of parts: text, hex, base64, or a text repeated `count` times. Anything else is an error, so no other JSON passes for bytes. */
     private fun bytes(parts: JsonElement): ByteArray {
         val out = ByteArrayOutputStream()
         for (part in parts.jsonArray.map { it.jsonObject }) {
-            when {
-                "text" in part -> out.write(part.text("text").encodeToByteArray())
-                "hex" in part -> out.write(part.text("hex").chunked(2).map { it.toInt(16).toByte() }.toByteArray())
-                "base64" in part -> out.write(Base64.decode(part.text("base64"), Base64.DEFAULT))
-                "repeat" in part -> {
+            when (part.keys) {
+                setOf("text") -> out.write(part.text("text").encodeToByteArray())
+                setOf("hex") -> out.write(part.text("hex").chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+                setOf("base64") -> out.write(Base64.decode(part.text("base64"), Base64.DEFAULT))
+                setOf("repeat", "count") -> {
                     val unit = part.text("repeat").encodeToByteArray()
                     repeat(part.getValue("count").jsonPrimitive.int) { out.write(unit) }
                 }
@@ -618,7 +666,12 @@ class SpiralPostArtifactsVectorsTest {
         return out.toByteArray()
     }
 
-    private fun textOf(value: JsonElement): String = (value as? JsonPrimitive)?.content ?: bytes(value).decodeToString(throwOnInvalidSequence = true)
+    /** The vectors' «text or parts»: a JSON string as it is, or its parts ([bytes]). A number, `null` or an object is an error, never its JSON. */
+    private fun textOf(value: JsonElement): String {
+        if (value !is JsonPrimitive) return bytes(value).decodeToString(throwOnInvalidSequence = true)
+        check(value.isString) { "not a text: $value" }
+        return value.content
+    }
 
     private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
 
@@ -632,6 +685,6 @@ class SpiralPostArtifactsVectorsTest {
         const val VECTORS = "W9-post-artifact-vectors.json"
 
         // crates/spiral-app-artifact/tests/data/SHA256 of the SDK at spiral/main c5a8bf86b, which Kotlin SDK spiral.30 was built from
-        const val VECTORS_SHA256 = "d081818e0de9e12f7a7ca90e6f887e9dfcb7e62c71b813a9dfdf2676ecca9618"
+        const val VECTORS_SHA256 = "e67f80b4d1ccf4938e9cbbd048cbcbe551901a7ab8082806e04db1b865ab12a0"
     }
 }

@@ -24,6 +24,7 @@ import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.notification.CallIntent
+import io.element.android.libraries.matrix.api.spiral.calls.SpiralCallLink
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcCredentials
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcJoinConfiguration
 import io.element.android.libraries.matrix.api.spiral.rtc.SpiralRtcKey
@@ -34,6 +35,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 const val OWN_USER = "@me:spiral.test"
 const val OWN_IDENTITY = "$OWN_USER:PHONE"
@@ -132,10 +135,14 @@ class FakeCallTransport(private val log: CallLog) : CallTransport {
     var setMicrophone: suspend (Boolean) -> Unit = {}
     var setCamera: suspend (Boolean) -> Unit = {}
     var installs: (SpiralRtcKey) -> Boolean = { true }
+    var link = SpiralCallLink.Up
     var participants: List<TransportParticipant> = emptyList()
     var tracks: List<TransportTrack> = emptyList()
     var isMicrophoneEnabled = false
     var isCameraEnabled = false
+
+    /** A full reconnect holds our publications back: the camera reads as off, whatever it was asked. */
+    var isCameraSetAside = false
     var isFrontCamera = true
     val credentialsUsed = mutableListOf<SpiralRtcCredentials>()
     val plans = mutableListOf<SubscriptionPlan>()
@@ -145,6 +152,7 @@ class FakeCallTransport(private val log: CallLog) : CallTransport {
     }
 
     override fun snapshot() = TransportSnapshot(
+        link = link,
         localIdentity = OWN_IDENTITY,
         participants = participants,
         tracks = tracks,
@@ -153,7 +161,7 @@ class FakeCallTransport(private val log: CallLog) : CallTransport {
         isLocalSpeaking = false,
         localQuality = ConnectionQuality.GOOD,
         isMicrophoneEnabled = isMicrophoneEnabled,
-        isCameraEnabled = isCameraEnabled,
+        isCameraEnabled = isCameraEnabled && !isCameraSetAside,
         isFrontCamera = isFrontCamera,
     )
 
@@ -182,10 +190,15 @@ class FakeCallTransport(private val log: CallLog) : CallTransport {
         silenceMicrophone.invoke()
     }
 
+    private val cameraAsks = Mutex()
+
+    /** One ask after another, as the real one takes them. */
     override suspend fun setCamera(enabled: Boolean) {
         log += "camera:$enabled"
-        setCamera.invoke(enabled)
-        isCameraEnabled = enabled
+        cameraAsks.withLock {
+            setCamera.invoke(enabled)
+            isCameraEnabled = enabled
+        }
     }
 
     override suspend fun switchCamera() {
@@ -206,11 +219,23 @@ class FakeCallTransport(private val log: CallLog) : CallTransport {
         return true
     }
 
+    /** Each track's gain, as the session said them, each new order once. */
+    val gains = mutableListOf<Map<String, Float>>()
+
+    override fun setTrackGains(gains: Map<String, Float>) {
+        if (gains != this.gains.lastOrNull()) this.gains += gains
+    }
+
     override suspend fun announceHold(held: Boolean) {
         log += "announce:$held"
     }
 
     override fun video(identity: String, trackId: String, isLocal: Boolean): CallVideo? = null
+
+    /** What the SFU says of each identity's voice. */
+    var levels: Map<String, Double> = emptyMap()
+
+    override fun voiceLevel(identity: String): Double = levels[identity] ?: 0.0
 
     override suspend fun release() {
         log += "release"
@@ -233,6 +258,10 @@ class FakeCallAudio(private val log: CallLog) : CallAudio {
 
     override fun cameraTurnedOn(owner: String) {
         log += "speaker-for-camera"
+    }
+
+    override fun interpreterStarted(owner: String) {
+        log += "speaker-for-interpreter"
     }
 
     /** The person's picks, in order. */

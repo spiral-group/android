@@ -25,7 +25,6 @@ import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.Approval
 import io.element.android.libraries.agents.api.model.ApprovalId
 import io.element.android.libraries.agents.api.model.ApprovalMessageDelivery
-import io.element.android.libraries.agents.api.model.NeedsActionItem
 import io.element.android.libraries.agents.api.model.Paged
 import io.element.android.libraries.agents.api.rules.AfterAlert
 import io.element.android.libraries.agents.api.rules.ApprovalAlert
@@ -789,7 +788,7 @@ class ApprovalPresenterTest {
     @Test
     fun `the hub's preview of a card is never what is decided over`() = runTest {
         fetchGate = CompletableDeferred()
-        store.givenLoaded(AgentsResource.NeedsAction, aNeedsAction(items = listOf(NeedsActionItem.ApprovalCard(card.copy(draftBody = "A preview")))))
+        store.givenLoaded(AgentsResource.NeedsAction, aNeedsAction(approvals = listOf(card.copy(draftBody = "A preview"))))
         createPresenter().testOnScreen {
             val loading = awaitLast()
             assertThat(loading.load).isEqualTo(ApprovalLoad.Loading)

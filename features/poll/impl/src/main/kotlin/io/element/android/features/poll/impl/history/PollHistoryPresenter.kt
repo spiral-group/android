@@ -19,11 +19,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Inject
-import io.element.android.features.poll.api.actions.EndPollAction
-import io.element.android.features.poll.api.actions.SendPollResponseAction
+import io.element.android.features.poll.api.spiral.SpiralPollSends
 import io.element.android.features.poll.impl.history.model.PollHistoryFilter
 import io.element.android.features.poll.impl.history.model.PollHistoryItems
 import io.element.android.features.poll.impl.history.model.PollHistoryItemsFactory
+import io.element.android.features.poll.impl.spiral.shownIn
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.matrix.api.room.JoinedRoom
@@ -31,14 +31,12 @@ import io.element.android.libraries.matrix.api.timeline.Timeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import timber.log.Timber
 
 @Inject
 class PollHistoryPresenter(
     @SessionCoroutineScope
     private val sessionCoroutineScope: CoroutineScope,
-    private val sendPollResponseAction: SendPollResponseAction,
-    private val endPollAction: EndPollAction,
+    private val spiralPollSends: SpiralPollSends, // AGENT-PLATFORM (1.0.5): a vote and an end, sent directly, shared with the timeline
     private val pollHistoryItemFactory: PollHistoryItemsFactory,
     private val room: JoinedRoom,
 ) : Presenter<PollHistoryState> {
@@ -69,17 +67,12 @@ class PollHistoryPresenter(
                 is PollHistoryEvent.LoadMore -> {
                     coroutineScope.loadMore(timeline)
                 }
+                // AGENT-PLATFORM (1.0.5): shown at once, one at a time per poll with the timeline's; one end at a time
                 is PollHistoryEvent.SendPollResponse -> sessionCoroutineScope.launch {
-                    sendPollResponseAction.execute(
-                        timeline = timeline,
-                        pollStartId = event.pollStartId,
-                        answerIds = event.answerIds
-                    ).onFailure { error ->
-                        Timber.e(error, "Failed to send poll response")
-                    }
+                    spiralPollSends.vote(pollStartId = event.pollStartId, answerIds = event.answerIds)
                 }
                 is PollHistoryEvent.EndPoll -> sessionCoroutineScope.launch {
-                    endPollAction.execute(timeline = timeline, pollStartId = event.pollStartId)
+                    spiralPollSends.end(pollStartId = event.pollStartId)
                 }
                 is PollHistoryEvent.SelectFilter -> {
                     activeFilter = event.filter
@@ -90,7 +83,7 @@ class PollHistoryPresenter(
         return PollHistoryState(
             isLoading = isLoading,
             hasMoreToLoad = paginationState.hasMoreToLoad,
-            pollHistoryItems = pollHistoryItems,
+            pollHistoryItems = spiralPollSends.shownIn(pollHistoryItems), // AGENT-PLATFORM (1.0.5): votes not counted yet
             activeFilter = activeFilter,
             eventSink = ::handleEvent,
         )

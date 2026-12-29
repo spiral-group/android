@@ -72,7 +72,7 @@ fun aRoomInfo(
     isLowPriority: Boolean = false,
     activeCallIntentConsensus: CallIntentConsensus = CallIntentConsensus.None,
     isDm: Boolean = false,
-    fullyReadEventId: EventId? = null,
+    isEmptyChat: Boolean = false, // AGENT-PLATFORM
 ) = RoomInfo(
     id = id,
     name = name,
@@ -112,5 +112,5 @@ fun aRoomInfo(
     isLowPriority = isLowPriority,
     activeCallIntentConsensus = activeCallIntentConsensus,
     isDm = isDm,
-    fullyReadEventId = fullyReadEventId,
+    isEmptyChat = isEmptyChat, // AGENT-PLATFORM
 )

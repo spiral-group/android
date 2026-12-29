@@ -10,21 +10,6 @@ import androidx.compose.runtime.Immutable
 import kotlinx.collections.immutable.ImmutableList
 import kotlin.time.Instant
 
-/** What waits for the owner. */
-@Immutable
-sealed interface NeedsActionItem {
-    val createdAt: Instant
-
-    /** A preview only: a card is decided over what its own read says. */
-    data class ApprovalCard(val approval: Approval) : NeedsActionItem {
-        override val createdAt: Instant get() = approval.createdAt
-    }
-
-    data class VerificationRequest(val verification: AgentVerification) : NeedsActionItem {
-        override val createdAt: Instant get() = verification.createdAt
-    }
-}
-
 @Immutable
 enum class VisitorMessageKind {
     Message,
@@ -46,10 +31,11 @@ data class VisitorMessage(
     val createdAt: Instant,
 )
 
+/** What waits for the owner. */
 @Immutable
 data class NeedsAction(
-    /** Newest first. */
-    val items: ImmutableList<NeedsActionItem>,
+    /** Newest first. Previews only: a card is decided over what its own read says. */
+    val approvals: ImmutableList<Approval>,
     /** Newest first. They don't count in a badge. */
     val visitors: ImmutableList<VisitorMessage>,
 )

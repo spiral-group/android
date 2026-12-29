@@ -27,8 +27,11 @@ import io.element.android.libraries.matrix.api.spiral.posts.SpiralAppArtifact
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralLivePostMarker
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPackedPost
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostContent
+import io.element.android.libraries.matrix.api.spiral.posts.SpiralPostOpening
 import io.element.android.libraries.matrix.api.spiral.posts.SpiralThreadReadException
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
+import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.matrix.test.spiral.posts.FakeSpiralPostArtifacts
 import io.element.android.libraries.matrix.test.spiral.posts.aSpiralAppManifest
 import io.element.android.tests.testutils.FakeLifecycleOwner
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
@@ -56,6 +59,24 @@ class SpiralDraftPresenterTest {
 
     private lateinit var actions: SpiralDraftActions
 
+    // Rust's answer for a draft with the room's encryption, as a test sets it (rings-and-clear-posts-1.0.5 § B2)
+    private var opening = SpiralPostOpening.Opens
+    private var rule: (Boolean, Boolean?) -> SpiralPostOpening = { _, _ -> opening }
+    private val postRules = FakeSpiralPostArtifacts(openingResult = { cameInClear, isEncrypted -> rule(cameInClear, isEncrypted) })
+
+    // Rust's table, faked, for the tests that change the room's encryption: what came in the clear opens only while it isn't encrypted
+    private val table: (Boolean, Boolean?) -> SpiralPostOpening = { cameInClear, isEncrypted ->
+        when {
+            !cameInClear -> SpiralPostOpening.Opens
+            isEncrypted == null -> SpiralPostOpening.RoomNotKnown
+            isEncrypted -> SpiralPostOpening.SentInClear
+            else -> SpiralPostOpening.Opens
+        }
+    }
+
+    // The room of the card made last
+    private lateinit var room: FakeBaseRoom
+
     /** The card on its thread's screen, shown unless the test moves [screen]. */
     private suspend fun SpiralDraftPresenter.test(
         screen: FakeLifecycleOwner = FakeLifecycleOwner(Lifecycle.State.RESUMED),
@@ -64,12 +85,16 @@ class SpiralDraftPresenterTest {
 
     private fun TestScope.createSpiralDraftPresenter(
         verdict: SpiralDraftVerdict = sendable,
+        verdictOf: (suspend () -> SpiralDraftVerdict)? = null,
         read: suspend () -> Result<SpiralLivePostMarker?> = { Result.success(null) },
         outcome: suspend () -> SpiralDraftOutcome = { SpiralDraftOutcome.Failed },
+        isEncrypted: Boolean? = false,
+        cameInClear: Boolean = false,
     ): SpiralDraftPresenter {
-        val verdicts = FakeSpiralDraftVerdicts(verdictResult = { verdict })
+        val verdicts = FakeSpiralDraftVerdicts(verdictResult = { verdictOf?.invoke() ?: verdict })
+        room = FakeBaseRoom(roomCoroutineScope = backgroundScope, initialRoomInfo = aRoomInfo().copy(isEncrypted = isEncrypted))
         actions = SpiralDraftActions(
-            room = FakeBaseRoom(roomCoroutineScope = backgroundScope),
+            room = room,
             verdicts = verdicts,
             publishing = FakeSpiralDraftPublishing(livePostResult = { read() }, publishResult = { _, to, asNew, _ ->
                 publishes += to.update to asNew
@@ -78,8 +103,35 @@ class SpiralDraftPresenterTest {
             openedThreads = DefaultSpiralOpenedThreads(),
             prompts = prompts,
             snackbarDispatcher = SnackbarDispatcher(),
+            postRules = postRules,
         )
-        return SpiralDraftPresenter(SpiralDraftContent(title = "Poll", version = 2, plainBody = "", draft = draft), verdicts, actions, prompts)
+        val shown = draft.copy(cameInClear = cameInClear)
+        return SpiralDraftPresenter(
+            SpiralDraftContent(title = "Poll", version = 2, plainBody = "", draft = shown, cameInClear = cameInClear),
+            verdicts,
+            actions,
+            prompts,
+        )
+    }
+
+    @Test
+    fun `a file not read now is read again on Retry, waiting at the card's size meanwhile`() = runTest {
+        val second = CompletableDeferred<SpiralDraftVerdict>()
+        var asked = 0
+        createSpiralDraftPresenter(verdictOf = {
+            asked++
+            if (asked == 1) SpiralDraftVerdict.Unavailable else second.await()
+        }).test {
+            val unavailable = consumeItemsUntilPredicate { it.verdict == SpiralDraftCardState.Verdict.Unavailable }.last()
+            assertThat(unavailable.preview).isNull()
+            unavailable.eventSink(SpiralDraftCardEvent.RetryRead)
+            assertThat(consumeItemsUntilPredicate { it.verdict != SpiralDraftCardState.Verdict.Unavailable }.last().verdict)
+                .isEqualTo(SpiralDraftCardState.Verdict.Checking)
+            second.complete(sendable)
+            assertThat(consumeItemsUntilPredicate { it.verdict == SpiralDraftCardState.Verdict.Sendable }.last().preview).isNotNull()
+            assertThat(asked).isEqualTo(2)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test
@@ -89,12 +141,75 @@ class SpiralDraftPresenterTest {
             SpiralDraftVerdict.TooLarge to SpiralDraftCardState.Verdict.TooLarge,
             SpiralDraftVerdict.BadDigest to SpiralDraftCardState.Verdict.BadDigest,
             SpiralDraftVerdict.Failed to SpiralDraftCardState.Verdict.Failed,
+            SpiralDraftVerdict.FileGone to SpiralDraftCardState.Verdict.FileGone,
+            SpiralDraftVerdict.Unavailable to SpiralDraftCardState.Verdict.Unavailable,
         ).forEach { (verdict, shown) ->
             createSpiralDraftPresenter(verdict = verdict).test {
                 assertThat(awaitItem().verdict).isEqualTo(SpiralDraftCardState.Verdict.Checking)
                 assertThat(consumeItemsUntilPredicate { it.verdict != SpiralDraftCardState.Verdict.Checking }.last().verdict).isEqualTo(shown)
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+    }
+
+    @Test
+    fun `a draft that came in the clear, in an encrypted room, says it wasn't opened and has no preview`() = runTest {
+        opening = SpiralPostOpening.SentInClear
+        createSpiralDraftPresenter().test {
+            val state = consumeItemsUntilPredicate { it.verdict != SpiralDraftCardState.Verdict.Checking }.last()
+            assertThat(state.verdict).isEqualTo(SpiralDraftCardState.Verdict.SentInClear)
+            assertThat(state.preview).isNull()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a draft that came in the clear loses its preview and Send the moment its room is encrypted`() = runTest {
+        rule = table
+        createSpiralDraftPresenter(cameInClear = true, isEncrypted = false).test {
+            val sendable = consumeItemsUntilPredicate { it.verdict == SpiralDraftCardState.Verdict.Sendable }.last()
+            assertThat(sendable.preview).isNotNull()
+            room.givenRoomInfo(room.roomInfoFlow.value.copy(isEncrypted = true))
+            val shut = consumeItemsUntilPredicate { it.verdict == SpiralDraftCardState.Verdict.SentInClear }.last()
+            assertThat(shut.preview).isNull()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a draft that came in the clear gets its preview once its room is known not to be encrypted`() = runTest {
+        rule = table
+        createSpiralDraftPresenter(cameInClear = true, isEncrypted = null).test {
+            advanceUntilIdle()
+            assertThat(expectMostRecentItem().preview).isNull()
+            room.givenRoomInfo(room.roomInfoFlow.value.copy(isEncrypted = false))
+            val sendable = consumeItemsUntilPredicate { it.verdict == SpiralDraftCardState.Verdict.Sendable }.last()
+            assertThat(sendable.preview?.cameInClear).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a failure of the SDK's answer is no preview and no Send`() = runTest {
+        rule = { _, _ -> error("panicked") }
+        createSpiralDraftPresenter().test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertThat(state.verdict).isEqualTo(SpiralDraftCardState.Verdict.Checking)
+            assertThat(state.preview).isNull()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a draft stays checking while the room's encryption isn't known, with no preview`() = runTest {
+        opening = SpiralPostOpening.RoomNotKnown
+        createSpiralDraftPresenter().test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertThat(state.verdict).isEqualTo(SpiralDraftCardState.Verdict.Checking)
+            assertThat(state.preview).isNull()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 

@@ -9,6 +9,8 @@
 package io.element.android.features.securebackup.impl.setup
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
@@ -18,6 +20,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.features.securebackup.impl.R
 import io.element.android.libraries.architecture.NodeInputs
+import io.element.android.libraries.architecture.appyx.launchMolecule
 import io.element.android.libraries.architecture.inputs
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
@@ -39,9 +42,13 @@ class SecureBackupSetupNode(
 
     private val presenter = presenterFactory.create(inputs.isChangeRecoveryKeyUserStory)
 
+    // AGENT-PLATFORM: the key lives as long as this screen, not as long as it is drawn: a share or a chat over it would lose a key that is
+    // already the account's and that nobody has saved
+    private val stateFlow = launchMolecule { presenter.present() }
+
     @Composable
     override fun View(modifier: Modifier) {
-        val state = presenter.present()
+        val state by stateFlow.collectAsState()
         SecureBackupSetupView(
             state = state,
             onSuccess = {

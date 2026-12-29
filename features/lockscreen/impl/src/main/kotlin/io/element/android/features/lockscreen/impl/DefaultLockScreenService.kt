@@ -48,6 +48,8 @@ class DefaultLockScreenService(
 ) : LockScreenService {
     private val _lockState = MutableStateFlow<LockScreenLockState>(LockScreenLockState.Unlocked)
     override val lockState: StateFlow<LockScreenLockState> = _lockState
+    private val _isLockStateKnown = MutableStateFlow(false) // AGENT-PLATFORM
+    override val isLockStateKnown: StateFlow<Boolean> = _isLockStateKnown // AGENT-PLATFORM
 
     private var lockJob: Job? = null
 
@@ -69,7 +71,8 @@ class DefaultLockScreenService(
                 }
             }
         })
-        coroutineScope.lockIfNeeded()
+        // AGENT-PLATFORM: known once the first check locked, or found no PIN; a check that failed says nothing
+        coroutineScope.lockIfNeeded().invokeOnCompletion { failure -> if (failure == null) _isLockStateKnown.value = true }
         observeAppForegroundState()
         observeSessionsState()
     }

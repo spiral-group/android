@@ -8,13 +8,17 @@ package io.element.android.features.spiralcall.impl.registry
 
 import io.element.android.features.spiralcall.core.CallMedia
 import io.element.android.features.spiralcall.core.CallScope
+import io.element.android.features.spiralcall.core.CallVoiceLevels
 import io.element.android.features.spiralcall.core.Slots
+import io.element.android.features.spiralcall.impl.agentcenter.CallAssistantControls
 import io.element.android.features.spiralcall.impl.session.CallSession
 import io.element.android.features.spiralcall.impl.session.CallSessionState
+import io.element.android.features.spiralcall.impl.session.CallTranslationControls
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -82,6 +86,16 @@ interface CallRegistry {
 
     /** The calls that have a session, by id, the ended ones too until their teardown is over. */
     val calls: StateFlow<Map<String, CallSnapshot>>
+
+    /**
+     * The calls a new one in [roomId] would end at this moment, by id, in this order: the one that is on, the one held behind it, one
+     * answered or still opening for its start. None in the room of one of them, which it opens or swaps in ([start]), and none under a
+     * phone call, where it is refused. From any thread.
+     */
+    fun endedByStart(sessionId: SessionId, roomId: RoomId): List<String>
+
+    /** [endedByStart] now, and each time it is another: a call ended, came or was swapped. */
+    fun followEndedByStart(sessionId: SessionId, roomId: RoomId): Flow<List<String>>
 
     /**
      * The last calls whose teardown is over, by id, each as it ended: a call whose end and teardown both fall between two frames
@@ -189,6 +203,22 @@ interface CallRegistry {
     /** A screen reader reads call [id]'s screen: its group stage holds still on its person while [held] (W7 § 4.9). */
     fun holdStage(id: String, held: Boolean) {
         session(id)?.holdStage(held)
+    }
+
+    /** What call [id]'s screen does with its translation; null once the call has ended. */
+    fun translationOf(id: String): CallTranslationControls? = session(id)
+
+    /** What call [id]'s screen asks of its assistants; null once the call has ended, and in a call that shows none. */
+    fun assistantsOf(id: String): CallAssistantControls? = session(id)?.assistantControls
+
+    /**
+     * The voices of call [id] for its drawings, from any thread; silence while it has no session, before one and after it. One object for
+     * a drawing's whole life: the session is looked up at each read.
+     */
+    fun voiceLevelsOf(id: String): CallVoiceLevels = object : CallVoiceLevels {
+        override fun levelOf(userId: String): Double = session(id)?.voiceLevels?.levelOf(userId) ?: 0.0
+
+        override val loudest: Double get() = session(id)?.voiceLevels?.loudest ?: 0.0
     }
 
     /** The ring of [eventId] showing now, or kept, if any. */

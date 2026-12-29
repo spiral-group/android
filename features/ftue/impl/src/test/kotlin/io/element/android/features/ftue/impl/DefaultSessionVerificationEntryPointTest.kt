@@ -17,6 +17,7 @@ import io.element.android.features.ftue.impl.sessionverification.FtueSessionVeri
 import io.element.android.features.logout.api.direct.aDirectLogoutState
 import io.element.android.features.securebackup.api.SecureBackupEntryPoint
 import io.element.android.features.verifysession.api.OutgoingVerificationEntryPoint
+import io.element.android.libraries.matrix.test.verification.FakeSessionVerificationService
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.node.TestParentNode
 import kotlinx.coroutines.test.runTest
@@ -55,6 +56,7 @@ class DefaultSessionVerificationEntryPointTest {
                 },
                 directLogoutPresenter = { aDirectLogoutState() },
                 directLogoutView = {},
+                sessionVerificationService = FakeSessionVerificationService(), // AGENT-PLATFORM
             )
         }
         val callback = object : SessionVerificationEntryPoint.Callback {

@@ -10,20 +10,31 @@
 
 package io.element.android.features.securebackup.impl.enter
 
+import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
-import io.element.android.features.securebackup.impl.setup.views.aFormattedRecoveryKey
+import com.google.common.truth.Truth.assertThat
+import io.element.android.features.securebackup.impl.R
+import io.element.android.features.securebackup.impl.setup.views.A_FORMATTED_RECOVERY_KEY
 import io.element.android.libraries.architecture.AsyncAction
+import io.element.android.libraries.matrix.api.encryption.RecoveryKeyException
+import io.element.android.libraries.spiral.strings.SpiralStrings
+import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EventsRecorder
+import io.element.android.tests.testutils.assertNoNodeWithText
 import io.element.android.tests.testutils.clickOn
 import io.element.android.tests.testutils.ensureCalledOnce
 import io.element.android.tests.testutils.pressBack
@@ -67,24 +78,47 @@ class SecureBackupEnterRecoveryKeyViewTest : RobolectricTest() {
         recorder.assertSingle(SecureBackupEnterRecoveryKeyEvent.Submit)
     }
 
+    // AGENT-PLATFORM: without a network the page said «Wrong recovery key» (the staging walk, 2026-12-24)
     @Test
-    fun `entering a char emits the expected event`() = runAndroidComposeUiTest {
-        val recorder = EventsRecorder<SecureBackupEnterRecoveryKeyEvent>()
-        val keyValue = aFormattedRecoveryKey()
-        setSecureBackupEnterRecoveryKeyView(
-            aSecureBackupEnterRecoveryKeyState(isSubmitEnabled = true, eventSink = recorder),
+    fun `only a key that was refused is called wrong`() = runAndroidComposeUiTest {
+        val cases = listOf(
+            RecoveryKeyException.KeyRefused() to (R.string.screen_recovery_key_confirm_error_title to R.string.screen_recovery_key_confirm_error_content),
+            RecoveryKeyException.NotDone() to (CommonStrings.common_something_went_wrong to SpiralStrings.screen_recovery_key_unknown_description_spiral),
+            Exception("Anything else") to (CommonStrings.common_something_went_wrong to SpiralStrings.screen_recovery_key_unknown_description_spiral),
         )
-        onNodeWithText(keyValue).performTextInput("X")
-        recorder.assertSingle(
-            SecureBackupEnterRecoveryKeyEvent.OnRecoveryKeyChange("X$keyValue")
-        )
+        var error by mutableStateOf<Throwable>(cases.first().first)
+        setContent {
+            SecureBackupEnterRecoveryKeyView(
+                state = aSecureBackupEnterRecoveryKeyState(submitAction = AsyncAction.Failure(error)),
+                onSuccess = {},
+                onBackClick = {},
+            )
+        }
+        val context: Context = activity!!
+        for ((next, words) in cases) {
+            error = next
+            waitForIdle()
+            onNodeWithText(context.getString(words.first)).assertExists()
+            onNodeWithText(context.getString(words.second)).assertExists()
+        }
+        assertNoNodeWithText(R.string.screen_recovery_key_confirm_error_title)
+    }
+
+    @Test
+    fun `entering a char updates the recovery key`() = runAndroidComposeUiTest {
+        val recorder = EventsRecorder<SecureBackupEnterRecoveryKeyEvent>(expectEvents = false)
+        val keyValue = A_FORMATTED_RECOVERY_KEY
+        val state = aSecureBackupEnterRecoveryKeyState(isSubmitEnabled = true, eventSink = recorder)
+        setSecureBackupEnterRecoveryKeyView(state)
+        onNodeWithTag(TestTags.recoveryKey.value).performTextInput("X")
+        assertThat(state.recoveryKey.text.toString()).isEqualTo("${keyValue}X")
     }
 
     @Test
     @Config(qualifiers = "h1024dp")
     fun `toggling the visibility of the textfield changes it`() = runAndroidComposeUiTest {
         val recorder = EventsRecorder<SecureBackupEnterRecoveryKeyEvent>()
-        val keyValue = aFormattedRecoveryKey()
+        val keyValue = A_FORMATTED_RECOVERY_KEY
         setSecureBackupEnterRecoveryKeyView(aSecureBackupEnterRecoveryKeyState(isSubmitEnabled = true, eventSink = recorder))
 
         // Initially, the text field should be visible
@@ -100,11 +134,10 @@ class SecureBackupEnterRecoveryKeyViewTest : RobolectricTest() {
     @Test
     fun `validating from keyboard emits the expected event`() = runAndroidComposeUiTest {
         val recorder = EventsRecorder<SecureBackupEnterRecoveryKeyEvent>()
-        val keyValue = aFormattedRecoveryKey()
         setSecureBackupEnterRecoveryKeyView(
             aSecureBackupEnterRecoveryKeyState(isSubmitEnabled = true, eventSink = recorder),
         )
-        onNodeWithText(keyValue).performImeAction()
+        onNodeWithTag(TestTags.recoveryKey.value).performImeAction()
         recorder.assertSingle(SecureBackupEnterRecoveryKeyEvent.Submit)
     }
 

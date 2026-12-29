@@ -49,6 +49,9 @@ data class TimelineState(
     val readProgress: SpiralReadProgress?, // AGENT-PLATFORM: ticks and Seen by (W3 § 4)
     // AGENT-PLATFORM: here, not in TimelineRoomInfo, which every row takes: a typing change recomposes only the header (A15 § 10.2)
     val typingNotificationState: TypingNotificationState,
+    // Multiplier applied to the timeline text. 1f is the regular app size.
+    val timelineFontScale: Float,
+    val areTimelineAnimationsEnabled: Boolean,
     val eventSink: (TimelineEvent) -> Unit,
 ) {
     private val lastTimelineEvent = timelineItems.firstOrNull { it is TimelineItem.Event } as? TimelineItem.Event
@@ -82,7 +85,8 @@ sealed interface FocusRequestState {
             is Requested -> eventId
             is Loading -> eventId
             is Success -> eventId
-            else -> null
+            None,
+            is Failure -> null
         }
     }
 }
@@ -125,7 +129,8 @@ fun TimelineState.isSelected(item: TimelineItem): Boolean {
     val selection = selectionState as? SelectionState.Active ?: return false
     return when (item) {
         is TimelineItem.Event -> selection.selectedEventIds.contains(item.eventId)
-        else -> false
+        is TimelineItem.Virtual,
+        is TimelineItem.GroupedEvents -> false
     }
 }
 
@@ -136,7 +141,8 @@ fun TimelineState.canSelect(item: TimelineItem): Boolean {
     val selection = selectionState as? SelectionState.Active ?: return false
     return when (item) {
         is TimelineItem.Event -> selection.action.canApplyTo(item)
-        else -> false
+        is TimelineItem.Virtual,
+        is TimelineItem.GroupedEvents -> false
     }
 }
 

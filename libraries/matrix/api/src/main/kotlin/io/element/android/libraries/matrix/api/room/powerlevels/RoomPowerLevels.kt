@@ -25,6 +25,8 @@ data class RoomPowerLevels(
      */
     val values: RoomPowerLevelsValues,
     private val users: ImmutableMap<UserId, Long>,
+    // AGENT-PLATFORM: Rust's own answer (ruma's `user_can_invite`, creators counted), so no Kotlin copy of the rule; false when not told
+    val canOwnUserInvite: Boolean = false,
 ) {
     /**
      * Returns the power level of the user in the room.

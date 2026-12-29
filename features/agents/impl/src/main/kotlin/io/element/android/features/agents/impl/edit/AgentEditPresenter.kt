@@ -33,6 +33,7 @@ import io.element.android.libraries.agents.api.model.AgentId
 import io.element.android.libraries.agents.api.model.AvatarEdit
 import io.element.android.libraries.agents.api.model.EditSchema
 import io.element.android.libraries.agents.api.model.TextBounds
+import io.element.android.libraries.androidutils.file.OutgoingFiles
 import io.element.android.libraries.androidutils.file.TemporaryUriDeleter
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
@@ -44,7 +45,6 @@ import io.element.android.libraries.matrix.ui.media.AvatarAction
 import io.element.android.libraries.mediapickers.api.PickerProvider
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProvider
 import io.element.android.libraries.mediaupload.api.MediaPreProcessor
-import io.element.android.libraries.mediaupload.api.readBytesAndDelete
 import io.element.android.libraries.permissions.api.PermissionsEvent
 import io.element.android.libraries.permissions.api.PermissionsPresenter
 import kotlinx.collections.immutable.toImmutableList
@@ -64,6 +64,7 @@ class AgentEditPresenter(
     private val pickerProvider: PickerProvider,
     private val mediaPreProcessor: MediaPreProcessor,
     private val temporaryUriDeleter: TemporaryUriDeleter,
+    private val outgoingFiles: OutgoingFiles,
     private val mediaOptimizationConfigProvider: MediaOptimizationConfigProvider,
     permissionsPresenterFactory: PermissionsPresenter.Factory,
 ) : Presenter<AgentEditState> {
@@ -209,13 +210,19 @@ class AgentEditPresenter(
 
     /** The picture made small and sent to the homeserver; `null` when that failed. */
     private suspend fun upload(uri: String): String? = runCatchingExceptions {
-        val processed = mediaPreProcessor.process(
-            uri = uri.toUri(),
-            mimeType = MimeTypes.Jpeg,
-            deleteOriginal = false,
-            mediaOptimizationConfig = mediaOptimizationConfigProvider.get(),
-        ).getOrThrow()
-        matrixClient.uploadMedia(MimeTypes.Jpeg, processed.readBytesAndDelete()).getOrThrow()
+        // Everything the pre-processor makes goes into this directory, deleted whatever happens
+        val directory = outgoingFiles.newDirectory()
+        try {
+            val processed = mediaPreProcessor.process(
+                uri = uri.toUri(),
+                mimeType = MimeTypes.Jpeg,
+                into = directory,
+                mediaOptimizationConfig = mediaOptimizationConfigProvider.get(),
+            ).getOrThrow()
+            matrixClient.uploadMedia(MimeTypes.Jpeg, processed.file.readBytes()).getOrThrow()
+        } finally {
+            directory.delete()
+        }
     }.onFailure { Timber.w(it, "Couldn't upload the agent's picture") }.getOrNull()
 }
 

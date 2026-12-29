@@ -9,17 +9,20 @@
 package io.element.android.libraries.agentplatform.api.rest
 
 import io.element.android.libraries.agentplatform.api.AgentPlatformResult
+import io.element.android.libraries.agentplatform.api.NullableBody
 import io.element.android.libraries.agentplatform.api.Operation
 import io.element.android.libraries.agentplatform.api.model.SessionControlsCatalogResponse
 import io.element.android.libraries.agentplatform.api.model.SessionControlsResponse
 import io.element.android.libraries.agentplatform.api.model.SetControlRequest
 import io.element.android.libraries.agentplatform.api.model.SetControlResponse
-import io.element.android.libraries.agentplatform.api.model.VoiceLanguagesResponse
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Streaming
 
 /**
  * The platform's `session-controls` operations.
@@ -47,6 +50,18 @@ interface SessionControlsApi {
     ): AgentPlatformResult<SessionControlsResponse>
 
     /**
+     * [getSessionControls] with its bodies as they are on the wire.
+     *
+     * @param sessionId Voice session id
+     */
+    @Operation("sessionControls.getSessionControls")
+    @NullableBody
+    @GET("api/v1/voice-sessions/{session_id}/controls")
+    suspend fun getSessionControlsRaw(
+        @Path("session_id") sessionId: String,
+    ): AgentPlatformResult<ResponseBody?>
+
+    /**
      * @param sessionId Voice session id
      * @param control Control kind tag: translation, recording, summary or conversation
      */
@@ -57,6 +72,21 @@ interface SessionControlsApi {
         @Path("control") control: String,
         @Body body: SetControlRequest,
     ): AgentPlatformResult<SetControlResponse>
+
+    /**
+     * [putSessionControl] with its bodies as they are on the wire.
+     *
+     * @param sessionId Voice session id
+     * @param control Control kind tag: translation, recording, summary or conversation
+     */
+    @Operation("sessionControls.putSessionControl")
+    @NullableBody
+    @PUT("api/v1/voice-sessions/{session_id}/controls/{control}")
+    suspend fun putSessionControlRaw(
+        @Path("session_id") sessionId: String,
+        @Path("control") control: String,
+        @Body body: RequestBody,
+    ): AgentPlatformResult<ResponseBody?>
 
     /**
      * @param sessionId Voice session id
@@ -75,6 +105,7 @@ interface SessionControlsApi {
      * names.
      */
     @Operation("sessionControls.getVoiceLanguages")
+    @Streaming
     @GET("api/v1/voice/languages")
-    suspend fun getVoiceLanguages(): AgentPlatformResult<VoiceLanguagesResponse>
+    suspend fun getVoiceLanguages(): AgentPlatformResult<ResponseBody>
 }

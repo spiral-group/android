@@ -56,8 +56,8 @@ import java.util.UUID
  * [model]'s, which outlives the page's composition while another page covers it. Opened from a list the post shows at once and is read
  * again; from a link it is read first. A failed read shows its error with Retry, never an empty page.
  *
- * Comments are sent once by their key through the store, in the session: leaving the page stops none. The field's text is the page's,
- * kept across a rotation, not a draft.
+ * Comments are sent once by their key through the store, in the session: leaving the page stops none. The field's text is
+ * the post's draft ([FeedCommentDrafts]), which outlives the page.
  */
 class FeedPostPagePresenter(
     private val model: FeedPostModel,
@@ -82,8 +82,7 @@ class FeedPostPagePresenter(
         val ignored by matrixClient.ignoredUsersFlow.collectAsState()
         val line by store.syncLine.collectAsState()
         var revealed by remember { mutableStateOf(persistentSetOf<String>()) }
-        var text by rememberSaveable { mutableStateOf("") }
-        var replyToId by rememberSaveable { mutableStateOf<String?>(null) }
+        val draft = model.draft
         // Scrolled to once: a later read of the comments doesn't move the person's place
         var focused by rememberSaveable { mutableStateOf(focusedCommentId) }
         val progress by model.progress.collectAsState()
@@ -139,13 +138,12 @@ class FeedPostPagePresenter(
         }
 
         fun send() {
-            if (!canComment || !FeedTextKind.Comment.isPostable(FeedText.length(text))) return
-            val sent = text
-            val replyTo = commentList?.comments?.firstOrNull { it.id == replyToId }
+            val sent = model.draft
+            if (!canComment || !FeedTextKind.Comment.isPostable(FeedText.length(sent.text))) return
+            val replyTo = commentList?.comments?.firstOrNull { it.id == sent.replyToId }
             // The field clears at once: a second tap has nothing to send.
-            text = ""
-            replyToId = null
-            model.sendComment(sent, replyTo, key = UUID.randomUUID().toString())
+            model.draft = FeedCommentDraft()
+            model.sendComment(sent.text, replyTo, key = UUID.randomUUID().toString())
         }
 
         fun handleEvent(event: FeedPostEvent) {
@@ -173,16 +171,16 @@ class FeedPostPagePresenter(
                 FeedPostEvent.DismissDialog -> model.dismissDialog()
                 FeedPostEvent.LoadMoreComments -> model.comments.loadMore(asked = true)
                 FeedPostEvent.RetryComments -> model.comments.retryFirst()
-                is FeedPostEvent.TextChanged -> text = event.text
+                is FeedPostEvent.TextChanged -> model.draft = model.draft.copy(text = event.text)
                 FeedPostEvent.Send -> send()
-                is FeedPostEvent.ReplyTo -> replyToId = event.commentId
-                FeedPostEvent.CancelReply -> replyToId = null
+                is FeedPostEvent.ReplyTo -> model.draft = model.draft.copy(replyToId = event.commentId)
+                FeedPostEvent.CancelReply -> model.draft = model.draft.copy(replyToId = null)
                 FeedPostEvent.FocusedCommentShown -> focused = null
                 is FeedPostEvent.RevealComment -> revealed = revealed.adding(event.commentId)
                 is FeedPostEvent.DeleteComment -> model.askToDeleteComment(event.commentId)
                 is FeedPostEvent.ConfirmDeleteComment -> model.deleteComment(event.commentId) {
                     // A reply to it has nothing to answer any more.
-                    if (replyToId == event.commentId) replyToId = null
+                    if (model.draft.replyToId == event.commentId) model.draft = model.draft.copy(replyToId = null)
                 }
                 is FeedPostEvent.RetryComment -> model.retryComment(event.key)
                 is FeedPostEvent.DiscardComment -> model.discardComment(event.key)
@@ -204,8 +202,8 @@ class FeedPostPagePresenter(
         // next page or a re-read
         val isFocusAbsent = focused != null && comments is FeedCommentsContent.Shown && shownComments.none { it.id == focused }
         LaunchedEffect(isFocusAbsent) { if (isFocusAbsent) focused = null }
-        val replyTo = shownComments.firstOrNull { it.id == replyToId }?.takeIf { hasField }
-        val length = FeedText.length(text)
+        val replyTo = shownComments.firstOrNull { it.id == draft.replyToId }?.takeIf { hasField }
+        val length = FeedText.length(draft.text)
         return FeedPostPageState(
             content = content,
             banner = bannerKind?.let { FeedPostBanner(it, statement) },
@@ -218,7 +216,7 @@ class FeedPostPagePresenter(
             more = if (comments is FeedCommentsContent.Shown) bottomRowOf(pager.first, pager.more) else FeedMoreRow.Exhausted,
             field = if (hasField) {
                 FeedCommentField(
-                    text = text,
+                    text = draft.text,
                     replyTo = replyTo,
                     counter = FeedTextKind.Comment.counter(length),
                     canSend = FeedTextKind.Comment.isPostable(length),

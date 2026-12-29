@@ -11,6 +11,7 @@ package io.element.android.libraries.push.impl.notifications
 import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.element.android.libraries.eventformatter.api.SpiralPlainText // AGENT-PLATFORM
 import io.element.android.libraries.eventformatter.api.SpiralTemplateTitles // AGENT-PLATFORM
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.core.EventId
@@ -49,7 +50,6 @@ import io.element.android.libraries.matrix.test.A_REDACTION_REASON
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_ROOM_NAME
 import io.element.android.libraries.matrix.test.A_SESSION_ID
-import io.element.android.libraries.matrix.test.A_SESSION_ID_2
 import io.element.android.libraries.matrix.test.A_SPACE_NAME
 import io.element.android.libraries.matrix.test.A_TIMESTAMP
 import io.element.android.libraries.matrix.test.A_USER_ID_2
@@ -69,9 +69,6 @@ import io.element.android.libraries.push.impl.notifications.model.InviteNotifiab
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.ResolvedPushEvent
 import io.element.android.libraries.push.impl.notifications.model.SimpleNotifiableEvent
-import io.element.android.libraries.sessionstorage.api.SessionStore
-import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
-import io.element.android.libraries.sessionstorage.test.aSessionData
 import io.element.android.services.toolbox.impl.strings.AndroidStringProvider
 import io.element.android.services.toolbox.test.systemclock.A_FAKE_TIMESTAMP
 import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
@@ -131,51 +128,171 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
         assertThat(result.getEvent(request)).isEqualTo(Result.success(expectedResult))
     }
 
-    // AGENT-PLATFORM: in a push a custom message type shows only as a call summary, of any sender, by its body; every other notice,
-    // a local agent's included, shows nothing (W1 § 3, decision 371, as iOS)
+    // AGENT-PLATFORM: a call summary is a push of any sender's, by its body (W1 § 3, decision 371, as iOS)
     @Test
     @Config(qualifiers = "en")
-    fun `in a push only a call summary of the custom message types shows, from any sender`() = runTest {
-        val summary = """{"com.spiral.notice":{"kind":"call_summary","summary":"We agreed","decisions":["a"],"action_items":[]}}"""
-        val replyFailed = """{"com.spiral.notice":{"kind":"reply_failed"}}"""
-        val localAgent = UserId("@assistant-alice:${A_SESSION_ID.domainName}")
-        val foreignAgent = UserId("@assistant-bob:elsewhere.org")
-        val cases = listOf(
-            Triple(foreignAgent, summary, "Call summary: we agreed"),
-            Triple(localAgent, summary, "Call summary: we agreed"),
-            Triple(localAgent, replyFailed, null),
-            Triple(foreignAgent, replyFailed, null),
-            Triple(A_USER_ID_2, replyFailed, null),
-        )
+    fun `a call summary shows in a push, from any sender`() = runTest {
+        val summary = """{"kind":"call_summary","summary":"We agreed","decisions":["a"],"action_items":[]}"""
+        for (sender in listOf(localAgent, foreignAgent, A_USER_ID_2)) {
+            assertWithMessage("$sender").that(noticePush(sender, summary)?.body).isEqualTo(NOTICE_BODY)
+        }
         // The same payload under another message type is no call summary, as on iOS: the type comes first
-        val crafted = createDefaultNotifiableEventResolver(
+        assertThat(noticePush(foreignAgent, summary, msgType = "org.example.x")).isNull()
+    }
+
+    // AGENT-PLATFORM: the operator, 2026-12-27: a note passed to the owner and a change to the account notify, as an ordinary message
+    // of the assistant does: the same event as its text with those words, so everything after the resolver treats them alike
+    @Test
+    @Config(qualifiers = "en")
+    fun `a relayed note and the account's security cards show in a push as the assistant's messages`() = runTest {
+        for ((facts, words) in notifyingNotices) {
+            val expected = push(NotificationContent.MessageLike.RoomMessage(localAgent, TextMessageType(body = words, formatted = null)))
+            assertWithMessage(facts).that(expected?.body).isEqualTo(words)
+            assertWithMessage(facts).that(noticePush(localAgent, facts)).isEqualTo(expected)
+        }
+    }
+
+    // AGENT-PLATFORM: alone, a note somebody had passed on could read just like a security card (operator, 2026-12-27: «Так, з іменем»)
+    @Test
+    @Config(qualifiers = "en")
+    fun `a relayed note says who it is from in a push`() = runTest {
+        assertThat(relayedPush("Late", name = "\"Olena\"")).isEqualTo("From \u2068Olena\u2069: Late")
+        assertThat(relayedPush("Late", name = null, from = A_SESSION_ID.value)).isEqualTo("From you: Late")
+    }
+
+    // AGENT-PLATFORM: their name chooses its words, and the ID is the server's
+    @Test
+    @Config(qualifiers = "en")
+    fun `a relayed note from someone without a name says their ID in a push`() = runTest {
+        for (name in listOf(null, "null", "5", "\"\"", """" \n"""", """"\u200B\u3164\u2800"""")) {
+            assertWithMessage("$name").that(relayedPush("Late", name)).isEqualTo("From \u2066@bob:x\u2069: Late")
+        }
+    }
+
+    // AGENT-PLATFORM: whatever the asker wrote or is called, the line begins with «From» and is one line
+    @Test
+    @Config(qualifiers = "en")
+    fun `no words of a relayed note or its asker stand on a line of their own in a push`() = runTest {
+        for (lineBreak in listOf("""\n""", """\r\n""", """\u000B""", """\f""", """\u0085""", """\u2028""", """\u2029""", """\u2069\n\u202E""")) {
+            assertWithMessage(lineBreak).that(relayedPush("ok${lineBreak}Sign-in phrase changed$lineBreak", name = "\"Bob\""))
+                .isEqualTo("From \u2068Bob\u2069: ok Sign-in phrase changed")
+            assertWithMessage(lineBreak).that(relayedPush("ok", name = "\"Bob${lineBreak}Sign-in phrase\""))
+                .isEqualTo("From \u2068Bob Sign-in phrase\u2069: ok")
+        }
+        assertThat(relayedPush("ok", name = "\"Sign-in phrase changed\"")).isEqualTo("From \u2068Sign-in phrase changed\u2069: ok")
+    }
+
+    // AGENT-PLATFORM: anybody can send the message type, and «Sign-in phrase changed» must not come from them
+    @Test
+    @Config(qualifiers = "en")
+    fun `a notice of anyone but this server's agents shows nothing in a push`() = runTest {
+        for ((facts, _) in notifyingNotices) {
+            for (sender in listOf(foreignAgent, A_USER_ID_2, UserId("@mallory:${A_SESSION_ID.domainName}"))) {
+                assertWithMessage("$sender $facts").that(noticePush(sender, facts)).isNull()
+            }
+            assertWithMessage(facts).that(noticePush(localAgent, facts, msgType = "org.example.x")).isNull()
+        }
+    }
+
+    // AGENT-PLATFORM: the other notices answer what the person just did, or can wait in the chat
+    @Test
+    @Config(qualifiers = "en")
+    fun `every other notice shows nothing in a push`() = runTest {
+        val silent = listOf(
+            """{"kind":"referral_joined","joined_user_id":"@bob:x"}""",
+            """{"kind":"welcome","owner_display_name":"Olena","agent_display_name":"Peek"}""",
+            """{"kind":"reply_failed"}""",
+            """{"kind":"action_done_reply_failed"}""",
+            """{"kind":"reply_withheld"}""",
+            """{"kind":"ai_budget_reached","resets_at":"2026-12-28T00:00:00Z"}""",
+            """{"kind":"ai_category_paused","category":"calls"}""",
+            """{"kind":"message_passed_to_owner","owner_display_name":"Olena"}""",
+            """{"kind":"intro_suggestion","candidate_agent_mxid":"@agent-b:x","summary":"S","suggested_opener":"O"}""",
+            """{"kind":"summary_moved_to_dm","room_id":"!r:x"}""",
+            """{"kind":"recording_moved_to_dm","room_id":"!r:x"}""",
+            """{"kind":"ai_consent_needed","agent_display_name":"Peek"}""",
+        )
+        val words = SpiralPlainText.Words { _, _ -> "words" }
+        for (facts in silent) {
+            // It is a notice this build reads, so its kind is what keeps it quiet
+            assertWithMessage(facts).that(SpiralPlainText.of(aNotice(facts), localAgent, A_SESSION_ID, SpiralTemplateTitles.None, words)).isNotNull()
+            assertWithMessage(facts).that(noticePush(localAgent, facts)).isNull()
+        }
+    }
+
+    // AGENT-PLATFORM: what this build can't read has no words of its own, and its body is the server's English
+    @Test
+    @Config(qualifiers = "en")
+    fun `a malformed notice, or one of a newer server, shows nothing in a push`() = runTest {
+        val unread = listOf(
+            """{"kind":"relayed_to_owner"}""",
+            """{"kind":"relayed_to_owner","note":" ","from_user_id":"@bob:x","room_id":"!r:x"}""",
+            """{"kind":"relayed_to_owner","note":"Late","from_user_id":"bob","room_id":"!r:x"}""",
+            """{"kind":"of_a_newer_server"}""",
+            """{}""",
+            "\"phrase_changed\"",
+        )
+        for (facts in unread) {
+            assertWithMessage(facts).that(noticePush(localAgent, facts)).isNull()
+        }
+    }
+
+    private val localAgent = UserId("@assistant-alice:${A_SESSION_ID.domainName}")
+    private val foreignAgent = UserId("@assistant-bob:elsewhere.org")
+
+    /** Each kind that notifies, with its words. The server isolates a name in a note (U+2068, U+2069), which one line does without. */
+    private val notifyingNotices = listOf(
+        """{"kind":"relayed_to_owner","note":"\u2068Bob\u2069 will be late","from_user_id":"@bob:x","room_id":"!r:x"}""" to
+            "From \u2066@bob:x\u2069: Bob will be late",
+        """{"kind":"phrase_changed","device_name":"Pixel 9"}""" to "Sign-in phrase changed",
+        """{"kind":"apple_linked"}""" to "Sign in with Apple added",
+        """{"kind":"google_linked"}""" to "Sign in with Google added",
+        """{"kind":"phone_number_moved"}""" to "Your phone number moved",
+    )
+
+    private fun aNotice(facts: String, msgType: String = "com.spiral.notice") = OtherMessageType(msgType, NOTICE_BODY, """{"com.spiral.notice":$facts}""")
+
+    /** The words of a note passed on; [note] and [name] as JSON has them, [name] with its quotes, null when the server gave none. */
+    private suspend fun relayedPush(note: String, name: String?, from: String = "@bob:x"): String? {
+        val nameFact = name?.let { ""","from_display_name":$it""" }.orEmpty()
+        return noticePush(localAgent, """{"kind":"relayed_to_owner","note":"$note","from_user_id":"$from","room_id":"!r:x"$nameFact}""")?.body
+    }
+
+    private suspend fun noticePush(sender: UserId, facts: String, msgType: String = "com.spiral.notice"): NotifiableMessageEvent? =
+        push(NotificationContent.MessageLike.RoomMessage(sender, aNotice(facts, msgType)))
+
+    /** What [content] is shown as; null when it was left out on purpose, never for another failure. */
+    private suspend fun push(content: NotificationContent): NotifiableMessageEvent? {
+        val sut = createDefaultNotifiableEventResolver(
+            notificationResult = Result.success(mapOf(AN_EVENT_ID to Result.success(aNotificationData(content = content, isNoisy = true)))),
+        )
+        val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
+        val result = checkNotNull(sut.resolveEvents(A_SESSION_ID, listOf(request)).getEvent(request))
+        result.exceptionOrNull()?.let { assertThat(it).isEqualTo(NotificationResolverException.EventFilteredOut) }
+        return (result.getOrNull() as ResolvedPushEvent.Event?)?.notifiableEvent as NotifiableMessageEvent?
+    }
+
+    @Test
+    fun `resolve event message text when user cannot send message in the room`() = runTest {
+        val sut = createDefaultNotifiableEventResolver(
             notificationResult = Result.success(
                 mapOf(
                     AN_EVENT_ID to Result.success(aNotificationData(
-                        content = NotificationContent.MessageLike.RoomMessage(foreignAgent, OtherMessageType("org.example.x", "crafted", summary)),
+                        content = NotificationContent.MessageLike.RoomMessage(
+                            senderId = A_USER_ID_2,
+                            messageType = TextMessageType(body = "Hello world", formatted = null)
+                        ),
+                        canSendMessage = false,
                     ))
                 )
             )
         )
-        val craftedRequest = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
-        assertThat(crafted.resolveEvents(A_SESSION_ID, listOf(craftedRequest)).getEvent(craftedRequest)?.getOrNull()).isNull()
-        for ((sender, data, expected) in cases) {
-            val sut = createDefaultNotifiableEventResolver(
-                notificationResult = Result.success(
-                    mapOf(
-                        AN_EVENT_ID to Result.success(aNotificationData(
-                            content = NotificationContent.MessageLike.RoomMessage(
-                                senderId = sender,
-                                messageType = OtherMessageType("com.spiral.notice", "Call summary: we agreed", data),
-                            ),
-                        ))
-                    )
-                )
-            )
-            val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
-            val event = sut.resolveEvents(A_SESSION_ID, listOf(request)).getEvent(request)?.getOrNull() as ResolvedPushEvent.Event?
-            assertWithMessage("$sender $data").that((event?.notifiableEvent as NotifiableMessageEvent?)?.body).isEqualTo(expected)
-        }
+        val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
+        val result = sut.resolveEvents(A_SESSION_ID, listOf(request))
+        val expectedResult = ResolvedPushEvent.Event(
+            aNotifiableMessageEvent(body = "Hello world", canSendMessage = false)
+        )
+        assertThat(result.getEvent(request)).isEqualTo(Result.success(expectedResult))
     }
 
     @Test
@@ -812,7 +929,7 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
     @Test
     fun `resolve CallInvite`() = testNoResults(NotificationContent.MessageLike.CallInvite(A_USER_ID_2))
 
-    // AGENT-PLATFORM: W1 § 15.11: a type this app doesn't know and a post still being made show nothing; a notice is its body (AD66)
+    // AGENT-PLATFORM: W1 § 15.11: a type this app doesn't know and a post still being made show nothing
     @Test
     fun `resolve unknown message types`() {
         testNoResults(NotificationContent.MessageLike.RoomMessage(A_USER_ID_2, OtherMessageType("org.example.custom", "body", "{}")))
@@ -915,6 +1032,15 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
         assertThat(moveBody(SpiralAppActionNotification(SpiralNotifyKind.Mention, "Look at this", "\$post"))).isEqualTo("Look at this")
         assertThat(moveBody(SpiralAppActionNotification(SpiralNotifyKind.Mention, null, "\$post"))).isEqualTo("You were mentioned")
         assertThat(moveBody(SpiralAppActionNotification(SpiralNotifyKind.Result, "Draw", "\$post"))).isEqualTo("Game over · Draw")
+    }
+
+    // AGENT-PLATFORM: the line may start with a digit, and a «·» beside a Persian one reads as a zero
+    @Test
+    @Config(qualifiers = "fa")
+    fun `a move's words join with the language's separator`() = runTest {
+        val body = moveBody(SpiralAppActionNotification(SpiralNotifyKind.Turn, "3 in a row", "\$post"))
+        assertThat(body).endsWith("\u060C 3 in a row")
+        assertThat(body).doesNotContain("\u00B7")
     }
 
     // AGENT-PLATFORM: W9 § 4.9: only an action the fold takes as one pushes; a fold that fails says nothing either
@@ -1051,6 +1177,7 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
         val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
         val result = sut.resolveEvents(A_SESSION_ID, listOf(request))
         assertThat(result.getEvent(request)).isEqualTo(Result.success(expectedResult))
+        assertThat(callNotificationEventResolver.landedAt).isEqualTo(request.pushDate) // AGENT-PLATFORM
     }
 
     @Test
@@ -1096,111 +1223,6 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
         val result = sut.resolveEvents(A_SESSION_ID, listOf(request))
         assertThat(result.getEvent(request)?.getOrNull()).isNull()
         assertThat(result.getEvent(request)?.exceptionOrNull()).isEqualTo(NotificationResolverException.EventFilteredOut)
-    }
-
-    @Test
-    fun `resolve RoomMessage sent by another session on the same device is filtered out`() = runTest {
-        val sut = createDefaultNotifiableEventResolver(
-            notificationResult = Result.success(
-                mapOf(
-                    AN_EVENT_ID to Result.success(
-                        aNotificationData(
-                            content = NotificationContent.MessageLike.RoomMessage(
-                                senderId = A_SESSION_ID_2,
-                                messageType = TextMessageType("Hello world", null),
-                            )
-                        )
-                    )
-                )
-            ),
-            sessionStore = InMemorySessionStore(
-                listOf(
-                    aSessionData(sessionId = A_SESSION_ID.value),
-                    aSessionData(sessionId = A_SESSION_ID_2.value),
-                )
-            ),
-        )
-        val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
-        val result = sut.resolveEvents(A_SESSION_ID, listOf(request))
-        assertThat(result.getEvent(request)?.exceptionOrNull()).isEqualTo(NotificationResolverException.EventFilteredOut)
-    }
-
-    @Test
-    fun `resolve RtcNotification sent by another session on the same device is filtered out`() = runTest {
-        val sut = createDefaultNotifiableEventResolver(
-            notificationResult = Result.success(
-                mapOf(
-                    AN_EVENT_ID to Result.success(
-                        aNotificationData(
-                            content = NotificationContent.MessageLike.RtcNotification(
-                                senderId = A_SESSION_ID_2,
-                                type = RtcNotificationType.RING,
-                                callIntent = CallIntent.AUDIO,
-                                expirationTimestampMillis = 0,
-                            )
-                        )
-                    )
-                )
-            ),
-            sessionStore = InMemorySessionStore(
-                listOf(
-                    aSessionData(sessionId = A_SESSION_ID.value),
-                    aSessionData(sessionId = A_SESSION_ID_2.value),
-                )
-            ),
-        )
-        val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
-        val result = sut.resolveEvents(A_SESSION_ID, listOf(request))
-        assertThat(result.getEvent(request)?.exceptionOrNull()).isEqualTo(NotificationResolverException.EventFilteredOut)
-    }
-
-    @Test
-    fun `resolve RoomMessage sent by a user who is not logged in is not filtered out`() = runTest {
-        val sut = createDefaultNotifiableEventResolver(
-            notificationResult = Result.success(
-                mapOf(
-                    AN_EVENT_ID to Result.success(
-                        aNotificationData(
-                            content = NotificationContent.MessageLike.RoomMessage(
-                                senderId = A_SESSION_ID_2,
-                                messageType = TextMessageType("Hello world", null),
-                            )
-                        )
-                    )
-                )
-            ),
-            sessionStore = InMemorySessionStore(listOf(aSessionData(sessionId = A_SESSION_ID.value))),
-        )
-        val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
-        val result = sut.resolveEvents(A_SESSION_ID, listOf(request))
-        assertThat(result.getEvent(request)?.isSuccess).isTrue()
-    }
-
-    @Test
-    fun `resolve RoomMessage sent by the receiving session itself is not filtered out`() = runTest {
-        val sut = createDefaultNotifiableEventResolver(
-            notificationResult = Result.success(
-                mapOf(
-                    AN_EVENT_ID to Result.success(
-                        aNotificationData(
-                            content = NotificationContent.MessageLike.RoomMessage(
-                                senderId = A_SESSION_ID,
-                                messageType = TextMessageType("Hello world", null),
-                            )
-                        )
-                    )
-                )
-            ),
-            sessionStore = InMemorySessionStore(
-                listOf(
-                    aSessionData(sessionId = A_SESSION_ID.value),
-                    aSessionData(sessionId = A_SESSION_ID_2.value),
-                )
-            ),
-        )
-        val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
-        val result = sut.resolveEvents(A_SESSION_ID, listOf(request))
-        assertThat(result.getEvent(request)?.isSuccess).isTrue()
     }
 
     @Test
@@ -1260,7 +1282,6 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
         notificationService: FakeNotificationService? = FakeNotificationService(),
         notificationResult: Result<Map<EventId, Result<NotificationData>>> = Result.success(emptyMap()),
         callNotificationEventResolver: FakeCallNotificationEventResolver = FakeCallNotificationEventResolver(),
-        sessionStore: SessionStore = InMemorySessionStore(),
         spiralAppPosts: FakeSpiralAppPosts = FakeSpiralAppPosts(), // AGENT-PLATFORM
         templateTitles: SpiralTemplateTitles = SpiralTemplateTitles.None, // AGENT-PLATFORM
     ): DefaultNotifiableEventResolver {
@@ -1287,9 +1308,11 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
                 clock = FakeSystemClock(),
             ),
             featureFlagService = FakeFeatureFlagService(),
-            sessionStore = sessionStore,
             spiralAppPosts = spiralAppPosts, // AGENT-PLATFORM
             templateTitles = templateTitles, // AGENT-PLATFORM
         )
     }
 }
+
+/** A notice's fallback, which only a call summary is shown by. */
+private const val NOTICE_BODY = "The server's own words"

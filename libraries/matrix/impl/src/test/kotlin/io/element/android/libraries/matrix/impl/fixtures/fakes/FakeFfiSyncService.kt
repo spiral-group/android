@@ -11,6 +11,7 @@ package io.element.android.libraries.matrix.impl.fixtures.fakes
 import org.matrix.rustcomponents.sdk.NoHandle
 import org.matrix.rustcomponents.sdk.RoomListService
 import org.matrix.rustcomponents.sdk.SyncService
+import org.matrix.rustcomponents.sdk.SyncServiceState // AGENT-PLATFORM
 import org.matrix.rustcomponents.sdk.SyncServiceStateObserver
 import org.matrix.rustcomponents.sdk.TaskHandle
 
@@ -19,9 +20,11 @@ class FakeFfiSyncService(
     private val start: suspend () -> Unit = {},
     private val stop: suspend () -> Unit = {},
     private val destroy: (() -> Unit)? = null,
+    private val state: SyncServiceState? = null, // AGENT-PLATFORM
 ) : SyncService(NoHandle) {
     override fun roomListService(): RoomListService = roomListService
     override fun state(listener: SyncServiceStateObserver): TaskHandle {
+        state?.let(listener::onUpdate) // AGENT-PLATFORM
         return FakeFfiTaskHandle()
     }
     override suspend fun start() = start.invoke()

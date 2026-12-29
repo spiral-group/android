@@ -60,35 +60,57 @@ class DefaultOwnerDmReinviteTest {
         val roomInfo = MutableStateFlow(Optional.of(aRoomInfo(id = repaired, currentUserMembership = CurrentUserMembership.LEFT)))
         client.getRoomInfoFlowLambda = { roomId -> roomInfo.also { assertThat(roomId).isEqualTo(repaired) } }
         val asked = mutableListOf<Any>()
-        val answer = async { reinvite(OwnerDmMembership.Invited, asked).reinvite(AN_AGENT_ID, aDeadline()) }
+        val answer = async { reinvite(OwnerDmMembership.Invited, asked).reinvite(AN_AGENT_ID, aDeadline(), waitsForAnInvite = true) }
         advanceTimeBy(1.seconds)
         assertThat(asked).containsExactly(AN_AGENT_ID)
         assertThat(answer.isCompleted).isFalse()
         roomInfo.value = Optional.of(aRoomInfo(id = repaired, currentUserMembership = CurrentUserMembership.INVITED))
-        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired))
+        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited))
     }
 
     @Test
     fun `a room the platform says the person is in is waited for as joined`() = runTest {
         val roomInfo = MutableStateFlow(Optional.of(aRoomInfo(id = repaired, currentUserMembership = CurrentUserMembership.INVITED)))
         client.getRoomInfoFlowLambda = { roomInfo }
-        val answer = async { reinvite(OwnerDmMembership.Joined).reinvite(AN_AGENT_ID, aDeadline()) }
+        val answer = async { reinvite(OwnerDmMembership.Joined).reinvite(AN_AGENT_ID, aDeadline(), waitsForAnInvite = true) }
         advanceTimeBy(1.seconds)
         assertThat(answer.isCompleted).isFalse()
         roomInfo.value = Optional.of(aRoomInfo(id = repaired, currentUserMembership = CurrentUserMembership.JOINED))
-        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired))
+        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Joined))
+    }
+
+    @Test
+    fun `an invite a post's thread doesn't wait for is answered at once, before the sync brings it`() = runTest {
+        client.getRoomInfoFlowLambda = { MutableStateFlow(Optional.of(aRoomInfo(id = repaired, currentUserMembership = CurrentUserMembership.LEFT))) }
+        val answer = async { reinvite(OwnerDmMembership.Invited).reinvite(AN_AGENT_ID, aDeadline(), waitsForAnInvite = false) }
+        // Well inside the room's share of the deadline (7.5 s), which a wait would take whole: the sync never brings the invite here
+        advanceTimeBy(1.seconds)
+        assertThat(answer.isCompleted).isTrue()
+        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited))
+    }
+
+    @Test
+    fun `a room the platform says the person is in is waited for as joined, by a post's thread too, as it is written in`() = runTest {
+        val roomInfo = MutableStateFlow(Optional.of(aRoomInfo(id = repaired, currentUserMembership = CurrentUserMembership.LEFT)))
+        client.getRoomInfoFlowLambda = { roomInfo }
+        val answer = async { reinvite(OwnerDmMembership.Joined).reinvite(AN_AGENT_ID, aDeadline(), waitsForAnInvite = false) }
+        advanceTimeBy(1.seconds)
+        assertThat(answer.isCompleted).isFalse()
+        roomInfo.value = Optional.of(aRoomInfo(id = repaired, currentUserMembership = CurrentUserMembership.JOINED))
+        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Joined))
     }
 
     @Test
     fun `a room the sync doesn't bring is answered when Message's share of its deadline is up, so that it opens`() = runTest {
         client.getRoomInfoFlowLambda = { MutableStateFlow(Optional.empty()) }
         // Late in Message's 15 s: 4 s left, so 2 for the room
-        val answer = async { reinvite(OwnerDmMembership.Invited).reinvite(AN_AGENT_ID, MessageDeadline(testTimeSource.markNow() + 4.seconds)) }
+        val late = MessageDeadline(testTimeSource.markNow() + 4.seconds)
+        val answer = async { reinvite(OwnerDmMembership.Invited).reinvite(AN_AGENT_ID, late, waitsForAnInvite = true) }
         advanceTimeBy(1.9.seconds)
         assertThat(answer.isCompleted).isFalse()
         advanceTimeBy(0.2.seconds)
         assertThat(answer.isCompleted).isTrue()
-        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired))
+        assertThat(answer.await()).isEqualTo(OwnerDmReinviteResult.Room(repaired, OwnerDmMembership.Invited))
     }
 
     @Test
@@ -107,7 +129,7 @@ class DefaultOwnerDmReinviteTest {
             sessionCoroutineScope = backgroundScope,
         )
         // Message's deadline passes while the platform is asked
-        assertThat(withTimeoutOrNull(1.seconds) { reinvite.reinvite(AN_AGENT_ID, aDeadline()) }).isNull()
+        assertThat(withTimeoutOrNull(1.seconds) { reinvite.reinvite(AN_AGENT_ID, aDeadline(), waitsForAnInvite = true) }).isNull()
         advanceTimeBy(5.seconds)
         runCurrent()
         assertThat(answered).isTrue()
@@ -125,7 +147,7 @@ class DefaultOwnerDmReinviteTest {
         }
         for ((error, words) in cases) {
             val reinvite = DefaultOwnerDmReinvite(FakeAgentsRepository(inviteOwnerToDmResult = { AgentsResult.Failure(error) }), client, backgroundScope)
-            assertWithMessage("$error").that(reinvite.reinvite(AN_AGENT_ID, aDeadline())).isEqualTo(words)
+            assertWithMessage("$error").that(reinvite.reinvite(AN_AGENT_ID, aDeadline(), waitsForAnInvite = true)).isEqualTo(words)
         }
     }
 }

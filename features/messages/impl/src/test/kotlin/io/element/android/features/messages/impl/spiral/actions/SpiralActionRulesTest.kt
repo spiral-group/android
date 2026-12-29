@@ -82,6 +82,7 @@ class SpiralActionRulesTest {
         isThreadsEnabled = true,
         isDeveloperModeEnabled = isDeveloperModeEnabled,
         isEventPinned = isEventPinned,
+        postOpens = true,
     )
 
     private fun actions(
@@ -92,9 +93,9 @@ class SpiralActionRulesTest {
     ) = SpiralActionRules.actions(item, permissions, flags, hasReaders)
 
     private fun failed(content: TimelineItemEventContent? = null) = if (content == null) {
-        aMessageEvent(eventId = null, sendState = LocalEventSendState.Failed.Unknown("error"), canBeRepliedTo = false)
+        aMessageEvent(eventId = null, sendState = LocalEventSendState.Failed.Unknown("error", isRecoverable = false), canBeRepliedTo = false)
     } else {
-        aMessageEvent(eventId = null, sendState = LocalEventSendState.Failed.Unknown("error"), canBeRepliedTo = false, content = content)
+        aMessageEvent(eventId = null, sendState = LocalEventSendState.Failed.Unknown("error", isRecoverable = false), canBeRepliedTo = false, content = content)
     }
 
     @Test
@@ -203,7 +204,7 @@ class SpiralActionRulesTest {
         val item = aMessageEvent(
             isMine = false,
             isEditable = false
-        ).copy(failedReaction = SpiralFailedReaction("👍️", LocalEventSendState.Failed.Unknown("error")))
+        ).copy(failedReaction = SpiralFailedReaction("👍️", LocalEventSendState.Failed.Unknown("error", isRecoverable = false)))
         assertThat(actions(item, hasReaders = true)).containsExactly(CopyText)
         assertThat(SpiralActionRules.canReact(item, everything, live)).isFalse()
     }
@@ -301,5 +302,14 @@ class SpiralActionRulesTest {
         assertThat(actions(aMessageEvent(isMine = false, isEditable = false, content = post))).doesNotContain(SpiralChangePost)
         assertThat(actions(aMessageEvent(isMine = true, isEditable = false, content = post), permissions = readOnly)).doesNotContain(SpiralChangePost)
         assertThat(actions(failed(post))).doesNotContain(SpiralChangePost)
+    }
+
+    @Test
+    fun `my own post that doesn't open here offers no Change`() {
+        val post = SpiralPostContent("Poll", "tpl-poll", 1.0, "1", true, "Poll", EventId("\$post"), senderId = A_USER_ID, artifactSha256 = "aa")
+
+        val shut = live.copy(postOpens = false)
+        assertThat(actions(aMessageEvent(isMine = true, isEditable = false, content = post), flags = shut)).doesNotContain(SpiralChangePost)
+        assertThat(actions(aMessageEvent(isMine = true, isEditable = false, content = post), flags = shut).first()).isEqualTo(Reply)
     }
 }

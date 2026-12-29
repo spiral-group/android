@@ -20,6 +20,7 @@ import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembershipObserver
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevels
 import io.element.android.libraries.matrix.api.timeline.item.event.MembershipChange
+import io.element.android.libraries.matrix.impl.fixtures.factories.aRoomInfoMapper
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoom
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoomListService
 import io.element.android.libraries.matrix.impl.permalink.NoSpiralLinkException // AGENT-PLATFORM
@@ -192,6 +193,7 @@ class RustBaseRoomTest {
         initialRoomInfo: RoomInfo = aRoomInfo(),
         innerRoom: FakeFfiRoom = FakeFfiRoom(),
         roomMembershipObserver: RoomMembershipObserver = RoomMembershipObserver(),
+        roomInfoMapper: RoomInfoMapper = aRoomInfoMapper(), // AGENT-PLATFORM
     ): RustBaseRoom {
         val dispatchers = testCoroutineDispatchers()
         return RustBaseRoom(
@@ -205,7 +207,7 @@ class RustBaseRoomTest {
             ),
             roomMembershipObserver = roomMembershipObserver,
             sessionCoroutineScope = backgroundScope,
-            roomInfoMapper = RoomInfoMapper(),
+            roomInfoMapper = roomInfoMapper, // AGENT-PLATFORM
             initialRoomInfo = initialRoomInfo,
         )
     }
