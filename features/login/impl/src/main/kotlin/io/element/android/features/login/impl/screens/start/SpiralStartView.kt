@@ -120,17 +120,26 @@ fun SpiralStartView(
             onDismiss = { state.eventSink(SpiralStartEvent.ClearError) },
         )
     }
-    LoginModeView(
-        loginMode = state.loginModeState.loginMode,
-        onClearError = { state.eventSink(SpiralStartEvent.ClearError) },
-        onLearnMoreClick = onLearnMoreClick,
-        onOAuthDetails = {
-            state.eventSink(SpiralStartEvent.WebOpened)
-            onOAuthDetails(it)
-        },
-        // The presenter makes an error of it
-        onNeedLoginPassword = {},
-    )
+    if (state.hasNoAnswer) {
+        ConfirmationDialog(
+            content = stringResource(SpiralStrings.screen_start_no_connection),
+            submitText = stringResource(SpiralStrings.screen_start_no_connection_try_again),
+            onSubmitClick = { state.eventSink(SpiralStartEvent.TryAgain) },
+            onDismiss = { state.eventSink(SpiralStartEvent.ClearError) },
+        )
+    } else {
+        LoginModeView(
+            loginMode = state.loginModeState.loginMode,
+            onClearError = { state.eventSink(SpiralStartEvent.ClearError) },
+            onLearnMoreClick = onLearnMoreClick,
+            onOAuthDetails = {
+                state.eventSink(SpiralStartEvent.WebOpened)
+                onOAuthDetails(it)
+            },
+            // The presenter makes an error of it
+            onNeedLoginPassword = {},
+        )
+    }
 }
 
 /**

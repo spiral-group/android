@@ -1782,6 +1782,8 @@
   <string name="screen_start_invited_by">"دعاك %1$s إلى Spiral"</string>
   <string name="screen_start_invited_by_hint">"أنشئ حسابًا وسيعرف %1$s أنك هنا"</string>
   <string name="screen_start_invited_hint">"أنشئ حسابًا للانضمام."</string>
+  <string name="screen_start_no_connection">"تعذّر الوصول إلى Spiral. تحقق من اتصالك وحاول مرة أخرى."</string>
+  <string name="screen_start_no_connection_try_again">"حاول مرة أخرى"</string>
   <string name="screen_start_sign_in">"تسجيل الدخول"</string>
   <string name="screen_start_slide_assistant_subtitle">"يردّ حين تكون مشغولًا، ويسألك قبل كل خطوة جديدة"</string>
   <string name="screen_start_slide_assistant_title">"مساعدك بقربك"</string>

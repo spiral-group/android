@@ -1642,6 +1642,8 @@
   <string name="screen_start_invited_by">"%1$s mengundang Anda ke Spiral"</string>
   <string name="screen_start_invited_by_hint">"Buat akun dan %1$s akan tahu Anda sudah di sini"</string>
   <string name="screen_start_invited_hint">"Buat akun untuk bergabung."</string>
+  <string name="screen_start_no_connection">"Tidak dapat terhubung ke Spiral. Periksa koneksi Anda dan coba lagi."</string>
+  <string name="screen_start_no_connection_try_again">"Coba lagi"</string>
   <string name="screen_start_sign_in">"Masuk"</string>
   <string name="screen_start_slide_assistant_subtitle">"Membalas saat Anda sibuk, dan bertanya dulu sebelum setiap langkah baru"</string>
   <string name="screen_start_slide_assistant_title">"Asisten selalu siap"</string>

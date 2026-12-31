@@ -1642,6 +1642,8 @@
   <string name="screen_start_invited_by">"%1$s đã mời bạn tham gia Spiral"</string>
   <string name="screen_start_invited_by_hint">"Tạo tài khoản để %1$s biết bạn đã ở đây"</string>
   <string name="screen_start_invited_hint">"Tạo tài khoản để tham gia."</string>
+  <string name="screen_start_no_connection">"Không thể kết nối với Spiral. Hãy kiểm tra kết nối và thử lại."</string>
+  <string name="screen_start_no_connection_try_again">"Thử lại"</string>
   <string name="screen_start_sign_in">"Đăng nhập"</string>
   <string name="screen_start_slide_assistant_subtitle">"Trả lời khi bạn bận và hỏi bạn trước mỗi bước mới"</string>
   <string name="screen_start_slide_assistant_title">"Trợ lý luôn bên bạn"</string>

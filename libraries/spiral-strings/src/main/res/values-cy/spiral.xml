@@ -1782,6 +1782,8 @@
   <string name="screen_start_invited_by">"Gwahoddodd %1$s chi i Spiral"</string>
   <string name="screen_start_invited_by_hint">"Crëwch gyfrif a bydd %1$s yn gwybod eich bod chi yma"</string>
   <string name="screen_start_invited_hint">"Crëwch gyfrif i ymuno."</string>
+  <string name="screen_start_no_connection">"Methu cyrraedd Spiral. Gwiriwch eich cysylltiad a rhowch gynnig arall arni."</string>
+  <string name="screen_start_no_connection_try_again">"Rhoi cynnig arall arni"</string>
   <string name="screen_start_sign_in">"Mewngofnodi"</string>
   <string name="screen_start_slide_assistant_subtitle">"Yn ateb pan fyddwch chi’n brysur, ac yn gofyn i chi cyn pob cam newydd"</string>
   <string name="screen_start_slide_assistant_title">"Cynorthwyydd wrth law"</string>

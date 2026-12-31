@@ -1642,6 +1642,8 @@
   <string name="screen_start_invited_by">"%1$s 님이 나를 Spiral에 초대했습니다"</string>
   <string name="screen_start_invited_by_hint">"계정을 만들면 %1$s 님이 알게 돼요"</string>
   <string name="screen_start_invited_hint">"가입하려면 계정을 만드세요."</string>
+  <string name="screen_start_no_connection">"Spiral에 연결하지 못했습니다. 연결을 확인하고 다시 시도하세요."</string>
+  <string name="screen_start_no_connection_try_again">"다시 시도"</string>
   <string name="screen_start_sign_in">"로그인"</string>
   <string name="screen_start_slide_assistant_subtitle">"바쁠 때 대신 답장하고, 새로운 일을 하기 전엔 꼭 먼저 물어봐요"</string>
   <string name="screen_start_slide_assistant_title">"곁에 있는 어시스턴트"</string>

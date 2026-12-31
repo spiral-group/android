@@ -1670,6 +1670,8 @@
   <string name="screen_start_invited_by">"%1$s σε προσκάλεσε στο Spiral"</string>
   <string name="screen_start_invited_by_hint">"Δημιουργήστε λογαριασμό και %1$s θα μάθει ότι είστε εδώ"</string>
   <string name="screen_start_invited_hint">"Δημιούργησε λογαριασμό για να συμμετάσχεις."</string>
+  <string name="screen_start_no_connection">"Δεν ήταν δυνατή η σύνδεση με το Spiral. Έλεγξε τη σύνδεσή σου και δοκίμασε ξανά."</string>
+  <string name="screen_start_no_connection_try_again">"Δοκιμή ξανά"</string>
   <string name="screen_start_sign_in">"Σύνδεση"</string>
   <string name="screen_start_slide_assistant_subtitle">"Απαντά όταν είστε απασχολημένοι και σας ρωτά πριν από κάθε νέο βήμα"</string>
   <string name="screen_start_slide_assistant_title">"Ο βοηθός σας, δίπλα σας"</string>

@@ -1670,6 +1670,8 @@
   <string name="screen_start_invited_by">"%1$s sizi Spiral\'a davet etti"</string>
   <string name="screen_start_invited_by_hint">"Hesap oluşturun, %1$s burada olduğunuzu öğrensin"</string>
   <string name="screen_start_invited_hint">"Katılmak için bir hesap oluşturun."</string>
+  <string name="screen_start_no_connection">"Spiral\'a ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin."</string>
+  <string name="screen_start_no_connection_try_again">"Tekrar dene"</string>
   <string name="screen_start_sign_in">"Oturum aç"</string>
   <string name="screen_start_slide_assistant_subtitle">"Meşgulken yanıt verir ve her yeni adımdan önce size sorar"</string>
   <string name="screen_start_slide_assistant_title">"Asistanınız hep yanınızda"</string>

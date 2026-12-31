@@ -1670,6 +1670,8 @@
   <string name="screen_start_invited_by">"%1$s har inviteret dig til Spiral"</string>
   <string name="screen_start_invited_by_hint">"Opret en konto, så ved %1$s, at du er her"</string>
   <string name="screen_start_invited_hint">"Opret en konto for at deltage."</string>
+  <string name="screen_start_no_connection">"Kunne ikke få forbindelse til Spiral. Tjek din forbindelse, og prøv igen."</string>
+  <string name="screen_start_no_connection_try_again">"Prøv igen"</string>
   <string name="screen_start_sign_in">"Log ind"</string>
   <string name="screen_start_slide_assistant_subtitle">"Svarer, når du har travlt, og spørger dig før hvert nyt skridt"</string>
   <string name="screen_start_slide_assistant_title">"Assistenten er lige ved hånden"</string>
