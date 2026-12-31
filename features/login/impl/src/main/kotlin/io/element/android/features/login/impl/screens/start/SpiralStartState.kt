@@ -7,6 +7,7 @@
 package io.element.android.features.login.impl.screens.start
 
 import androidx.compose.runtime.Immutable
+import io.element.android.features.login.impl.error.ChangeServerError
 import io.element.android.features.login.impl.login.LoginModeState
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.spirallinks.InviteLookup
@@ -38,6 +39,10 @@ data class SpiralStartState(
 
     // The login mode has the address of the page, with the request's state and the invitation
     override fun toString() = "SpiralStartState(phase=$phase)"
+
+    /** «Try again» for the button that was tapped, and not Element's advice to check an address, which nobody types here. */
+    val hasNoAnswer: Boolean
+        get() = flow != null && loginModeState.loginMode.errorOrNull() == ChangeServerError.InvalidServer
 
     /** The button that is at work. */
     val startingFlow: StartFlow?

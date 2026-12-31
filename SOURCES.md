@@ -19,7 +19,7 @@ release is published.
 
 | Component | What it is | Licence | Source | Commit |
 |---|---|---|---|---|
-| android | the app, a fork of Element X Android at its tag `v26.12.3` (this repository) | AGPL-3.0-only (Element's code), AGPL-3.0-or-later (Spiral's) | `https://github.com/spiral-group/android`, tag `spiral/1.0.1` | the commit that tag names |
+| android | the app, a fork of Element X Android at its tag `v26.12.3` (this repository) | AGPL-3.0-only (Element's code), AGPL-3.0-or-later (Spiral's) | `https://github.com/spiral-group/android`, tag `spiral/1.0.1-b2` | the commit that tag names (the store's 1.0.1, build 2; the earlier tag `spiral/1.0.1` was never in production) |
 | matrix-rust-sdk | the Matrix client core, a fork of matrix-org/matrix-rust-sdk | Apache-2.0 | `https://github.com/spiral-group/matrix-rust-sdk`, branch `spiral/main` | `d359c260a3be73038d66f360f64f5ab9d4401ab8` (the source of the Android library `26.12.17-spiral.19`) |
 | matrix-rust-components-kotlin | Kotlin bindings for the above, a fork of matrix-org/matrix-rust-components-kotlin; its release `sdk-26.12.17-spiral.19` carries `sdk-android-26.12.17-spiral.19.aar`, built from the commit above (its `PROVENANCE.json` names it) | Apache-2.0 | `https://github.com/spiral-group/matrix-rust-components-kotlin`, release `sdk-26.12.17-spiral.19` | `7f66633f76c6958519c1e57c5d6aadccd93006ea`; the release was built at its parent `e4028140d1e6707f08668acfbacdf1c496c6a963` (`componentsCommit` in its `PROVENANCE.json`) |
 | client-sdk-android | the LiveKit client, a fork of livekit/client-sdk-android at its tag `v2.32.0`; its release `v2.32.0-spiral.3` carries `livekit-android-2.32.0-spiral.3`, built from the commit on the right (its `PROVENANCE.json` names it) | Apache-2.0 | `https://github.com/spiral-group/client-sdk-android`, branch `spiral/2.32.0`, release `v2.32.0-spiral.3` | `799b67ccce6eca7b27090f3668750941c66b2810` |
@@ -27,7 +27,7 @@ release is published.
 | spiral-app-shell | the Interactive Posts runtime, Spiral's own; the app serves its `ios/Sources/dist` and `android/assets` to its posts | AGPL-3.0-or-later | `https://github.com/spiral-group/spiral-app-shell`, tag `1.2.0` | `281d30a9e37f0a1abf0a5a41e685ae8c1fc70fcd` |
 | synapse | the Matrix homeserver the app talks to; not built into the app | AGPL-3.0-only | `SOURCES.md` of Spiral for iOS, § The server: `https://github.com/spiral-group/ios/blob/spiral/main/SOURCES.md#the-server` | the tag that section names |
 
-The sources of 1.0.0 are the tag `spiral/1.0.0-b3` of this repository; the
+The sources of 1.0.0 are the tag `spiral/1.0.0-b4` of this repository; the
 `SOURCES.md` there names its components.
 
 The SDK and LiveKit libraries are downloaded from those GitHub releases by

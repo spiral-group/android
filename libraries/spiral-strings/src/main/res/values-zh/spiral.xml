@@ -1739,6 +1739,8 @@
   <string name="screen_start_invited_by">"%1$s 邀请你加入 Spiral"</string>
   <string name="screen_start_invited_by_hint">"创建账户，%1$s 就会知道你来了"</string>
   <string name="screen_start_invited_hint">"创建账户即可加入。"</string>
+  <string name="screen_start_no_connection">"无法连接到 Spiral。请检查网络连接后重试。"</string>
+  <string name="screen_start_no_connection_try_again">"重试"</string>
   <string name="screen_start_sign_in">"登录"</string>
   <string name="screen_start_slide_assistant_subtitle">"你忙时替你回复，每迈出新的一步前都会先问你"</string>
   <string name="screen_start_slide_assistant_title">"助手就在身边"</string>

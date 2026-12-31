@@ -7,6 +7,7 @@
 package io.element.android.features.login.impl.screens.start
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.element.android.features.login.impl.error.ChangeServerError
 import io.element.android.features.login.impl.login.LoginModeState
 import io.element.android.features.login.impl.login.aLoginModeState
 import io.element.android.libraries.architecture.AsyncData
@@ -29,6 +30,10 @@ open class SpiralStartStatePreviewParam : PreviewParameterProvider<SpiralStartSt
             aSpiralStartState(flow = StartFlow.Register, isAgeUnknown = true),
             aSpiralStartState(deadInvite = InviteLookup.Dead.UsedUp),
             aSpiralStartState(deadInvite = InviteLookup.Dead.Unknown),
+            aSpiralStartState(
+                flow = StartFlow.SignIn,
+                loginModeState = aLoginModeState(loginMode = AsyncData.Failure(ChangeServerError.InvalidServer)),
+            ),
         )
 }
 

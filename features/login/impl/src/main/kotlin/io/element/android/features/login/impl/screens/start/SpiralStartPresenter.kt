@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,6 +72,8 @@ class SpiralStartPresenter(
         var error by remember { mutableStateOf<Throwable?>(null) }
         var isAgeUnknown by remember { mutableStateOf(false) }
         var isOver by remember { mutableStateOf(false) }
+        // Two attempts can end in the same error with no frame between them
+        var attempts by remember { mutableIntStateOf(0) }
 
         fun setPhase(newPhase: StartPhase) {
             phase = newPhase
@@ -114,6 +117,7 @@ class SpiralStartPresenter(
         fun start(newFlow: StartFlow) {
             if (!phase.canStart || latestLoginModeState.loginMode is AsyncData.Loading) return
             setPhase(StartPhase.Starting)
+            attempts++
             flow = newFlow
             coroutineScope.launch {
                 if (!passesAgeCheck(newFlow)) return@launch
@@ -175,7 +179,7 @@ class SpiralStartPresenter(
         val loginMode = remember(loginModeState.loginMode, flow, pendingInvite, error) {
             error?.let { AsyncData.Failure(it) } ?: loginModeState.loginMode.forStart(flow, pendingInvite?.token)
         }
-        LaunchedEffect(loginMode) {
+        LaunchedEffect(loginMode, attempts) {
             if (loginMode is AsyncData.Failure) {
                 when (phase) {
                     StartPhase.Starting -> setPhase(StartPhase.Idle)
@@ -200,6 +204,14 @@ class SpiralStartPresenter(
                 SpiralStartEvent.Left -> if (phase == StartPhase.WebOpen) setPhase(StartPhase.Returned)
                 SpiralStartEvent.OpenOfferedInvite -> coroutineScope.launch { pendingInviteStore.acceptOffer() }
                 SpiralStartEvent.KeepCurrentInvite -> coroutineScope.launch { pendingInviteStore.declineOffer() }
+                SpiralStartEvent.TryAgain -> {
+                    val tapped = flow
+                    // Not a second tap, which would clear what the first one started
+                    if (tapped != null && phase.canStart) {
+                        loginModeState.eventSink(LoginModeEvent.ClearError)
+                        start(tapped)
+                    }
+                }
                 SpiralStartEvent.TryAgeCheckAgain -> {
                     isAgeUnknown = false
                     start(StartFlow.Register)

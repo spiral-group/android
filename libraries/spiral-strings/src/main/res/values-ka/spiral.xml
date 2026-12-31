@@ -1768,6 +1768,8 @@
   <string name="screen_start_invited_by">"%1$s-მა მოგიწვიათ Spiral-ში"</string>
   <string name="screen_start_invited_by_hint">"შექმენით ანგარიში და %1$s გაიგებს, რომ აქ ხართ"</string>
   <string name="screen_start_invited_hint">"შესაერთებლად შექმენით ანგარიში."</string>
+  <string name="screen_start_no_connection">"Spiral-თან დაკავშირება ვერ მოხერხდა. შეამოწმეთ კავშირი და სცადეთ ხელახლა."</string>
+  <string name="screen_start_no_connection_try_again">"ხელახლა ცდა"</string>
   <string name="screen_start_sign_in">"შესვლა"</string>
   <string name="screen_start_slide_assistant_subtitle">"პასუხობს, როცა დაკავებული ხართ, და ყოველ ახალ ნაბიჯამდე გეკითხებათ"</string>
   <string name="screen_start_slide_assistant_title">"ასისტენტი ახლოსაა"</string>

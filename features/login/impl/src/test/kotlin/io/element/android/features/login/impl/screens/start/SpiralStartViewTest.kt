@@ -55,6 +55,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.login.impl.R
+import io.element.android.features.login.impl.error.ChangeServerError
 import io.element.android.features.login.impl.login.LoginMode
 import io.element.android.features.login.impl.login.aLoginModeState
 import io.element.android.libraries.architecture.AsyncData
@@ -176,6 +177,38 @@ class SpiralStartViewTest : RobolectricTest() {
         onNodeWithText(activity!!.getString(CommonStrings.error_unknown)).assertIsDisplayed()
         clickOn(CommonStrings.action_ok)
         events.assertSingle(SpiralStartEvent.ClearError)
+    }
+
+    @Test
+    fun `another error of the server is still Element's dialog`() = runAndroidComposeUiTest<ComponentActivity> {
+        val events = EventsRecorder<SpiralStartEvent>()
+        setStartView {
+            aSpiralStartState(
+                flow = StartFlow.SignIn,
+                loginModeState = aLoginModeState(AsyncData.Failure(ChangeServerError.UnsupportedServer)),
+                eventSink = events.ignoringResumed(),
+            )
+        }
+        button(SpiralStrings.screen_start_no_connection).assertDoesNotExist()
+        clickOn(CommonStrings.action_ok)
+        events.assertSingle(SpiralStartEvent.ClearError)
+    }
+
+    @Test
+    fun `a server that gives no answer says so and offers Try again`() = runAndroidComposeUiTest<ComponentActivity> {
+        val events = EventsRecorder<SpiralStartEvent>()
+        setStartView {
+            aSpiralStartState(
+                flow = StartFlow.SignIn,
+                loginModeState = aLoginModeState(AsyncData.Failure(ChangeServerError.InvalidServer)),
+                eventSink = events.ignoringResumed(),
+            )
+        }
+        button(SpiralStrings.screen_start_no_connection).assertExists()
+        onNodeWithText(activity!!.getString(R.string.screen_change_server_error_invalid_homeserver)).assertDoesNotExist()
+        button(SpiralStrings.screen_start_no_connection_try_again).performClick()
+        button(CommonStrings.action_cancel).performClick()
+        events.assertList(listOf(SpiralStartEvent.TryAgain, SpiralStartEvent.ClearError))
     }
 
     @Test

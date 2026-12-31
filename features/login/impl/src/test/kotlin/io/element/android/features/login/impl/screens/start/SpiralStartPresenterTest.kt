@@ -7,6 +7,7 @@
 package io.element.android.features.login.impl.screens.start
 
 import android.net.Uri
+import androidx.compose.runtime.BroadcastFrameClock
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import com.google.common.truth.Truth.assertThat
@@ -21,6 +22,7 @@ import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.core.meta.BuildType
 import io.element.android.libraries.matrix.api.accountprovider.AccountProvider
+import io.element.android.libraries.matrix.api.auth.AuthenticationException
 import io.element.android.libraries.matrix.api.auth.MatrixAuthenticationService
 import io.element.android.libraries.matrix.api.auth.MatrixHomeServerDetails
 import io.element.android.libraries.matrix.api.auth.OAuthDetails
@@ -243,6 +245,58 @@ class SpiralStartPresenterTest : RobolectricTest() {
         assertThat(failed.startingFlow).isNull()
         failed.eventSink(SpiralStartEvent.ClearError)
         assertThat(awaitState { it.loginModeState.loginMode.isUninitialized() }.canStart).isTrue()
+    }
+
+    @Test
+    fun `present - Try again after no answer goes the way that was tapped, and says so again while there is none`() {
+        listOf(SpiralStartEvent.SignIn to StartFlow.SignIn, SpiralStartEvent.CreateAccount to StartFlow.Register).forEach { (tap, flow) ->
+            startTest {
+                authentication.homeserverResult = { Result.failure(AuthenticationException.ServerUnreachable("no answer")) }
+                val before = authentication.homeservers.size
+                val checksBefore = ageCheck.checks.size
+                eventSink(tap)
+                val failed = awaitState { it.hasNoAnswer && it.canStart }
+                // The second one is a tap before the dialog has gone
+                repeat(2) { failed.eventSink(SpiralStartEvent.TryAgain) }
+                assertThat(state.startingFlow).isEqualTo(flow)
+                assertThat(state.loginModeState.loginMode).isNotInstanceOf(AsyncData.Failure::class.java)
+                awaitState { it.hasNoAnswer && it.canStart }
+                assertThat(authentication.homeservers).hasSize(before + 2)
+                assertThat(ageCheck.checks).hasSize(checksBefore + 2)
+
+                authentication.homeserverResult = { Result.success(aMatrixHomeServerDetails(supportsOAuthLogin = true)) }
+                eventSink(SpiralStartEvent.TryAgain)
+                assertThat(awaitUrl().contains("spiral_flow=register")).isEqualTo(flow == StartFlow.Register)
+                request.end()
+            }
+        }
+    }
+
+    @Test
+    fun `present - a retry that fails before the next frame leaves the buttons usable`() = runTest {
+        authentication.homeserverResult = { Result.failure(AuthenticationException.ServerUnreachable("no answer")) }
+        val clock = BroadcastFrameClock()
+        val scope = StartTestScope(this)
+        val presenter = createPresenter()
+        moleculeFlow(RecompositionMode.ContextClock) { presenter.present() }
+            .onEach { scope.seen.add(it) }
+            .launchIn(backgroundScope + UnconfinedTestDispatcher(testScheduler) + clock)
+        fun drawFrames() = repeat(5) {
+            advanceTimeBy(20.milliseconds)
+            clock.sendFrame(testScheduler.currentTime * 1_000_000)
+            runCurrent()
+        }
+        drawFrames()
+        scope.eventSink(SpiralStartEvent.SignIn)
+        drawFrames()
+        assertThat(scope.state.hasNoAnswer).isTrue()
+        assertThat(scope.state.canStart).isTrue()
+        scope.eventSink(SpiralStartEvent.TryAgain)
+        advanceTimeBy(20.milliseconds)
+        assertThat(authentication.homeservers).hasSize(2)
+        drawFrames()
+        assertThat(scope.state.hasNoAnswer).isTrue()
+        assertThat(scope.state.canStart).isTrue()
     }
 
     @Test

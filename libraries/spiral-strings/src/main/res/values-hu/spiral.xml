@@ -1768,6 +1768,8 @@
   <string name="screen_start_invited_by">"%1$s meghívta Önt a Spiralra"</string>
   <string name="screen_start_invited_by_hint">"Hozz létre egy fiókot, és %1$s tudni fogja, hogy itt vagy"</string>
   <string name="screen_start_invited_hint">"A csatlakozáshoz hozzon létre egy fiókot."</string>
+  <string name="screen_start_no_connection">"Nem sikerült elérni a Spiralt. Ellenőrizze a kapcsolatot, és próbálja újra."</string>
+  <string name="screen_start_no_connection_try_again">"Próbálja újra"</string>
   <string name="screen_start_sign_in">"Bejelentkezés"</string>
   <string name="screen_start_slide_assistant_subtitle">"Válaszol, amikor elfoglalt vagy, és minden új lépés előtt megkérdez"</string>
   <string name="screen_start_slide_assistant_title">"Az asszisztens kéznél van"</string>

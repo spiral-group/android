@@ -1826,6 +1826,8 @@
   <string name="screen_start_invited_by">"%1$s pakvietė jus į Spiral"</string>
   <string name="screen_start_invited_by_hint">"Susikurkite paskyrą – %1$s sužinos, kad esate čia"</string>
   <string name="screen_start_invited_hint">"Susikurkite paskyrą, kad prisijungtumėte."</string>
+  <string name="screen_start_no_connection">"Nepavyko prisijungti prie „Spiral“. Patikrinkite ryšį ir bandykite dar kartą."</string>
+  <string name="screen_start_no_connection_try_again">"Bandyti dar kartą"</string>
   <string name="screen_start_sign_in">"Prisijungti"</string>
   <string name="screen_start_slide_assistant_subtitle">"Atsako, kai esate užsiėmę, ir paklausia jūsų prieš kiekvieną naują žingsnį"</string>
   <string name="screen_start_slide_assistant_title">"Asistentas šalia"</string>

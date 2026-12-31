@@ -1739,6 +1739,8 @@
   <string name="screen_start_invited_by">"%1$sさんがあなたをSpiralに招待しました"</string>
   <string name="screen_start_invited_by_hint">"アカウントを作成すると、%1$sさんにあなたの参加が伝わります"</string>
   <string name="screen_start_invited_hint">"参加するにはアカウントを作成してください。"</string>
+  <string name="screen_start_no_connection">"Spiral に接続できませんでした。接続を確認して、もう一度お試しください。"</string>
+  <string name="screen_start_no_connection_try_again">"再試行"</string>
   <string name="screen_start_sign_in">"サインイン"</string>
   <string name="screen_start_slide_assistant_subtitle">"忙しいときは代わりに返信。新しいことをする前には必ず確認します"</string>
   <string name="screen_start_slide_assistant_title">"アシスタントがそばに"</string>

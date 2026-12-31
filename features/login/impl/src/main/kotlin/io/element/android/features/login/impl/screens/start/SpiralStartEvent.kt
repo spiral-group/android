@@ -20,6 +20,9 @@ sealed interface SpiralStartEvent {
     data object Left : SpiralStartEvent
     data object ClearError : SpiralStartEvent
 
+    /** The tapped button again, after the server gave no answer. */
+    data object TryAgain : SpiralStartEvent
+
     /** Create account again, after the store couldn't say the person's age. */
     data object TryAgeCheckAgain : SpiralStartEvent
 

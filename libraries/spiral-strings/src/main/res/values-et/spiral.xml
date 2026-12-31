@@ -1768,6 +1768,8 @@
   <string name="screen_start_invited_by">"%1$s kutsus sind Spirali"</string>
   <string name="screen_start_invited_by_hint">"Loo konto ja %1$s saab teada, et oled siin"</string>
   <string name="screen_start_invited_hint">"Liitumiseks loo konto."</string>
+  <string name="screen_start_no_connection">"Spiraliga ei õnnestunud ühendust saada. Kontrolli ühendust ja proovi uuesti."</string>
+  <string name="screen_start_no_connection_try_again">"Proovi uuesti"</string>
   <string name="screen_start_sign_in">"Logi sisse"</string>
   <string name="screen_start_slide_assistant_subtitle">"Vastab, kui oled hõivatud, ja küsib sinult enne iga uut sammu"</string>
   <string name="screen_start_slide_assistant_title">"Assistent on käepärast"</string>
